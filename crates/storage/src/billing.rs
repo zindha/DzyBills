@@ -1,0 +1,1252 @@
+//! Bills, invoice numbering, and `FEFO`-backed checkout.
+
+use std::collections::HashMap;
+
+use dzybills_domain::{
+    BillingError, BusinessDate, DrugSchedule, InvoiceDraft, InvoiceTotals, LineTotals, Money,
+    StockLot, StockMovementKind, allocate_fefo, fiscal_year_label, fiscal_year_start,
+    format_invoice_number, invoice_totals, tax_inclusive_line, tax_inclusive_line_with_discount,
+};
+use sqlx::{Row, Sqlite};
+use uuid::Uuid;
+
+use super::inventory::{Movement, insert_movement};
+use super::sync::enqueue_sync_event;
+use super::{BranchContext, Database, StorageError, current_timestamp};
+
+/// A bill line as shown in a quote or receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuoteLine {
+    /// The medicine identity.
+    pub medicine_id: String,
+    /// The medicine name captured for the bill.
+    pub medicine_name: String,
+    /// Units requested.
+    pub units: i64,
+    /// The GST slab in percent.
+    pub gst_rate_percent: i64,
+    /// The common FEFO batch number, or `None` when allocations are mixed.
+    pub batch_number: Option<String>,
+    /// The common FEFO expiry, or `None` when allocations are mixed.
+    pub expiry: Option<String>,
+    /// The common purchase rate, or `None` when allocations are mixed.
+    pub purchase_rate: Option<Money>,
+    /// The common sales rate, or `None` when allocations are mixed.
+    pub sales_rate: Option<Money>,
+    /// The common MRP, or `None` when allocations are mixed.
+    pub mrp: Option<Money>,
+    /// The statutory schedule code such as `h1`.
+    pub schedule_code: String,
+    /// The statutory schedule label such as `Schedule H1`.
+    pub schedule_name: String,
+    /// The requested line discount in basis points.
+    pub discount_bp: u16,
+    /// The tax-inclusive amount before discount.
+    pub gross: Money,
+    /// The discount amount.
+    pub discount: Money,
+    /// The actual allocated unit rate, absent when FEFO spans different prices.
+    pub unit_price: Option<Money>,
+    /// The tax-inclusive line total.
+    pub total: Money,
+}
+
+/// A read-only estimate of a bill before checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quote {
+    /// One line per medicine.
+    pub lines: Vec<QuoteLine>,
+    /// The invoice totals.
+    pub totals: InvoiceTotals,
+}
+
+/// A completed bill header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvoiceRecord {
+    /// The invoice identity.
+    pub id: String,
+    /// The branch invoice number.
+    pub invoice_number: String,
+    /// The optional customer name.
+    pub customer_name: Option<String>,
+    /// The optional prescriber name.
+    pub doctor_name: Option<String>,
+    /// The stable payment mode code.
+    pub payment_mode_code: String,
+    /// The taxable value across all lines.
+    pub taxable: Money,
+    /// The tax-inclusive amount before line discounts.
+    pub gross: Money,
+    /// The discount amount across all lines.
+    pub discount: Money,
+    /// The common line discount basis points, or zero when lines differ.
+    pub discount_bp: u16,
+    /// The central GST across all lines.
+    pub cgst: Money,
+    /// The state GST across all lines.
+    pub sgst: Money,
+    /// The adjustment applied to reach a whole-rupee total.
+    pub round_off: Money,
+    /// The payable amount.
+    pub total: Money,
+    /// The invoice timestamp in Unix seconds.
+    pub created_at: i64,
+    /// The number of batch lines on the bill.
+    pub line_count: i64,
+}
+
+impl InvoiceRecord {
+    /// Reconstructs the persisted invoice totals, including the pre-rounding net amount.
+    #[must_use]
+    pub fn totals(&self) -> InvoiceTotals {
+        InvoiceTotals {
+            gross: self.gross,
+            discount: self.discount,
+            taxable: self.taxable,
+            cgst: self.cgst,
+            sgst: self.sgst,
+            total: Money::from_paise(self.total.paise() - self.round_off.paise()),
+            round_off: self.round_off,
+            grand_total: self.total,
+        }
+    }
+}
+
+/// One dispensed batch line on a completed bill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvoiceLineRecord {
+    /// The medicine identity.
+    pub medicine_id: String,
+    /// The batch identity.
+    pub batch_id: String,
+    /// The medicine name captured at billing time.
+    pub medicine_name: String,
+    /// The GST HSN classification.
+    pub hsn_code: String,
+    /// The manufacturer's batch number.
+    pub batch_number: String,
+    /// The batch expiry in `YYYY-MM-DD` form.
+    pub expiry: String,
+    /// Units dispensed from the batch.
+    pub units: i64,
+    /// The batch MRP used as the unit price.
+    pub unit_price: Money,
+    /// The tax-inclusive amount before discount for this allocated batch line.
+    pub gross: Money,
+    /// The line discount in basis points.
+    pub discount_bp: u16,
+    /// The discount amount for this allocated batch line.
+    pub discount: Money,
+    /// The GST slab in percent.
+    pub gst_rate_percent: i64,
+    /// The taxable value of the line.
+    pub taxable: Money,
+    /// The central GST share.
+    pub cgst: Money,
+    /// The state GST share.
+    pub sgst: Money,
+    /// The printed line total.
+    pub total: Money,
+    /// The landed cost per unit of the batch.
+    pub cost_per_unit: Money,
+}
+
+/// One scheduled medicine recorded in the prescription register.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrescriptionItemRecord {
+    /// The medicine name captured at billing time.
+    pub medicine_name: String,
+    /// The stable drug schedule code: `h`, `h1`, or `x`.
+    pub schedule_code: String,
+    /// The manufacturer's batch number.
+    pub batch_number: String,
+    /// Units dispensed from the batch.
+    pub units: i64,
+}
+
+/// One bill in the prescription register.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrescriptionRecord {
+    /// The branch invoice number.
+    pub invoice_number: String,
+    /// The invoice date in `YYYY-MM-DD` form.
+    pub invoice_date: String,
+    /// The patient name.
+    pub patient_name: String,
+    /// The optional patient address.
+    pub patient_address: Option<String>,
+    /// The prescriber's name.
+    pub prescriber_name: String,
+    /// The optional prescriber registration number.
+    pub prescriber_registration_number: Option<String>,
+    /// The optional prescription number.
+    pub prescription_number: Option<String>,
+    /// The scheduled medicines dispensed.
+    pub items: Vec<PrescriptionItemRecord>,
+}
+
+/// A completed bill with its dispensed lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletedInvoice {
+    /// The invoice header.
+    pub invoice: InvoiceRecord,
+    /// The dispensed batch lines.
+    pub lines: Vec<InvoiceLineRecord>,
+}
+
+struct ScheduledItem {
+    medicine_id: String,
+    medicine_name: String,
+    schedule_code: String,
+    batch_number: String,
+    units: i64,
+}
+
+struct MedicineSaleInfo {
+    name: String,
+    hsn_code: String,
+    gst_rate_percent: u8,
+    schedule_code: String,
+    schedule_name: String,
+}
+
+struct SaleAllocation {
+    batch_id: String,
+    batch_number: String,
+    expiry: String,
+    units: i64,
+    units_after: i64,
+    unit_price: Money,
+    cost_per_unit: Money,
+}
+
+struct SaleLineData {
+    medicine: MedicineSaleInfo,
+    allocations: Vec<SaleAllocation>,
+    totals: Vec<LineTotals>,
+}
+
+fn common_allocation_value<T, F>(allocations: &[SaleAllocation], mut value: F) -> Option<T>
+where
+    T: PartialEq,
+    F: FnMut(&SaleAllocation) -> T,
+{
+    let first = allocations.first().map(&mut value)?;
+    allocations
+        .iter()
+        .all(|allocation| value(allocation) == first)
+        .then_some(first)
+}
+
+impl Database {
+    /// Estimates the stock allocation and totals for a bill without saving it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error, [`StorageError::MedicineNotFound`] for an
+    /// unknown medicine, [`StorageError::Inventory`] when stock is insufficient,
+    /// or a database error.
+    pub async fn quote_invoice(&self, draft: &InvoiceDraft) -> Result<Quote, StorageError> {
+        draft.validate()?;
+        let context = self.branch_context().await?;
+        let today = self.today().await?;
+        let mut transaction = self.pool.begin().await?;
+
+        let mut quote_lines = Vec::with_capacity(draft.lines.len());
+        let mut line_totals = Vec::new();
+        for line in &draft.lines {
+            let data = sale_line_data(
+                &mut transaction,
+                &context,
+                &line.medicine_id,
+                line.units,
+                today,
+                line.discount_bp,
+            )
+            .await?;
+            let mut line_total = 0_i64;
+            let mut line_gross = 0_i64;
+            let mut line_discount = 0_i64;
+            for totals in data.totals {
+                line_gross = line_gross
+                    .checked_add(totals.gross.paise())
+                    .ok_or(BillingError::AmountOverflow)?;
+                line_discount = line_discount
+                    .checked_add(totals.discount.paise())
+                    .ok_or(BillingError::AmountOverflow)?;
+                line_total = line_total
+                    .checked_add(totals.total.paise())
+                    .ok_or(BillingError::AmountOverflow)?;
+                line_totals.push(totals);
+            }
+            quote_lines.push(QuoteLine {
+                medicine_id: line.medicine_id.trim().to_owned(),
+                medicine_name: data.medicine.name,
+                units: line.units,
+                gst_rate_percent: i64::from(data.medicine.gst_rate_percent),
+                batch_number: common_allocation_value(&data.allocations, |allocation| {
+                    allocation.batch_number.clone()
+                }),
+                expiry: common_allocation_value(&data.allocations, |allocation| {
+                    allocation.expiry.clone()
+                }),
+                purchase_rate: common_allocation_value(&data.allocations, |allocation| {
+                    allocation.cost_per_unit
+                }),
+                sales_rate: common_allocation_value(&data.allocations, |allocation| {
+                    allocation.unit_price
+                }),
+                mrp: common_allocation_value(&data.allocations, |allocation| allocation.unit_price),
+                schedule_code: data.medicine.schedule_code.clone(),
+                schedule_name: data.medicine.schedule_name.clone(),
+                discount_bp: line.discount_bp,
+                gross: Money::from_paise(line_gross),
+                discount: Money::from_paise(line_discount),
+                unit_price: data
+                    .allocations
+                    .first()
+                    .map(|lot| lot.unit_price)
+                    .filter(|price| data.allocations.iter().all(|lot| lot.unit_price == *price)),
+                total: Money::from_paise(line_total),
+            });
+        }
+
+        let totals = invoice_totals(&line_totals)?;
+        transaction.rollback().await?;
+
+        Ok(Quote {
+            lines: quote_lines,
+            totals,
+        })
+    }
+
+    /// Issues a bill, deducts stock `FEFO`, and records sale movements.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error, [`StorageError::MedicineNotFound`] for an
+    /// unknown medicine, [`StorageError::Inventory`] when stock is insufficient,
+    /// or a database error when the bill cannot be saved.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "checkout is one atomic transaction with ordered invoice writes"
+    )]
+    pub async fn create_invoice(
+        &self,
+        draft: &InvoiceDraft,
+        actor_user_id: Option<&str>,
+    ) -> Result<CompletedInvoice, StorageError> {
+        draft.validate()?;
+        let context = self.branch_context().await?;
+        let today = self.today().await?;
+        let now = current_timestamp()?;
+        let fiscal_year = fiscal_year_label(fiscal_year_start(today));
+        let mut transaction = self.pool.begin().await?;
+
+        let sequence: i64 = sqlx::query_scalar(
+            "INSERT INTO invoice_counters (branch_id, fiscal_year, next_sequence)
+             VALUES (?, ?, 1)
+             ON CONFLICT(branch_id, fiscal_year) DO UPDATE SET next_sequence = next_sequence + 1
+             RETURNING next_sequence",
+        )
+        .bind(&context.branch_id)
+        .bind(&fiscal_year)
+        .fetch_one(&mut *transaction)
+        .await?;
+        let invoice_number = format_invoice_number(&context.invoice_prefix, today, sequence)?;
+
+        let invoice_id = Uuid::new_v4().to_string();
+        let mut line_records = Vec::new();
+        let mut line_totals = Vec::new();
+        let mut scheduled_items = Vec::new();
+
+        for draft_line in &draft.lines {
+            let medicine_id = draft_line.medicine_id.trim();
+            let data = sale_line_data(
+                &mut transaction,
+                &context,
+                medicine_id,
+                draft_line.units,
+                today,
+                draft_line.discount_bp,
+            )
+            .await?;
+
+            for (allocation, totals) in data.allocations.into_iter().zip(data.totals) {
+                sqlx::query("UPDATE batches SET units_on_hand = ?, updated_at = ? WHERE id = ?")
+                    .bind(allocation.units_after)
+                    .bind(now)
+                    .bind(&allocation.batch_id)
+                    .execute(&mut *transaction)
+                    .await?;
+                insert_movement(
+                    &mut transaction,
+                    &context,
+                    &Movement {
+                        medicine_id,
+                        batch_id: &allocation.batch_id,
+                        kind: StockMovementKind::Sale,
+                        units_delta: -allocation.units,
+                        units_after: allocation.units_after,
+                        reference: Some(&invoice_number),
+                        actor_user_id,
+                    },
+                    now,
+                )
+                .await?;
+
+                if data.medicine.schedule_code != "general" {
+                    scheduled_items.push(ScheduledItem {
+                        medicine_id: medicine_id.to_owned(),
+                        medicine_name: data.medicine.name.clone(),
+                        schedule_code: data.medicine.schedule_code.clone(),
+                        batch_number: allocation.batch_number.clone(),
+                        units: allocation.units,
+                    });
+                }
+
+                line_records.push(InvoiceLineRecord {
+                    medicine_id: medicine_id.to_owned(),
+                    batch_id: allocation.batch_id.clone(),
+                    medicine_name: data.medicine.name.clone(),
+                    hsn_code: data.medicine.hsn_code.clone(),
+                    batch_number: allocation.batch_number,
+                    expiry: allocation.expiry,
+                    units: allocation.units,
+                    unit_price: allocation.unit_price,
+                    gross: totals.gross,
+                    discount_bp: draft_line.discount_bp,
+                    discount: totals.discount,
+                    gst_rate_percent: i64::from(data.medicine.gst_rate_percent),
+                    taxable: totals.taxable,
+                    cgst: totals.cgst,
+                    sgst: totals.sgst,
+                    total: totals.total,
+                    cost_per_unit: allocation.cost_per_unit,
+                });
+                line_totals.push(totals);
+            }
+        }
+
+        let totals = invoice_totals(&line_totals)?;
+        let discount_bp = draft.lines.first().map_or(0, |first| {
+            if draft
+                .lines
+                .iter()
+                .all(|line| line.discount_bp == first.discount_bp)
+            {
+                first.discount_bp
+            } else {
+                0
+            }
+        });
+        let customer_name = optional_trimmed(draft.customer_name.as_deref());
+        let customer_phone = optional_trimmed(draft.customer_phone.as_deref());
+        let patient_address = optional_trimmed(draft.patient_address.as_deref());
+        let doctor_name = optional_trimmed(draft.doctor_name.as_deref());
+        let prescriber_registration =
+            optional_trimmed(draft.prescriber_registration_number.as_deref());
+        let prescription_number = optional_trimmed(draft.prescription_number.as_deref());
+
+        if !scheduled_items.is_empty()
+            && (customer_name.is_none()
+                || patient_address.is_none()
+                || doctor_name.is_none()
+                || prescriber_registration.is_none())
+        {
+            return Err(BillingError::PrescriptionDetailsRequired.into());
+        }
+
+        sqlx::query(
+            "INSERT INTO invoices
+                (id, tenant_id, branch_id, terminal_id, invoice_number, fiscal_year,
+                 customer_name, customer_phone, doctor_name, prescription_number,
+                 payment_mode, taxable_paise, cgst_paise, sgst_paise, round_off_paise,
+                 total_paise, status, created_by_user_id, created_at, discount_bp,
+                 discount_paise)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?)",
+        )
+        .bind(&invoice_id)
+        .bind(&context.tenant_id)
+        .bind(&context.branch_id)
+        .bind(&context.terminal_id)
+        .bind(&invoice_number)
+        .bind(&fiscal_year)
+        .bind(customer_name.as_deref())
+        .bind(customer_phone.as_deref())
+        .bind(doctor_name.as_deref())
+        .bind(prescription_number.as_deref())
+        .bind(draft.payment_mode.code())
+        .bind(totals.taxable.paise())
+        .bind(totals.cgst.paise())
+        .bind(totals.sgst.paise())
+        .bind(totals.round_off.paise())
+        .bind(totals.grand_total.paise())
+        .bind(actor_user_id)
+        .bind(now)
+        .bind(i64::from(discount_bp))
+        .bind(totals.discount.paise())
+        .execute(&mut *transaction)
+        .await?;
+
+        for line in &line_records {
+            sqlx::query(
+                "INSERT INTO invoice_lines
+                    (id, invoice_id, medicine_id, batch_id, medicine_name, hsn_code,
+                     batch_number, expiry_date, units, unit_price_paise, gst_rate,
+                     taxable_paise, cgst_paise, sgst_paise, line_total_paise,
+                     cost_per_unit_paise, discount_bp, discount_paise)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&invoice_id)
+            .bind(&line.medicine_id)
+            .bind(&line.batch_id)
+            .bind(&line.medicine_name)
+            .bind(&line.hsn_code)
+            .bind(&line.batch_number)
+            .bind(&line.expiry)
+            .bind(line.units)
+            .bind(line.unit_price.paise())
+            .bind(line.gst_rate_percent)
+            .bind(line.taxable.paise())
+            .bind(line.cgst.paise())
+            .bind(line.sgst.paise())
+            .bind(line.total.paise())
+            .bind(line.cost_per_unit.paise())
+            .bind(i64::from(line.discount_bp))
+            .bind(line.discount.paise())
+            .execute(&mut *transaction)
+            .await?;
+        }
+
+        if !scheduled_items.is_empty() {
+            let prescription_id = Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO prescriptions
+                    (id, branch_id, invoice_id, patient_name, patient_address, patient_phone,
+                     prescriber_name, prescriber_registration_number, prescription_number,
+                     created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&prescription_id)
+            .bind(&context.branch_id)
+            .bind(&invoice_id)
+            .bind(customer_name.as_deref().unwrap_or_default())
+            .bind(patient_address.as_deref())
+            .bind(customer_phone.as_deref())
+            .bind(doctor_name.as_deref().unwrap_or_default())
+            .bind(prescriber_registration.as_deref())
+            .bind(prescription_number.as_deref())
+            .bind(now)
+            .execute(&mut *transaction)
+            .await?;
+
+            for item in &scheduled_items {
+                sqlx::query(
+                    "INSERT INTO prescription_items
+                        (id, prescription_id, medicine_id, medicine_name, schedule,
+                         batch_number, units)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(Uuid::new_v4().to_string())
+                .bind(&prescription_id)
+                .bind(&item.medicine_id)
+                .bind(&item.medicine_name)
+                .bind(&item.schedule_code)
+                .bind(&item.batch_number)
+                .bind(item.units)
+                .execute(&mut *transaction)
+                .await?;
+            }
+        }
+
+        sqlx::query(
+            "INSERT INTO audit_logs
+                (id, tenant_id, branch_id, terminal_id, actor_user_id, event_type,
+                 entity_type, entity_id, occurred_at, payload_json)
+             VALUES (?, ?, ?, ?, ?, 'INVOICE_ISSUED', 'invoice', ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&context.tenant_id)
+        .bind(&context.branch_id)
+        .bind(&context.terminal_id)
+        .bind(actor_user_id)
+        .bind(&invoice_id)
+        .bind(now)
+        .bind(format!(
+            r#"{{"invoice_number":"{invoice_number}","total_paise":{}}}"#,
+            totals.grand_total.paise()
+        ))
+        .execute(&mut *transaction)
+        .await?;
+
+        let sync_payload = serde_json::json!({
+            "invoice_number": invoice_number,
+            "payment_mode": draft.payment_mode.code(),
+            "taxable_paise": totals.taxable.paise(),
+            "cgst_paise": totals.cgst.paise(),
+            "sgst_paise": totals.sgst.paise(),
+            "round_off_paise": totals.round_off.paise(),
+            "total_paise": totals.grand_total.paise(),
+            "discount_bp": discount_bp,
+            "discount_paise": totals.discount.paise(),
+            "created_at": now,
+            "lines": line_records.iter().map(|line| serde_json::json!({
+                "medicine_id": line.medicine_id,
+                "batch_id": line.batch_id,
+                "medicine_name": line.medicine_name,
+                "hsn_code": line.hsn_code,
+                "batch_number": line.batch_number,
+                "expiry": line.expiry,
+                "units": line.units,
+                "unit_price_paise": line.unit_price.paise(),
+                "discount_bp": line.discount_bp,
+                "discount_paise": line.discount.paise(),
+                "gst_rate_percent": line.gst_rate_percent,
+                "taxable_paise": line.taxable.paise(),
+                "cgst_paise": line.cgst.paise(),
+                "sgst_paise": line.sgst.paise(),
+                "total_paise": line.total.paise(),
+                "cost_per_unit_paise": line.cost_per_unit.paise(),
+            })).collect::<Vec<_>>(),
+        })
+        .to_string();
+        enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "invoice",
+            &invoice_id,
+            "create",
+            &sync_payload,
+            now,
+        )
+        .await?;
+
+        transaction.commit().await?;
+
+        let line_count =
+            i64::try_from(line_records.len()).map_err(|_| StorageError::InventoryInconsistent)?;
+        Ok(CompletedInvoice {
+            invoice: InvoiceRecord {
+                id: invoice_id,
+                invoice_number,
+                customer_name,
+                doctor_name,
+                payment_mode_code: draft.payment_mode.code().to_owned(),
+                taxable: totals.taxable,
+                gross: totals.gross,
+                discount: totals.discount,
+                discount_bp,
+                cgst: totals.cgst,
+                sgst: totals.sgst,
+                round_off: totals.round_off,
+                total: totals.grand_total,
+                created_at: now,
+                line_count,
+            },
+            lines: line_records,
+        })
+    }
+
+    /// Reads the newest bills for the active branch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::NotConfigured`] before onboarding or a database
+    /// error when the bills cannot be read.
+    pub async fn recent_invoices(&self, limit: i64) -> Result<Vec<InvoiceRecord>, StorageError> {
+        let context = self.branch_context().await?;
+        let limit = limit.clamp(1, 100);
+        let rows = sqlx::query(
+            "SELECT i.id, i.invoice_number, i.customer_name, i.doctor_name, i.payment_mode,
+                    i.taxable_paise, i.cgst_paise, i.sgst_paise, i.round_off_paise,
+                    i.total_paise, i.created_at, i.discount_bp, i.discount_paise,
+                    (SELECT COUNT(*) FROM invoice_lines l WHERE l.invoice_id = i.id) AS line_count
+             FROM invoices i
+             WHERE i.branch_id = ?
+             ORDER BY i.created_at DESC, i.invoice_number DESC
+             LIMIT ?",
+        )
+        .bind(&context.branch_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.iter()
+            .map(|row| {
+                Ok(InvoiceRecord {
+                    id: row.try_get("id")?,
+                    invoice_number: row.try_get("invoice_number")?,
+                    customer_name: row.try_get("customer_name")?,
+                    doctor_name: row.try_get("doctor_name")?,
+                    payment_mode_code: row.try_get("payment_mode")?,
+                    taxable: Money::from_paise(row.try_get("taxable_paise")?),
+                    gross: Money::from_paise(
+                        row.try_get::<i64, _>("total_paise")?
+                            - row.try_get::<i64, _>("round_off_paise")?
+                            + row.try_get::<i64, _>("discount_paise")?,
+                    ),
+                    discount: Money::from_paise(row.try_get("discount_paise")?),
+                    discount_bp: u16::try_from(row.try_get::<i64, _>("discount_bp")?)
+                        .map_err(|_| StorageError::InventoryInconsistent)?,
+                    cgst: Money::from_paise(row.try_get("cgst_paise")?),
+                    sgst: Money::from_paise(row.try_get("sgst_paise")?),
+                    round_off: Money::from_paise(row.try_get("round_off_paise")?),
+                    total: Money::from_paise(row.try_get("total_paise")?),
+                    created_at: row.try_get("created_at")?,
+                    line_count: row.try_get("line_count")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Reads the prescription register for a date range, newest first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::NotConfigured`] before onboarding or a database
+    /// error when the register cannot be read.
+    pub async fn prescription_register(
+        &self,
+        from: BusinessDate,
+        to: BusinessDate,
+    ) -> Result<Vec<PrescriptionRecord>, StorageError> {
+        let context = self.branch_context().await?;
+        let from = from.to_iso();
+        let to = to.to_iso();
+        let rows = sqlx::query(
+            "SELECT p.id, i.invoice_number,
+                    date(i.created_at, 'unixepoch', 'localtime') AS invoice_date,
+                    p.patient_name, p.patient_address, p.prescriber_name,
+                    p.prescriber_registration_number, p.prescription_number
+             FROM prescriptions p
+             JOIN invoices i ON i.id = p.invoice_id
+             WHERE p.branch_id = ?
+               AND date(i.created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
+             ORDER BY p.created_at DESC, i.invoice_number DESC",
+        )
+        .bind(&context.branch_id)
+        .bind(&from)
+        .bind(&to)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let item_rows = sqlx::query(
+            "SELECT pi.prescription_id, pi.medicine_name, pi.schedule, pi.batch_number, pi.units
+             FROM prescription_items pi
+             JOIN prescriptions p ON p.id = pi.prescription_id
+             JOIN invoices i ON i.id = p.invoice_id
+             WHERE p.branch_id = ?
+               AND date(i.created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
+             ORDER BY pi.medicine_name",
+        )
+        .bind(&context.branch_id)
+        .bind(&from)
+        .bind(&to)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut items: HashMap<String, Vec<PrescriptionItemRecord>> = HashMap::new();
+        for row in item_rows {
+            items
+                .entry(row.try_get("prescription_id")?)
+                .or_default()
+                .push(PrescriptionItemRecord {
+                    medicine_name: row.try_get("medicine_name")?,
+                    schedule_code: row.try_get("schedule")?,
+                    batch_number: row.try_get("batch_number")?,
+                    units: row.try_get("units")?,
+                });
+        }
+
+        rows.iter()
+            .map(|row| {
+                let id: String = row.try_get("id")?;
+                Ok(PrescriptionRecord {
+                    invoice_number: row.try_get("invoice_number")?,
+                    invoice_date: row.try_get("invoice_date")?,
+                    patient_name: row.try_get("patient_name")?,
+                    patient_address: row.try_get("patient_address")?,
+                    prescriber_name: row.try_get("prescriber_name")?,
+                    prescriber_registration_number: row
+                        .try_get("prescriber_registration_number")?,
+                    prescription_number: row.try_get("prescription_number")?,
+                    items: items.remove(&id).unwrap_or_default(),
+                })
+            })
+            .collect()
+    }
+}
+
+async fn sale_line_data(
+    transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    context: &BranchContext,
+    medicine_id: &str,
+    units: i64,
+    today: BusinessDate,
+    discount_bp: u16,
+) -> Result<SaleLineData, StorageError> {
+    let medicine_row = sqlx::query(
+        "SELECT name, hsn_code, gst_rate, schedule FROM medicines
+         WHERE id = ? AND branch_id = ? AND is_active = 1",
+    )
+    .bind(medicine_id)
+    .bind(&context.branch_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    let Some(medicine_row) = medicine_row else {
+        return Err(StorageError::MedicineNotFound);
+    };
+    let gst_rate: i64 = medicine_row.try_get("gst_rate")?;
+    let gst_rate_percent =
+        u8::try_from(gst_rate).map_err(|_| StorageError::InventoryInconsistent)?;
+
+    let rows = sqlx::query(
+        "SELECT id, batch_number, expiry_date, received_on, units_on_hand,
+                cost_per_unit_paise, mrp_per_unit_paise
+         FROM batches
+         WHERE medicine_id = ? AND branch_id = ? AND units_on_hand > 0
+         ORDER BY expiry_date, received_on, id",
+    )
+    .bind(medicine_id)
+    .bind(&context.branch_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+
+    let mut lots = Vec::with_capacity(rows.len());
+    let mut batch_info = HashMap::with_capacity(rows.len());
+    for row in rows {
+        let lot_id: String = row.try_get("id")?;
+        let expiry_text: String = row.try_get("expiry_date")?;
+        let received_on: String = row.try_get("received_on")?;
+        batch_info.insert(
+            lot_id.clone(),
+            (
+                row.try_get::<String, _>("batch_number")?,
+                expiry_text.clone(),
+                Money::from_paise(row.try_get("mrp_per_unit_paise")?),
+            ),
+        );
+        lots.push(StockLot {
+            lot_id,
+            expiry: BusinessDate::parse(&expiry_text)?,
+            received_on: BusinessDate::parse(&received_on)?,
+            units_available: row.try_get("units_on_hand")?,
+            cost_per_unit: Money::from_paise(row.try_get("cost_per_unit_paise")?),
+        });
+    }
+
+    let taken = allocate_fefo(&lots, units, today)?;
+    let mut allocations = Vec::with_capacity(taken.len());
+    for allocation in taken {
+        let lot = lots
+            .iter()
+            .find(|lot| lot.lot_id == allocation.lot_id)
+            .ok_or(StorageError::InventoryInconsistent)?;
+        let (batch_number, expiry, unit_price) = batch_info
+            .get(&allocation.lot_id)
+            .cloned()
+            .ok_or(StorageError::InventoryInconsistent)?;
+        allocations.push(SaleAllocation {
+            batch_id: allocation.lot_id,
+            batch_number,
+            expiry,
+            units: allocation.units,
+            units_after: lot
+                .units_available
+                .checked_sub(allocation.units)
+                .ok_or(StorageError::InventoryInconsistent)?,
+            unit_price,
+            cost_per_unit: allocation.cost_per_unit,
+        });
+    }
+
+    let totals = discounted_allocation_totals(&allocations, gst_rate_percent, discount_bp)?;
+    Ok(SaleLineData {
+        medicine: MedicineSaleInfo {
+            name: medicine_row.try_get("name")?,
+            hsn_code: medicine_row.try_get("hsn_code")?,
+            gst_rate_percent,
+            schedule_code: medicine_row.try_get("schedule")?,
+            schedule_name: DrugSchedule::from_code(
+                medicine_row.try_get::<String, _>("schedule")?.as_str(),
+            )
+            .map_or_else(
+                || "Unknown".to_owned(),
+                |schedule| schedule.label().to_owned(),
+            ),
+        },
+        allocations,
+        totals,
+    })
+}
+
+fn discounted_allocation_totals(
+    allocations: &[SaleAllocation],
+    gst_rate_percent: u8,
+    discount_bp: u16,
+) -> Result<Vec<LineTotals>, BillingError> {
+    let mut cumulative_gross = 0_i64;
+    let mut previous_discount = 0_i64;
+    let mut totals = Vec::with_capacity(allocations.len());
+    for allocation in allocations {
+        let gross = allocation
+            .units
+            .checked_mul(allocation.unit_price.paise())
+            .ok_or(BillingError::AmountOverflow)?;
+        cumulative_gross = cumulative_gross
+            .checked_add(gross)
+            .ok_or(BillingError::AmountOverflow)?;
+        // Round once on the whole draft-line gross. Cumulative differences
+        // allocate its paise to FEFO batches without batch-split rounding drift.
+        let cumulative = tax_inclusive_line_with_discount(
+            1,
+            Money::from_paise(cumulative_gross),
+            0,
+            discount_bp,
+        )?;
+        let discount = cumulative.discount.paise() - previous_discount;
+        previous_discount = cumulative.discount.paise();
+        let net = gross
+            .checked_sub(discount)
+            .ok_or(BillingError::AmountOverflow)?;
+        let mut split = tax_inclusive_line(1, Money::from_paise(net), gst_rate_percent)?;
+        split.gross = Money::from_paise(gross);
+        split.discount = Money::from_paise(discount);
+        totals.push(split);
+    }
+    Ok(totals)
+}
+
+fn optional_trimmed(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use dzybills_domain::{
+        BillingError, BusinessDate, DrugSchedule, InventoryError, InvoiceDraft, MedicineDraft,
+        Money, PackConfiguration, PaymentMode, SaleLineDraft, StockReceipt,
+    };
+
+    use super::{Database, StorageError};
+    use crate::OnboardingDraft;
+
+    fn onboarding_draft() -> OnboardingDraft {
+        OnboardingDraft {
+            pharmacy_name: "Dzy Pharmacy".to_owned(),
+            proprietor_name: "Kumar".to_owned(),
+            address: "Chennai".to_owned(),
+            state: "Tamil Nadu".to_owned(),
+            gstin: Some("33ABCDE1234F1Z5".to_owned()),
+            drug_license_number: Some("TN-12345".to_owned()),
+            pharmacist_name: "Dr. Priya".to_owned(),
+            pharmacist_registration_number: "TN-PH-001".to_owned(),
+            invoice_prefix: "B1P1".to_owned(),
+            username: "owner".to_owned(),
+            password: "correct-horse".to_owned(),
+        }
+    }
+
+    fn medicine_draft() -> MedicineDraft {
+        MedicineDraft {
+            name: "Paracetamol 500".to_owned(),
+            generic_name: Some("Paracetamol".to_owned()),
+            manufacturer: Some("Dzy Labs".to_owned()),
+            strength: Some("500 mg".to_owned()),
+            dosage_form: "Tablet".to_owned(),
+            schedule: DrugSchedule::General,
+            hsn_code: "30049099".to_owned(),
+            gst_rate_percent: 12,
+            pack: PackConfiguration {
+                units_per_strip: 10,
+                strips_per_box: 10,
+            },
+            reorder_level_units: 20,
+            barcode: Some("8901234567890".to_owned()),
+        }
+    }
+
+    fn receipt(units: i64) -> StockReceipt {
+        StockReceipt {
+            batch_number: "B-001".to_owned(),
+            expiry: BusinessDate::parse("2999-12-31").unwrap(),
+            units,
+            cost_per_unit: Money::from_paise(12_500),
+            mrp_per_unit: Money::from_paise(20_000),
+        }
+    }
+
+    fn bill(medicine_id: &str, units: i64) -> InvoiceDraft {
+        InvoiceDraft {
+            customer_name: Some("Meena".to_owned()),
+            customer_phone: Some("9876543210".to_owned()),
+            patient_address: Some("12 Anna Salai, Chennai".to_owned()),
+            doctor_name: Some("Dr. Priya".to_owned()),
+            prescriber_registration_number: Some("TN-MC-1234".to_owned()),
+            prescription_number: Some("RX-100".to_owned()),
+            payment_mode: PaymentMode::Upi,
+            lines: vec![SaleLineDraft {
+                medicine_id: medicine_id.to_owned(),
+                units,
+                discount_bp: 0,
+            }],
+        }
+    }
+
+    async fn configured_database() -> (tempfile::TempDir, Database, String) {
+        let directory = tempfile::tempdir().unwrap();
+        let database = Database::connect(directory.path().join("test.sqlite"))
+            .await
+            .unwrap();
+        database.onboard(&onboarding_draft()).await.unwrap();
+        let medicine_id = database.create_medicine(&medicine_draft()).await.unwrap();
+        database
+            .receive_stock(&medicine_id, &receipt(40), None)
+            .await
+            .unwrap();
+        (directory, database, medicine_id)
+    }
+
+    #[tokio::test]
+    async fn checkout_issues_an_invoice_with_gst_and_deducts_stock() {
+        let (_directory, database, medicine_id) = configured_database().await;
+
+        let completed = database
+            .create_invoice(&bill(&medicine_id, 3), None)
+            .await
+            .unwrap();
+
+        assert!(completed.invoice.invoice_number.starts_with("B1P1/"));
+        assert!(completed.invoice.invoice_number.ends_with("/0001"));
+        assert_eq!(completed.invoice.payment_mode_code, "upi");
+        assert_eq!(completed.invoice.customer_name.as_deref(), Some("Meena"));
+        assert_eq!(completed.invoice.doctor_name.as_deref(), Some("Dr. Priya"));
+        assert_eq!(completed.invoice.line_count, 1);
+        assert_eq!(completed.invoice.total, Money::from_paise(60_000));
+        assert_eq!(completed.invoice.taxable, Money::from_paise(53_571));
+        assert_eq!(completed.invoice.cgst, Money::from_paise(3_214));
+        assert_eq!(completed.invoice.sgst, Money::from_paise(3_215));
+        assert_eq!(completed.invoice.round_off, Money::ZERO);
+
+        assert_eq!(completed.lines.len(), 1);
+        let line = &completed.lines[0];
+        assert_eq!(line.medicine_id, medicine_id);
+        assert_eq!(line.medicine_name, "Paracetamol 500");
+        assert_eq!(line.batch_number, "B-001");
+        assert_eq!(line.units, 3);
+        assert_eq!(line.unit_price, Money::from_paise(20_000));
+        assert_eq!(line.gst_rate_percent, 12);
+
+        let medicines = database.medicines().await.unwrap();
+        assert_eq!(medicines[0].units_on_hand, 37);
+
+        let movements = database.stock_movements(&medicine_id).await.unwrap();
+        let sale = movements
+            .iter()
+            .find(|movement| movement.kind_code == "sale")
+            .unwrap();
+        assert_eq!(sale.units_delta, -3);
+        assert_eq!(sale.units_after, 37);
+        assert_eq!(
+            sale.reference.as_deref(),
+            Some(completed.invoice.invoice_number.as_str())
+        );
+
+        let stored_line: (i64, i64, i64, String) = sqlx::query_as(
+            "SELECT units, unit_price_paise, line_total_paise, batch_number
+             FROM invoice_lines",
+        )
+        .fetch_one(&database.pool)
+        .await
+        .unwrap();
+        assert_eq!(stored_line, (3, 20_000, 60_000, "B-001".to_owned()));
+
+        let stored_total: i64 = sqlx::query_scalar("SELECT total_paise FROM invoices")
+            .fetch_one(&database.pool)
+            .await
+            .unwrap();
+        assert_eq!(stored_total, 60_000);
+    }
+
+    #[tokio::test]
+    async fn quote_matches_the_completed_invoice() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        let draft = bill(&medicine_id, 3);
+
+        let quote = database.quote_invoice(&draft).await.unwrap();
+        let completed = database.create_invoice(&draft, None).await.unwrap();
+
+        assert_eq!(quote.totals.taxable, completed.invoice.taxable);
+        assert_eq!(quote.totals.cgst, completed.invoice.cgst);
+        assert_eq!(quote.totals.sgst, completed.invoice.sgst);
+        assert_eq!(quote.totals.round_off, completed.invoice.round_off);
+        assert_eq!(quote.totals.grand_total, completed.invoice.total);
+        assert_eq!(quote.lines.len(), 1);
+        assert_eq!(quote.lines[0].medicine_name, "Paracetamol 500");
+        assert_eq!(quote.lines[0].units, 3);
+        assert_eq!(quote.lines[0].total, Money::from_paise(60_000));
+        assert_eq!(quote.lines[0].unit_price, Some(Money::from_paise(20_000)));
+        assert_eq!(quote.totals.grand_total, completed.invoice.total);
+
+        // A quote may allocate one medicine across differently priced batches;
+        // the POS must not present an invented single rate in that case.
+        let mut second_batch = receipt(5);
+        second_batch.batch_number = "B-002".to_owned();
+        second_batch.mrp_per_unit = Money::from_paise(21_000);
+        database
+            .receive_stock(&medicine_id, &second_batch, None)
+            .await
+            .unwrap();
+        let mixed_draft = bill(&medicine_id, 38);
+        let mixed = database.quote_invoice(&mixed_draft).await.unwrap();
+        assert_eq!(mixed.lines[0].unit_price, None);
+        let mixed_completed = database.create_invoice(&mixed_draft, None).await.unwrap();
+        assert_eq!(mixed_completed.lines.len(), 2);
+        assert_eq!(mixed.totals.grand_total, mixed_completed.invoice.total);
+    }
+
+    #[tokio::test]
+    async fn discounted_quote_and_invoice_persist_the_same_net_totals() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        let mut draft = bill(&medicine_id, 3);
+        draft.lines[0].discount_bp = 1_000;
+
+        let quote = database.quote_invoice(&draft).await.unwrap();
+        let completed = database.create_invoice(&draft, None).await.unwrap();
+
+        assert_eq!(quote.totals.gross, Money::from_paise(60_000));
+        assert_eq!(quote.totals.discount, Money::from_paise(6_000));
+        assert_eq!(quote.totals.grand_total, Money::from_paise(54_000));
+        assert_eq!(quote.totals, completed.invoice.totals());
+        assert_eq!(completed.lines[0].discount_bp, 1_000);
+        assert_eq!(completed.lines[0].discount, Money::from_paise(6_000));
+
+        let stored: (i64, i64, i64) = sqlx::query_as(
+            "SELECT discount_bp, discount_paise, line_total_paise FROM invoice_lines",
+        )
+        .fetch_one(&database.pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, (1_000, 6_000, 54_000));
+    }
+
+    #[tokio::test]
+    async fn invoice_numbers_increment_for_the_branch() {
+        let (_directory, database, medicine_id) = configured_database().await;
+
+        let first = database
+            .create_invoice(&bill(&medicine_id, 1), None)
+            .await
+            .unwrap();
+        let second = database
+            .create_invoice(&bill(&medicine_id, 1), None)
+            .await
+            .unwrap();
+
+        assert!(first.invoice.invoice_number.ends_with("/0001"));
+        assert!(second.invoice.invoice_number.ends_with("/0002"));
+
+        let recent = database.recent_invoices(10).await.unwrap();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].invoice_number, second.invoice.invoice_number);
+    }
+
+    #[tokio::test]
+    async fn checkout_rejects_more_than_available_stock() {
+        let (_directory, database, medicine_id) = configured_database().await;
+
+        let result = database.create_invoice(&bill(&medicine_id, 41), None).await;
+
+        assert!(matches!(
+            result,
+            Err(StorageError::Inventory(
+                InventoryError::InsufficientStock { .. }
+            ))
+        ));
+        assert!(database.recent_invoices(10).await.unwrap().is_empty());
+        let medicines = database.medicines().await.unwrap();
+        assert_eq!(medicines[0].units_on_hand, 40);
+    }
+
+    #[tokio::test]
+    async fn scheduled_medicines_need_prescription_details_and_enter_the_register() {
+        let (_directory, database, _medicine_id) = configured_database().await;
+        let mut scheduled = medicine_draft();
+        scheduled.name = "Amoxicillin 500".to_owned();
+        scheduled.barcode = Some("8901234567891".to_owned());
+        scheduled.schedule = DrugSchedule::H1;
+        let scheduled_id = database.create_medicine(&scheduled).await.unwrap();
+        database
+            .receive_stock(&scheduled_id, &receipt(10), None)
+            .await
+            .unwrap();
+
+        let mut missing_details = bill(&scheduled_id, 2);
+        missing_details.patient_address = None;
+        missing_details.prescriber_registration_number = None;
+        let rejected = database.create_invoice(&missing_details, None).await;
+        assert!(matches!(
+            rejected,
+            Err(StorageError::Billing(
+                BillingError::PrescriptionDetailsRequired
+            ))
+        ));
+        let date = database.business_date().await.unwrap();
+        assert!(
+            database
+                .prescription_register(date, date)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let medicines = database.medicines().await.unwrap();
+        assert_eq!(medicines[0].units_on_hand, 10);
+
+        let completed = database
+            .create_invoice(&bill(&scheduled_id, 2), None)
+            .await
+            .unwrap();
+        let register = database.prescription_register(date, date).await.unwrap();
+
+        assert_eq!(register.len(), 1);
+        assert_eq!(register[0].invoice_number, completed.invoice.invoice_number);
+        assert_eq!(register[0].patient_name, "Meena");
+        assert_eq!(
+            register[0].patient_address.as_deref(),
+            Some("12 Anna Salai, Chennai")
+        );
+        assert_eq!(register[0].prescriber_name, "Dr. Priya");
+        assert_eq!(
+            register[0].prescriber_registration_number.as_deref(),
+            Some("TN-MC-1234")
+        );
+        assert_eq!(register[0].items.len(), 1);
+        assert_eq!(register[0].items[0].medicine_name, "Amoxicillin 500");
+        assert_eq!(register[0].items[0].schedule_code, "h1");
+        assert_eq!(register[0].items[0].units, 2);
+    }
+
+    #[tokio::test]
+    async fn general_medicines_stay_out_of_the_prescription_register() {
+        let (_directory, database, medicine_id) = configured_database().await;
+
+        database
+            .create_invoice(&bill(&medicine_id, 1), None)
+            .await
+            .unwrap();
+
+        let date = database.business_date().await.unwrap();
+        assert!(
+            database
+                .prescription_register(date, date)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

@@ -1,0 +1,65 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "E81D152620AC9E8EC60E51F7D9BCCE34B988D29783CBEF21C0A231E3EB3813F3",
+        "fixture":  "D:\\DzyBills-temp\\pass-a-fixture",
+        "data":  "Isolated UI verification fixture; no production pharmacy data"
+    },
+    {
+        "file":  "pos-home-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  21244,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "pos-home-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  21244,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "F2/F3",
+        "result":  "F3/Up incremented quantity; F2 routed typing to barcode"
+    },
+    {
+        "file":  "pos-billing-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  21244,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "pos-billing-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  21244,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Hold/resume",
+        "result":  "3 real quoted lines and patient fields retained within the session"
+    },
+    {
+        "file":  "pos-home-tamil-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  21244,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Clear",
+        "result":  "Cart, totals and patient inputs cleared through existing callback"
+    }
+]

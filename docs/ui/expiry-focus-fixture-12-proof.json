@@ -1,0 +1,104 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "617D8309CAE2559F82DCCC294F25484852B448B7508F60A2E636EFEB06BD02C4",
+        "fixture":  "D:\\DzyBills-temp\\expiry-entry-fixture-12",
+        "data":  "Synthetic isolated fixture; no LAN or firewall changes"
+    },
+    {
+        "focus":  "Receipt batch",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt Expiry (MM/YY)",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt cost",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt MRP",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receive stock button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "file":  "expiry-receipt-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  12392,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Stock receipt",
+        "expiryInput":  "02/27",
+        "storedExpiry":  "2027-02-28",
+        "units":  3,
+        "finalField":  "Focused Receive without posting; second Enter received"
+    },
+    {
+        "focus":  "New medicine text field 3",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 4",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 5",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 6",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 7",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 8",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 9",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 10",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 11",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 12",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Save medicine button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "PO unit cost",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "PO Add line button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "check":  "Purchase order line",
+        "result":  "Enter on the focused Add line button added a visible draft line"
+    },
+    {
+        "error":  "Desktop exited while waiting for expiry verification",
+        "stack":  "at WaitName, D:\\Projects\\DzyBills\\docs\\ui\\verify-expiry-focus.ps1: line 18\r\nat \u003cScriptBlock\u003e, D:\\Projects\\DzyBills\\docs\\ui\\verify-expiry-focus.ps1: line 154"
+    }
+]

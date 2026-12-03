@@ -1,0 +1,13 @@
+﻿Re-extracting code files in . (no LLM needed)...
+  AST extraction: 46/46 uncached files (100%) [12 workers]
+[graphify] backed up curated graph (5 files) -> 2026-12-01/
+Graph has 5490 nodes (above 5000 limit). Building aggregated community view...
+graph.html written (aggregated: 484 community nodes, 587 cross-community edges)
+Tip: run with --obsidian for full node-level detail.
+[graphify watch] Rebuilt: 5490 nodes, 9553 edges, 484 communities
+[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+  warning: 25 source file(s) produced zero nodes and are absent from the graph: palettes.json, type.json, catalog-summary.json, data-provenance.json, opencode.json (+20 more). A re-run will retry them (empties are no longer cached); if it persists, please report the file(s) (#1666).
+  warning: 17 .sql file(s) contributed nothing to the graph because a dependency is missing: tree_sitter_sql not installed. Install it with: pip install "graphifyy[sql]" (#1745)
+[graphify watch] community set changed since labeling (476 saved labels, 484 communities now; renamed 24 community(ies) by their hub). Run `graphify label` to refresh names with the LLM.

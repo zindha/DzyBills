@@ -1,0 +1,4 @@
+Invoice INV-42
+Dolo 650 Qty:10 Cost:1.25 MRP:2.50 Batch:B-01 Exp:2999-12-31
+Unclear tablets 20 12.50
+Paracetamol (650mg) Qty:2 Cost:1.25

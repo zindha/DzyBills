@@ -1,0 +1,146 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "2AE2B7C22C7B307A0C53179CD3E03F69B28E8605B9CFAB886F4E168D48A5BBCA",
+        "fixture":  "D:\\DzyBills-temp\\expiry-entry-fixture-11",
+        "data":  "Synthetic isolated fixture; no LAN or firewall changes"
+    },
+    {
+        "focus":  "Receipt batch",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt Expiry (MM/YY)",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt cost",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt MRP",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receive stock button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "file":  "expiry-receipt-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  13024,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Stock receipt",
+        "expiryInput":  "02/27",
+        "storedExpiry":  "2027-02-28",
+        "units":  3,
+        "finalField":  "Focused Receive without posting; second Enter received"
+    },
+    {
+        "focus":  "New medicine text field 3",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 4",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 5",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 6",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 7",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 8",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 9",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 10",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 11",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 12",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Save medicine button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "PO unit cost",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "PO Add line button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "check":  "Purchase order line",
+        "result":  "Enter on the focused Add line button added a visible draft line"
+    },
+    {
+        "file":  "expiry-purchase-create-debug-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  13024,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "focus":  "Purchase medicine name before Enter chain",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 4",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 5",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 6",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 7",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 8",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "error":  "Expected Purchase units per strip after Enter; found \u0027Home\u0027 (ControlType.Button)",
+        "stack":  "at EnterToControl, D:\\Projects\\DzyBills\\docs\\ui\\verify-expiry-focus.ps1: line 47\r\nat \u003cScriptBlock\u003e, D:\\Projects\\DzyBills\\docs\\ui\\verify-expiry-focus.ps1: line 170"
+    },
+    {
+        "file":  "expiry-focus-failure-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  13024,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    }
+]

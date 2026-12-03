@@ -1,0 +1,172 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "617D8309CAE2559F82DCCC294F25484852B448B7508F60A2E636EFEB06BD02C4",
+        "fixture":  "D:\\DzyBills-temp\\purchasing-scroll-fixture-14",
+        "data":  "Fresh synthetic database; empty reference catalogue verified read-only (0 rows; no completion version); no LAN or firewall changes"
+    },
+    {
+        "check":  "Horizontal fit",
+        "state":  "Loading 1180x820",
+        "width":  1180,
+        "controls":  61,
+        "rightmost":  1160,
+        "clientRight":  1180,
+        "actions":  [
+                        "Add supplier",
+                        "Add line",
+                        "Create order",
+                        "Record payment",
+                        "Mark received",
+                        "Cancel order"
+                    ],
+        "result":  "All exposed Purchasing controls fit inside the client with a 16px right inset; required actions present"
+    },
+    {
+        "file":  "expiry-purchasing-loading-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  3920,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Horizontal fit",
+        "state":  "Loading 1280x900",
+        "width":  1280,
+        "controls":  62,
+        "rightmost":  1260,
+        "clientRight":  1280,
+        "actions":  [
+                        "Add supplier",
+                        "Add line",
+                        "Create order",
+                        "Record payment",
+                        "Mark received",
+                        "Cancel order"
+                    ],
+        "result":  "All exposed Purchasing controls fit inside the client with a 16px right inset; required actions present"
+    },
+    {
+        "file":  "expiry-purchasing-loading-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  3920,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Catalogue loading",
+        "loadingVisible":  true,
+        "result":  "Switched to Purchase orders \u0026 suppliers while the fresh empty-catalogue fixture was loading; desktop remained alive at 1180x820 and 1280x900"
+    },
+    {
+        "check":  "Horizontal fit",
+        "state":  "Ready 1280x900",
+        "width":  1280,
+        "controls":  59,
+        "rightmost":  1260,
+        "clientRight":  1280,
+        "actions":  [
+                        "Add supplier",
+                        "Add line",
+                        "Create order",
+                        "Record payment",
+                        "Mark received",
+                        "Cancel order"
+                    ],
+        "result":  "All exposed Purchasing controls fit inside the client with a 16px right inset; required actions present"
+    },
+    {
+        "file":  "expiry-purchasing-ready-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  3920,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Horizontal fit",
+        "state":  "Ready 1180x820",
+        "width":  1180,
+        "controls":  59,
+        "rightmost":  1160,
+        "clientRight":  1180,
+        "actions":  [
+                        "Add supplier",
+                        "Add line",
+                        "Create order",
+                        "Record payment",
+                        "Mark received",
+                        "Cancel order"
+                    ],
+        "result":  "All exposed Purchasing controls fit inside the client with a 16px right inset; required actions present"
+    },
+    {
+        "file":  "expiry-purchasing-ready-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  3920,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Catalogue ready",
+        "result":  "Ready state rendered at both target sizes; status, PO Add line and Create order controls each stayed at or below 72px high"
+    },
+    {
+        "check":  "Horizontal fit",
+        "state":  "Purchase bill 1280x900",
+        "width":  1280,
+        "controls":  45,
+        "rightmost":  1260,
+        "clientRight":  1280,
+        "actions":  [
+                        "Clear form",
+                        "Post purchase bill",
+                        "Refresh"
+                    ],
+        "result":  "All exposed Purchasing controls fit inside the client with a 16px right inset; required actions present"
+    },
+    {
+        "file":  "expiry-purchasing-bill-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  3920,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Horizontal fit",
+        "state":  "Purchase bill 1180x820",
+        "width":  1180,
+        "controls":  45,
+        "rightmost":  1160,
+        "clientRight":  1180,
+        "actions":  [
+                        "Clear form",
+                        "Post purchase bill",
+                        "Refresh"
+                    ],
+        "result":  "All exposed Purchasing controls fit inside the client with a 16px right inset; required actions present"
+    },
+    {
+        "file":  "expiry-purchasing-bill-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  3920,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Focused search mode switch",
+        "searchLoadingObserved":  true,
+        "result":  "Switched away from the focused search and back without a crash"
+    }
+]

@@ -1,0 +1,4 @@
+    Checking dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+    Checking dzybills-bridge v0.1.0 (D:\Projects\DzyBills\crates\bridge)
+    Checking dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)
+    Finished `dev` profile [unoptimized] target(s) in 1m 40s

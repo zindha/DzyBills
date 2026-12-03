@@ -1,0 +1,44 @@
+﻿[
+    {
+        "name":  "fmt",
+        "command":  "cargo fmt --all -- --check",
+        "exit":  0,
+        "seconds":  0.75
+    },
+    {
+        "name":  "check",
+        "command":  "cargo check --workspace --offline -j1",
+        "exit":  0,
+        "seconds":  100.48
+    },
+    {
+        "name":  "test",
+        "command":  "cargo test --workspace --offline -j1",
+        "exit":  0,
+        "seconds":  200.47
+    },
+    {
+        "name":  "clippy-domain-storage",
+        "command":  "cargo clippy -p dzybills-domain -p dzybills-storage --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  1.2
+    },
+    {
+        "name":  "clippy-cloud",
+        "command":  "cargo clippy -p dzybills-cloud --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  0.69
+    },
+    {
+        "name":  "clippy-bridge",
+        "command":  "cargo clippy -p dzybills-bridge --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  0.69
+    },
+    {
+        "name":  "desktop-build",
+        "command":  "cargo build -p dzybills-desktop --offline -j1",
+        "exit":  0,
+        "seconds":  185.37
+    }
+]

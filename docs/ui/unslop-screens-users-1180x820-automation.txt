@@ -1,0 +1,80 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,813,164,22
+ControlType.Text | Users | enabled=True bounds=236,37,335,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,335,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=583,37,130,44
+ControlType.Text | 2026-12-03 | enabled=True bounds=725,37,62,44
+ControlType.Button | EN | enabled=True bounds=799,37,34,44
+ControlType.Text | EN | enabled=True bounds=807,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=835,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=845,50,39,17
+ControlType.Text | Native · 200 MB | enabled=True bounds=912,39,87,16
+ControlType.Text | Verification operator | enabled=True bounds=1059,37,109,44
+ControlType.Text | Users and roles | enabled=True bounds=252,123,836,35
+ControlType.Text | Administrators can manage accounts. | enabled=True bounds=252,161,836,17
+ControlType.Text | 1 account | enabled=True bounds=1100,123,52,52
+ControlType.Text | Accounts | enabled=True bounds=276,203,435,34
+ControlType.Text | 1 user | enabled=True bounds=723,203,33,34
+ControlType.Text | Display name | enabled=True bounds=266,245,168,28
+ControlType.Text | Username | enabled=True bounds=446,245,100,28
+ControlType.Text | Roles | enabled=True bounds=558,245,120,28
+ControlType.Text | Status | enabled=True bounds=690,245,76,28
+ControlType.Text | Verification operator | enabled=True bounds=266,273,168,28
+ControlType.Text | ui-check | enabled=True bounds=446,273,100,28
+ControlType.Text | Owner | enabled=True bounds=558,273,120,28
+ControlType.Text | Active | enabled=True bounds=717,279,34,16
+ControlType.Text | Create user | enabled=True bounds=816,211,312,19
+ControlType.Text | The role decides which screens and actions this account can use. | enabled=True bounds=816,242,312,32
+ControlType.Text | Username * | enabled=True bounds=816,286,312,16
+ControlType.Edit |  | enabled=True bounds=816,314,312,32
+ControlType.Text | Display name * | enabled=True bounds=816,358,312,16
+ControlType.Edit |  | enabled=True bounds=816,386,312,32
+ControlType.Text | Password * | enabled=True bounds=816,430,312,16
+ControlType.Edit |  | enabled=True bounds=816,458,312,32
+ControlType.Text | Role * | enabled=True bounds=816,502,312,16
+ControlType.ComboBox |  | enabled=True bounds=816,530,312,32
+ControlType.Text | Owner | enabled=True bounds=827,530,270,32
+ControlType.Button | Create user | enabled=True bounds=816,574,312,32
+ControlType.Text | Create user | enabled=True bounds=938,581,67,17
+ControlType.Text | Account actions | enabled=True bounds=816,650,312,19
+ControlType.Text | Activation is immediate; a reset password applies at the next sign-in. | enabled=True bounds=816,681,312,32
+ControlType.Text | Account | enabled=True bounds=816,725,312,16
+ControlType.ComboBox |  | enabled=True bounds=816,753,312,32
+ControlType.Text | Verification operator (ui-check) | enabled=True bounds=827,753,270,32
+ControlType.Text | New password | enabled=True bounds=816,797,312,16
+ControlType.Text | Success · Sync status refreshed. | enabled=True bounds=236,821,835,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1081,821,87,22

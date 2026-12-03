@@ -1,0 +1,32 @@
+# Rust build output
+/target/
+# Gitignored knowledge graph artifacts
+/graphify-out/
+# Built bundles and installers
+/dist/
+
+# Android/Flutter build output. apps/mobile/.gitignore repeats the per-project
+# rules; these root entries keep the ignored paths visible from the repo root.
+/apps/mobile/.gradle/
+/apps/mobile/.kotlin/
+/apps/mobile/build/
+/apps/mobile/app/build/
+/apps/mobile/local.properties
+**/.dart_tool/
+**/.cxx/
+
+# Local databases
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+
+# Python bytecode from bundled tooling
+__pycache__/
+*.pyc

@@ -1,0 +1,99 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,893,164,22
+ControlType.Text | Sync | enabled=True bounds=236,37,437,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,437,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=685,37,130,44
+ControlType.Text | 2026-12-02 | enabled=True bounds=827,37,62,44
+ControlType.Button | EN | enabled=True bounds=901,37,34,44
+ControlType.Text | EN | enabled=True bounds=909,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=937,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=947,50,39,17
+ControlType.Text | Native · 188 MB | enabled=True bounds=1014,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1159,37,109,44
+ControlType.Text | Data sync | enabled=True bounds=252,123,920,35
+ControlType.Text | Cloud push and pull, the local applied-event cursor and the LAN companion. | enabled=True bounds=252,161,920,17
+ControlType.Text | 0 conflicts | enabled=True bounds=1190,125,56,16
+ControlType.Text | Pending events | enabled=True bounds=268,203,205,30
+ControlType.Text | 1 | enabled=True bounds=268,241,235,37
+ControlType.Text | Queued locally · push up to 100 | enabled=True bounds=268,286,235,16
+ControlType.Text | Last cursor | enabled=True bounds=547,203,149,30
+ControlType.Text | 0 | enabled=True bounds=547,241,179,37
+ControlType.Text | Applied-event cursor | enabled=True bounds=547,286,179,16
+ControlType.Text | Cloud endpoint | enabled=True bounds=771,203,157,30
+ControlType.Text | Not set | enabled=True bounds=771,241,187,37
+ControlType.Text | No device ID saved | enabled=True bounds=771,286,187,16
+ControlType.Text | LAN bridge | enabled=True bounds=1002,203,203,30
+ControlType.Text | Stopped | enabled=True bounds=1002,241,233,37
+ControlType.Text | Managed on the Mobile screen | enabled=True bounds=1002,286,233,16
+ControlType.Text | Cloud origin | enabled=True bounds=284,357,343,16
+ControlType.Edit |  | enabled=True bounds=284,377,343,32
+ControlType.Text | Device ID | enabled=True bounds=655,357,207,16
+ControlType.Edit |  | enabled=True bounds=655,377,207,32
+ControlType.Text | Secret | enabled=True bounds=890,357,207,16
+ControlType.Edit |  | enabled=True bounds=890,377,207,32
+ControlType.Button | Save settings | enabled=True bounds=1126,377,94,32
+ControlType.Text | Save settings | enabled=True bounds=1135,384,75,17
+ControlType.Button | Test connection | enabled=True bounds=276,445,110,16
+ControlType.Text | Test connection | enabled=True bounds=286,444,90,17
+ControlType.Button | Push pending | enabled=True bounds=394,445,99,16
+ControlType.Text | Push pending | enabled=True bounds=404,444,79,17
+ControlType.Button | Pull remote | enabled=True bounds=501,445,86,16
+ControlType.Text | Pull remote | enabled=True bounds=511,444,66,17
+ControlType.Button | Refresh | enabled=True bounds=595,445,63,16
+ControlType.Text | Refresh | enabled=True bounds=605,444,43,17
+ControlType.Text | Each push or pull processes up to 100 events. Save settings before connecting. | enabled=True bounds=666,445,562,16
+ControlType.Text | Tenant: a95dc790-34dd-4f0e-8ed9-9f8c2d961f09
+Branch: 4ad5e3f7-34ad-4581-9a74-80d3e3adf0bd
+Terminal: 4caad98d-0cd2-4a42-9bff-151e816e6067 | enabled=True bounds=268,481,968,49
+ControlType.Text | Conflicts needing review | enabled=True bounds=268,566,919,34
+ControlType.Text | 0 open | enabled=True bounds=1199,566,37,34
+ControlType.Text | Entity | enabled=True bounds=258,608,418,28
+ControlType.Text | Local · remote detail | enabled=True bounds=688,608,448,28
+ControlType.Text | Resolution | enabled=True bounds=1148,608,98,28
+ControlType.Text | No sync conflicts need review. | enabled=True bounds=268,636,968,76
+ControlType.Text | Resolve a conflict | enabled=True bounds=268,740,968,19
+ControlType.Text | Choose the stored conflict, the resolution and, for merged, a JSON object or array. | enabled=True bounds=268,772,968,16
+ControlType.ComboBox |  | enabled=True bounds=276,808,183,16
+ControlType.Text |  | enabled=True bounds=287,808,141,16
+ControlType.ComboBox |  | enabled=True bounds=467,808,217,16
+ControlType.Text | Keep local | enabled=True bounds=478,808,175,16
+ControlType.Edit |  | enabled=True bounds=692,808,463,16
+ControlType.Button | Resolve | enabled=False bounds=1164,808,64,16
+ControlType.Text | Resolve | enabled=True bounds=1174,808,44,17
+ControlType.Text | Pulled events enter the local applied-event ledger; local business tables are not rebuilt from remote events yet. | enabled=True bounds=268,844,968,16
+ControlType.Text | Success · Sync status refreshed. | enabled=True bounds=236,901,935,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1181,901,87,22

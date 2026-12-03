@@ -1,0 +1,2 @@
+﻿WaitForInputIdle is unavailable for the Rust console subsystem; checking the actual native window.
+SMOKE LIMITATION: Exception calling "SetFocus" with "0" argument(s): "Target element cannot receive focus."

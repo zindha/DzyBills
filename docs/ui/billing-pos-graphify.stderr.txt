@@ -1,0 +1,3 @@
+  warning: 25 source file(s) produced zero nodes and are absent from the graph: palettes.json, type.json, catalog-summary.json, data-provenance.json, opencode.json (+20 more). A re-run will retry them (empties are no longer cached); if it persists, please report the file(s) (#1666).
+  warning: 17 .sql file(s) contributed nothing to the graph because a dependency is missing: tree_sitter_sql not installed. Install it with: pip install "graphifyy[sql]" (#1745)
+[graphify watch] community set changed since labeling (476 saved labels, 484 communities now; renamed 24 community(ies) by their hub). Run `graphify label` to refresh names with the LLM.

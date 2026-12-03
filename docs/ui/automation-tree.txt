@@ -1,0 +1,13 @@
+﻿ControlType.Text | DzyBills
+ControlType.Button | English
+ControlType.Text | English
+ControlType.Button | தமிழ்
+ControlType.Text | தமிழ்
+ControlType.Text | DzyBills UI verification
+ControlType.Text | Sign in to this computer's local pharmacy workspace.
+ControlType.Text | Username
+ControlType.Edit | 
+ControlType.Text | Password
+ControlType.Edit | 
+ControlType.Button | Sign in
+ControlType.Text | Sign in

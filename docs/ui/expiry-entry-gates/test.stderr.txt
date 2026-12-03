@@ -1,0 +1,17 @@
+   Compiling dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)
+    Finished `test` profile [unoptimized] target(s) in 2m 54s
+     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_bridge-431db0d15afafe63.exe)
+     Running tests\bridge.rs (D:\DzyBills-catalog-target\debug\deps\bridge-30ddf20d6adf072f.exe)
+     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_cloud-ac0a531dae6364ff.exe)
+     Running unittests src\main.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_cloud-f91c7d45b8e14353.exe)
+     Running tests\auth.rs (D:\DzyBills-catalog-target\debug\deps\auth-4bf4815d9c9dc76b.exe)
+     Running tests\http.rs (D:\DzyBills-catalog-target\debug\deps\http-192f5ba524653a1d.exe)
+     Running tests\store.rs (D:\DzyBills-catalog-target\debug\deps\store-16060858c68be0b4.exe)
+     Running unittests src\main.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_desktop-d7718d98095e836a.exe)
+     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_domain-ccbd511bea06e4a8.exe)
+     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_storage-1d92618a4678ae98.exe)
+     Running tests\remote.rs (D:\DzyBills-catalog-target\debug\deps\remote-2ab4eb1fcdba0523.exe)
+   Doc-tests dzybills_bridge
+   Doc-tests dzybills_cloud
+   Doc-tests dzybills_domain
+   Doc-tests dzybills_storage

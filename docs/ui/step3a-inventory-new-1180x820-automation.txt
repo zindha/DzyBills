@@ -1,0 +1,114 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,813,164,22
+ControlType.Text | Inventory | enabled=True bounds=236,37,339,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,339,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=587,37,130,44
+ControlType.Text | 2026-12-01 | enabled=True bounds=729,37,62,44
+ControlType.Button | EN | enabled=True bounds=803,37,34,44
+ControlType.Text | EN | enabled=True bounds=811,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=839,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=849,50,39,17
+ControlType.Text | Native · 181 MB | enabled=True bounds=916,39,83,16
+ControlType.Text | Verification operator | enabled=True bounds=1059,37,109,44
+ControlType.Text | Inventory | enabled=True bounds=252,123,791,35
+ControlType.Text | Medicine master, stock receipts and expiry. | enabled=True bounds=252,161,791,17
+ControlType.Text | Main pharmacy | enabled=True bounds=1061,125,85,16
+ControlType.Edit |  | enabled=True bounds=276,205,530,32
+ControlType.Edit |  | enabled=True bounds=814,205,190,32
+ControlType.Button | Find | enabled=True bounds=1012,205,45,32
+ControlType.Text | Find | enabled=True bounds=1022,212,25,17
+ControlType.Button | Refresh | enabled=True bounds=1065,205,63,32
+ControlType.Text | Refresh | enabled=True bounds=1075,212,43,17
+ControlType.Button | New medicine | enabled=True bounds=278,267,148,28
+ControlType.Text | New medicine | enabled=True bounds=310,272,84,17
+ControlType.Button | Receive stock | enabled=True bounds=428,267,141,28
+ControlType.Text | Receive stock | enabled=True bounds=460,272,77,17
+ControlType.Button | Import medicines CSV | enabled=True bounds=580,265,147,16
+ControlType.Text | Import medicines CSV | enabled=True bounds=590,264,127,17
+ControlType.Text | Expiry is entered as MM/YY. Schedule H / H1 / X needs prescription details at billing. | enabled=True bounds=268,301,868,16
+ControlType.Text | Medicine master | enabled=True bounds=268,347,474,34
+ControlType.Text | 3 records | enabled=True bounds=754,347,50,34
+ControlType.Text | Name | enabled=True bounds=258,389,162,28
+ControlType.Text | Schedule | enabled=True bounds=432,389,60,28
+ControlType.Text | GST · HSN | enabled=True bounds=504,389,84,28
+ControlType.Text | Stock | enabled=True bounds=600,389,46,28
+ControlType.Text | Expiry | enabled=True bounds=658,389,52,28
+ControlType.Text | Status | enabled=True bounds=722,389,92,28
+ControlType.Text | Amoxicillin 250 mg | enabled=True bounds=258,417,162,28
+ControlType.Text | H1 | enabled=True bounds=455,423,14,16
+ControlType.Text | 12% / 30049099 | enabled=True bounds=504,417,84,28
+ControlType.Text | 98 | enabled=True bounds=600,417,46,28
+ControlType.Text | 12/99 | enabled=True bounds=658,417,52,28
+ControlType.Text | Paracetamol 500 mg | enabled=True bounds=258,445,162,28
+ControlType.Text | Gen | enabled=True bounds=451,451,22,16
+ControlType.Text | 12% / 30049099 | enabled=True bounds=504,445,84,28
+ControlType.Text | 8 | enabled=True bounds=600,445,46,28
+ControlType.Text | 01/27 | enabled=True bounds=658,445,52,28
+ControlType.Text | Low | enabled=True bounds=731,455,23,16
+ControlType.Text | Near | enabled=True bounds=776,455,27,16
+ControlType.Text | Schedule X verification | enabled=True bounds=258,473,162,28
+ControlType.Text | X | enabled=True bounds=458,479,8,16
+ControlType.Text | 12% / 30049099 | enabled=True bounds=504,473,84,28
+ControlType.Text | 5 | enabled=True bounds=600,473,46,28
+ControlType.Text | 10/26 | enabled=True bounds=658,473,52,28
+ControlType.Text | Low | enabled=True bounds=728,483,23,16
+ControlType.Text | Expired | enabled=True bounds=767,483,41,16
+ControlType.Text | Click a row to select. | enabled=True bounds=268,509,341,16
+ControlType.Text | Chips · reorder level, 90-day expiry | enabled=True bounds=621,509,183,16
+ControlType.Text | New medicine | enabled=True bounds=848,355,288,19
+ControlType.Text | Adds the master record. Receive stock separately. | enabled=True bounds=848,386,288,16
+ControlType.Text | Medicine name * | enabled=True bounds=848,414,288,16
+ControlType.Edit |  | enabled=True bounds=848,442,288,32
+ControlType.Text | Strength | enabled=True bounds=864,502,113,16
+ControlType.Edit |  | enabled=True bounds=864,522,113,32
+ControlType.Text | Dosage form * | enabled=True bounds=1001,502,118,16
+ControlType.Edit |  | enabled=True bounds=1001,522,118,32
+ControlType.Text | Generic name | enabled=True bounds=864,598,117,16
+ControlType.Edit |  | enabled=True bounds=864,618,117,32
+ControlType.Text | Manufacturer | enabled=True bounds=1005,598,115,16
+ControlType.Edit |  | enabled=True bounds=1005,618,115,32
+ControlType.Text | Drug schedule * | enabled=True bounds=864,694,125,16
+ControlType.ComboBox |  | enabled=True bounds=864,714,125,32
+ControlType.Text | General | enabled=True bounds=875,714,83,32
+ControlType.Text | HSN code * | enabled=True bounds=1013,694,107,16
+ControlType.Edit |  | enabled=True bounds=1013,714,107,32
+ControlType.Text | GST % * | enabled=True bounds=864,790,116,16
+ControlType.Edit |  | enabled=True bounds=864,810,116,32
+ControlType.Text | Barcode | enabled=True bounds=1004,790,116,16
+ControlType.Edit |  | enabled=True bounds=1004,810,116,32
+ControlType.Text | Success · Report loaded: 1 completed bills across 1 branch(es). | enabled=True bounds=236,821,835,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1081,821,87,22

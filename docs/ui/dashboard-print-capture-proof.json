@@ -1,0 +1,103 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "6D0BBAD5120280BDFD98FBB39DBCE783864E106F7F85E144170B024D46DB43F5",
+        "fixture":  "D:\\DzyBills-temp\\dashboard-print-9be1b4b9dde3408caa5c66f284d98501",
+        "data":  "Fresh synthetic SQLite fixture; no production data, LAN listener or firewall changes"
+    },
+    {
+        "check":  "Real dashboard fixture values",
+        "result":  "2-unit / 20.00 sale; GST 2.14; stock 298 units, cost 1490.00, MRP 2980.00; actual top medicine rendered"
+    },
+    {
+        "check":  "Horizontal bounds dashboard-home / 1280",
+        "result":  "All text and buttons within verified client width"
+    },
+    {
+        "file":  "dashboard-home-1280x900.png",
+        "pid":  11072,
+        "hwnd":  7014148,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "Client-only PrintWindow; verified process/HWND; no full tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Horizontal bounds dashboard-home / 1180",
+        "result":  "All text and buttons within verified client width"
+    },
+    {
+        "file":  "dashboard-home-1180x820.png",
+        "pid":  11072,
+        "hwnd":  7014148,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "Client-only PrintWindow; verified process/HWND; no full tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Horizontal bounds print-settings-58 / 1180",
+        "result":  "All text and buttons within verified client width"
+    },
+    {
+        "file":  "print-settings-58-1180x820.png",
+        "pid":  11072,
+        "hwnd":  7014148,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "Client-only PrintWindow; verified process/HWND; no full tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Live width preview",
+        "result":  "32/42/58 produce actual renderer output; 32 stays within width",
+        "narrowLines":  25,
+        "wideLines":  22
+    },
+    {
+        "check":  "Live visibility preview",
+        "result":  "All five visibility switches remove and restore actual rendered sections"
+    },
+    {
+        "check":  "Settings validation and persistence",
+        "result":  "4 copies rejected; 2 copies, identity and terms saved; Reload restores saved settings"
+    },
+    {
+        "check":  "Horizontal bounds print-settings / 1280",
+        "result":  "All text and buttons within verified client width"
+    },
+    {
+        "file":  "print-settings-1280x900.png",
+        "pid":  11072,
+        "hwnd":  7014148,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "Client-only PrintWindow; verified process/HWND; no full tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Horizontal bounds print-settings / 1180",
+        "result":  "All text and buttons within verified client width"
+    },
+    {
+        "file":  "print-settings-1180x820.png",
+        "pid":  11072,
+        "hwnd":  7014148,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "Client-only PrintWindow; verified process/HWND; no full tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Actual receipt output",
+        "result":  "Auto-print off creates no file; auto-print on opens one configured 32-column text receipt; identity/footer and five hidden sections verified; requested 2 copies stated explicitly; manual last-bill output reopens that one file; owned editors closed"
+    },
+    {
+        "check":  "Read-only Reports role",
+        "result":  "Cashier can load Print settings and sample preview; Save and all editors disabled"
+    },
+    {
+        "check":  "No Reports role",
+        "result":  "Auditor has no Print settings nav; Home explicitly withholds sales/stock/payment point-outs"
+    }
+]

@@ -1,0 +1,344 @@
+
+running 3 tests
+test http::tests::public_peer_addresses_cannot_use_the_lan_bridge ... ok
+test bills::tests::upload_paths_accept_only_canonical_uuid_components ... ok
+test parser::tests::labelled_fields_use_integer_paise_and_preserve_missing_values ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 25 tests
+test missing_database_path_never_creates_a_business_database ... ok
+test mobile_migration_keeps_tenant_scope_on_every_row ... ok
+test expired_pairing_token_is_rejected_without_device_creation ... ok
+test desktop_branch_switch_disables_old_bridge_and_preserves_scope ... ok
+test health_is_public_and_all_operational_routes_require_bearer ... ok
+test bill_status_is_device_scoped_and_paths_cannot_traverse ... ok
+test bill_database_failure_rolls_back_rows_and_removes_new_images ... ok
+test invalid_stock_fields_return_422_and_quantity_overflow_returns_409 ... ok
+test actor_deactivation_and_role_changes_cannot_be_bypassed_by_device_token ... ok
+test bill_upload_persists_images_ocr_drafts_and_review_status_without_posting ... ok
+test bill_rejects_page_count_size_base64_mime_and_corrupt_jpeg ... ok
+test device_tenant_branch_and_terminal_mismatches_are_rejected ... ok
+test five_jpeg_pages_with_empty_ocr_are_accepted_for_manual_review ... ok
+test pairing_attempts_are_rate_limited_without_consuming_valid_token ... ok
+test request_limits_and_ambiguous_framing_return_json_errors ... ok
+test pairing_is_single_use_hashed_at_rest_and_qr_is_android_compatible ... ok
+test sale_rejects_unknown_zero_quantity_and_unavailable_stock ... ok
+test revoked_and_expired_device_credentials_are_rejected ... ok
+test sale_scan_enqueues_a_cart_item_without_posting_and_desktop_consumes_once ... ok
+test simultaneous_pairing_allows_only_one_device ... ok
+test scan_reports_found_unknown_and_missing_batch_truthfully ... ok
+test stock_scan_receives_real_batches_movements_and_topups ... ok
+test storage_queues_require_actor_permission_and_terminal_scope ... ok
+test wrong_terminal_pairing_token_remains_unused_and_cannot_pair ... ok
+test search_uses_catalogue_composition_and_caps_results_with_literal_wildcards ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.36s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test changing_device_scope_invalidates_existing_sessions ... ok
+test auth_rejects_unknown_wrong_secret_scope_and_revoked_devices ... ok
+test opaque_auth_succeeds_hashes_credentials_and_expires_at_the_boundary ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 5 tests
+test malformed_http_missing_auth_and_bad_json_are_rejected ... ok
+test http_auth_rejects_bad_credentials_scope_and_expired_sessions ... ok
+test http_forbids_spoofed_scope_and_tenant_pull_does_not_leak ... ok
+test http_returns_404_for_unknown_routes_and_422_for_invalid_contracts ... ok
+test http_push_materializes_idempotently_pulls_and_reports_conflicts ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 9 tests
+test malformed_financial_payload_rolls_back_the_whole_batch ... ok
+test push_enforces_all_scope_fields_and_pull_is_tenant_scoped_and_monotonic ... ok
+test semantic_retries_ignore_transport_metadata_and_do_not_duplicate_business_rows ... ok
+test later_batch_conflict_rolls_back_earlier_new_entities_and_keeps_conflict ... ok
+test conflicts_are_durable_and_do_not_overwrite_financial_records ... ok
+test noncanonical_payment_mode_is_rejected_as_validation_before_sql ... ok
+test invoice_materialization_preserves_values_and_retries_do_not_duplicate ... ok
+test divergent_finalized_amounts_are_conflicts_even_when_the_new_totals_are_invalid ... ok
+test returns_and_audit_adjustments_are_materialized ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 30 tests
+test ui_support::mobile_review_tests::discard_requires_a_bounded_reason_without_controls ... ok
+test ui_support::mobile_review_tests::draft_defaults_never_invent_invoice_date_quantity_prices_or_batch ... ok
+test ui_support::mobile_review_tests::duplicate_and_prepost_errors_do_not_claim_the_upload_posted ... ok
+test ui_support::mobile_review_tests::all_lines_require_explicit_review_even_when_ocr_is_complete ... ok
+test ui_support::mobile_review_tests::every_required_receipt_field_individually_blocks_a_reviewed_line ... ok
+test ui_support::mobile_review_tests::invoice_hint_defaults_reject_ocr_labels_controls_and_urls ... ok
+test ui_support::mobile_review_tests::incomplete_evidence_keeps_unknowns_blank_and_blocks_post ... ok
+test ui_support::mobile_review_tests::evidence_paths_must_use_the_exact_generated_upload_and_page ... ok
+test ui_support::mobile_review_tests::review_dates_require_exact_real_calendar_days_and_batch_is_required ... ok
+test ui_support::mobile_review_tests::review_prices_require_explicit_cost_allow_zero_and_preserve_paise ... ok
+test ui_support::mobile_review_tests::review_quantity_is_positive_whole_and_bounded_by_integer_storage ... ok
+test ui_support::mobile_review_tests::review_total_preserves_repeated_lines_and_checks_multiply_and_sum_overflow ... ok
+test ui_support::mobile_review_tests::stale_acknowledgement_message_identifies_actual_bill_and_prevents_repost ... ok
+test ui_support::mobile_tests::cart_queue_keeps_leading_zero_barcode_units_device_and_time ... ok
+test ui_support::mobile_tests::lan_url_normalizes_private_ipv4_and_matches_the_listener_port ... ok
+test ui_support::mobile_tests::lan_url_rejects_public_local_or_ambiguous_destinations ... ok
+test ui_support::mobile_tests::mobile_times_are_explicit_utc_and_missing_times_are_not_invented ... ok
+test ui_support::mobile_tests::pairing_countdown_expires_at_the_boundary_without_underflow ... ok
+test ui_support::mobile_tests::pairing_display_preserves_the_bridge_contract_and_url_encoding ... ok
+test ui_support::purchase_tests::catalogue_prefill_preserves_reference_without_inventing_pack_conversion ... ok
+test ui_support::purchase_tests::catalogue_resolution_requires_unique_name_and_manufacturer ... ok
+test ui_support::purchase_tests::duplicate_purchase_invoice_has_actionable_feedback ... ok
+test ui_support::purchase_tests::history_view_preserves_supplier_invoice_and_receipt_order ... ok
+test ui_support::purchase_tests::purchase_entry_parses_whole_units_dates_and_exact_paise ... ok
+test ui_support::purchase_tests::purchase_entry_rejects_invalid_quantity_and_calendar_dates ... ok
+test ui_support::purchase_tests::purchase_entry_requires_cost_but_allows_explicit_zero_cost ... ok
+test ui_support::mobile_tests::native_qr_has_a_four_module_quiet_zone_and_finder_pattern ... ok
+test ui_support::purchase_tests::purchase_preview_rejects_line_and_bill_overflow ... ok
+test ui_support::purchase_tests::purchase_preview_totals_repeated_medicine_lines_without_merging ... ok
+test ui_support::purchase_tests::receipt_preview_shows_exact_cost_batch_and_expiry ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 85 tests
+test access::tests::roles_map_to_the_expected_permissions ... ok
+test access::tests::password_changes_enforce_the_minimum ... ok
+test access::tests::role_codes_round_trip ... ok
+test billing::tests::credit_note_numbers_extend_the_bill_number ... ok
+test access::tests::any_matching_role_grants_a_permission ... ok
+test billing::tests::fiscal_year_changes_on_the_first_of_april ... ok
+test access::tests::usernames_are_normalized_and_validated ... ok
+test billing::tests::a_complete_bill_is_accepted ... ok
+test access::tests::a_complete_user_draft_is_accepted ... ok
+test access::tests::users_need_a_display_name_password_and_role ... ok
+test billing::tests::bills_need_lines_and_unique_medicines ... ok
+test billing::tests::bills_reject_bad_phone_numbers ... ok
+test billing::tests::invoice_numbers_reject_bad_prefixes_and_sequences ... ok
+test billing::tests::invoice_totals_round_fifty_paise_up ... ok
+test billing::tests::invoice_totals_round_to_whole_rupees ... ok
+test billing::tests::tax_inclusive_split_removes_gst_from_the_printed_price ... ok
+test billing::tests::tax_lines_reject_invalid_values ... ok
+test billing::tests::zero_gst_keeps_the_printed_price_as_taxable_value ... ok
+test branch::tests::a_complete_branch_is_accepted ... ok
+test branch::tests::branches_require_core_fields ... ok
+test branch::tests::terminals_require_a_name_and_valid_code ... ok
+test csv_import::tests::a_header_only_file_is_empty_but_valid ... ok
+test csv_import::tests::a_valid_file_parses_into_drafts ... ok
+test csv_import::tests::an_empty_file_is_rejected ... ok
+test csv_import::tests::invalid_gst_and_schedule_values_are_rejected ... ok
+test csv_import::tests::malformed_rows_report_their_line ... ok
+test csv_import::tests::the_wrong_header_is_rejected ... ok
+test inventory::tests::a_complete_medicine_draft_is_accepted ... ok
+test inventory::tests::a_complete_stock_audit_is_accepted ... ok
+test inventory::tests::dates_parse_and_order_by_calendar ... ok
+test inventory::tests::dates_reject_impossible_calendar_values ... ok
+test inventory::tests::fefo_allocates_the_earliest_expiry_first ... ok
+test inventory::tests::fefo_rejects_a_zero_request ... ok
+test inventory::tests::fefo_reports_available_non_expired_units ... ok
+test inventory::tests::fefo_skips_expired_and_empty_batches ... ok
+test inventory::tests::medicine_validation_rejects_bad_master_fields ... ok
+test inventory::tests::money_display_uses_two_decimal_places ... ok
+test inventory::tests::money_reads_rupees_with_up_to_two_decimals ... ok
+test inventory::tests::money_rejects_malformed_rupees ... ok
+test inventory::tests::pack_configuration_converts_strips_and_boxes ... ok
+test inventory::tests::pack_configuration_rejects_zero_sizes_and_negative_counts ... ok
+test inventory::tests::stock_audits_need_unique_batches_and_non_negative_counts ... ok
+test inventory::tests::stock_receipts_reject_an_expired_batch ... ok
+test inventory::tests::stock_receipts_reject_bad_batch_numbers_and_quantities ... ok
+test labels::tests::a_label_svg_contains_bars_and_human_text ... ok
+test labels::tests::code39_encoding_wraps_the_barcode_in_start_and_stop_patterns ... ok
+test labels::tests::invalid_barcodes_are_rejected ... ok
+test labels::tests::label_text_is_xml_escaped ... ok
+test ledger::tests::a_changed_date_changes_the_fingerprint ... ok
+test ledger::tests::a_changed_total_changes_the_fingerprint ... ok
+test ledger::tests::signature_methods_round_trip_through_codes ... ok
+test ledger::tests::the_same_day_produces_the_same_fingerprint ... ok
+test printing::tests::a_receipt_carries_the_bill_medicine_and_totals ... ok
+test printing::tests::a_receipt_stays_within_the_receipt_width ... ok
+test printing::tests::a_register_sheet_lists_patient_prescriber_and_schedule ... ok
+test purchase_bills::tests::purchase_bill_lines_require_valid_receipts_and_positive_mrp ... ok
+test purchase_bills::tests::purchase_bill_totals_use_checked_integer_paise ... ok
+test purchase_bills::tests::purchase_bills_reject_future_invoices_and_expired_stock ... ok
+test purchase_bills::tests::purchase_bills_reject_line_and_bill_total_overflow ... ok
+test purchase_bills::tests::purchase_bills_require_supplier_invoice_and_lines ... ok
+test purchasing::tests::a_complete_purchase_order_is_accepted ... ok
+test purchasing::tests::a_complete_supplier_is_accepted ... ok
+test purchasing::tests::a_complete_supplier_payment_is_accepted ... ok
+test purchasing::tests::purchase_order_numbers_follow_the_fiscal_year ... ok
+test purchasing::tests::purchase_order_statuses_round_trip_through_codes ... ok
+test purchasing::tests::purchase_orders_need_unique_positive_lines ... ok
+test purchasing::tests::supplier_payment_modes_round_trip_through_codes ... ok
+test purchasing::tests::supplier_payments_need_a_positive_amount ... ok
+test purchasing::tests::suppliers_reject_bad_phone_and_gstin ... ok
+test reports::tests::report_filters_reject_reversed_dates_and_empty_branch_ids ... ok
+test tests::accepts_a_complete_onboarding_draft ... ok
+test sync::tests::sync_events_require_ids_operations_and_json_payloads ... ok
+test tests::rejects_a_missing_pharmacy_name ... ok
+test tests::rejects_invoice_prefixes_that_are_only_whitespace ... ok
+test tests::rejects_short_passwords ... ok
+test ui_metrics::tests::cash_calculator_rejects_invalid_values ... ok
+test ui_metrics::tests::cash_change_keeps_paise_exact ... ok
+test ui_metrics::tests::cash_shortfall_and_exact_payment_are_distinct ... ok
+test ui_metrics::tests::language_codes_round_trip ... ok
+test ui_metrics::tests::memory_is_measured_in_decimal_mb ... ok
+test ui_metrics::tests::memory_rounds_at_the_half_mb_boundary ... ok
+test ui_metrics::tests::sub_mb_samples_remain_honest ... ok
+test ui_metrics::tests::unavailable_memory_is_not_reported_as_zero ... ok
+test ui_metrics::tests::unknown_language_is_english ... ok
+test ui_metrics::tests::very_large_memory_samples_do_not_overflow ... ok
+
+test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 104 tests
+test access::tests::onboarding_seeds_all_roles ... ok
+test audit::tests::audit_search_excludes_other_tenants ... ok
+test billing::tests::general_medicines_stay_out_of_the_prescription_register ... ok
+test billing::tests::invoice_numbers_increment_for_the_branch ... ok
+test billing::tests::checkout_issues_an_invoice_with_gst_and_deducts_stock ... ok
+test billing::tests::checkout_rejects_more_than_available_stock ... ok
+test audit::tests::audit_filters_are_permission_gated_and_auditor_is_read_only ... ok
+test access::tests::duplicate_usernames_are_rejected ... ok
+test access::tests::roles_can_be_replaced_and_permissions_follow ... ok
+test catalog::tests::catalogue_seeding_does_not_change_tenant_medicines_or_unrelated_settings ... ok
+test billing::tests::quote_matches_the_completed_invoice ... ok
+test catalog::tests::a_damaged_gzip_trailer_does_not_complete_an_upgrade ... ok
+test billing::tests::scheduled_medicines_need_prescription_details_and_enter_the_register ... ok
+test branch::tests::an_additional_terminal_can_be_registered ... ok
+test branch::tests::a_branch_can_be_created_with_a_terminal ... ok
+test branch::tests::the_active_branch_can_be_switched ... ok
+test catalog::tests::committed_batches_survive_failure_and_retry_finishes_with_progress ... ok
+test catalog::tests::connecting_migrates_the_catalogue_without_seeding_it ... ok
+test branch::tests::switching_to_an_unknown_branch_fails ... ok
+test catalog::tests::duplicate_source_rows_and_pack_variants_are_handled_without_overwrites ... ok
+test access::tests::a_user_can_be_created_and_can_authenticate ... ok
+test audit::tests::each_user_admin_action_writes_one_audit_entry ... ok
+test catalog::tests::failed_database_batches_roll_back_and_leave_the_version_unset ... ok
+test catalog::tests::invalid_completed_version_is_reported_without_mutation ... ok
+test access::tests::users_can_be_deactivated_and_have_passwords_changed ... ok
+test catalog::tests::new_versions_add_missing_products_and_preserve_existing_edits ... ok
+test catalog::tests::public_seed_progress_fast_path_reports_the_durable_newer_version ... ok
+test catalog::tests::search_caps_even_an_unbounded_requested_limit ... ok
+test catalog::tests::search_escapes_wildcard_and_escape_characters ... ok
+test catalog::tests::search_orders_prefix_before_contains_and_matches_composition_and_manufacturer ... ok
+test catalog::tests::search_and_lookup_enforce_the_existing_access_layer_before_reading_products ... ok
+test catalog::tests::seed_preserves_exact_fields_and_second_run_skips_without_decoding ... ok
+test catalog::tests::simultaneous_seeders_never_duplicate_products_or_downgrade_the_version ... ok
+test gst::tests::an_empty_range_reports_zero ... ok
+test gst::tests::the_csv_export_contains_summary_and_hsn_rows ... ok
+test gst::tests::the_report_groups_tax_by_slab_and_hsn ... ok
+test inventory::tests::a_duplicate_barcode_aborts_the_whole_import ... ok
+test inventory::tests::a_stock_audit_adjusts_batches_and_records_movements ... ok
+test inventory::tests::an_audit_of_an_unknown_batch_is_rejected ... ok
+test inventory::tests::a_stock_audit_rolls_back_all_rows_when_a_later_batch_is_missing ... ok
+test inventory::tests::barcodes_are_unique_within_the_branch ... ok
+test inventory::tests::medicine_mutations_need_a_finished_setup ... ok
+test inventory::tests::expired_batches_cannot_be_received ... ok
+test inventory::tests::dispensing_more_than_the_stock_is_rejected ... ok
+test inventory::tests::dispensing_follows_the_earliest_expiry_first ... ok
+test inventory::tests::medicine_master_and_barcode_are_persisted ... ok
+test inventory::tests::medicines_are_imported_atomically ... ok
+test catalog::tests::malformed_tsv_and_gzip_never_mark_a_version_complete ... ok
+test inventory::tests::receiving_stock_creates_a_batch_and_purchase_movement ... ok
+test inventory::tests::returning_an_unknown_batch_is_rejected ... ok
+test inventory::tests::returning_more_than_the_batch_holds_is_rejected ... ok
+test inventory::tests::receiving_the_same_batch_tops_up_the_lot ... ok
+test ledger::tests::a_day_can_only_be_signed_off_once ... ok
+test inventory::tests::returning_stock_to_the_supplier_records_a_movement ... ok
+test ledger::tests::the_daily_ledger_splits_payments ... ok
+test ledger::tests::an_unknown_pharmacist_cannot_sign ... ok
+test ledger::tests::signing_off_records_the_pharmacist_and_fingerprint ... ok
+test migration_tests::the_ledger_rebuild_keeps_existing_movements ... ok
+test migration_tests::the_new_schema_accepts_purchase_returns ... ok
+test migration_tests::the_sync_migration_seeds_auditor_for_existing_tenants ... ok
+test purchasing::tests::an_unknown_supplier_is_rejected ... ok
+test purchasing::tests::payments_to_unknown_suppliers_are_rejected ... ok
+test purchasing::tests::purchase_bill_schema_is_migrated ... ok
+test purchasing::tests::purchase_orders_can_be_cancelled ... ok
+test purchasing::tests::suppliers_are_created_and_listed ... ok
+test purchasing::tests::supplier_payments_are_recorded_against_orders ... ok
+test purchasing_bill_tests::purchase_bill_audit_and_finalized_outbox_share_the_transaction ... ok
+test purchasing::tests::purchase_orders_close_once ... ok
+test purchasing::tests::purchase_orders_record_lines_and_number_sequentially ... ok
+test purchasing_bill_tests::purchase_bill_duplicate_invoice_has_no_side_effects ... ok
+test purchasing_bill_tests::purchase_bill_expired_later_line_leaves_no_partial_stock ... ok
+test purchasing_bill_tests::purchase_bill_finalized_event_syncs_to_cloud_once ... ok
+test purchasing_bill_tests::purchase_bill_post_receives_all_lines_and_records_totals ... ok
+test purchasing_bill_tests::purchase_bill_outbox_failure_rolls_back_audit_stock_and_lines ... ok
+test purchasing_bill_tests::purchase_bill_repeated_batch_lines_keep_separate_movements_and_prices ... ok
+test purchasing_bill_tests::purchase_bill_quantity_overflow_rolls_back_earlier_lines ... ok
+test purchasing_bill_tests::purchase_bill_unknown_later_medicine_rolls_back_all_receipts ... ok
+test purchasing_bill_tests::purchase_bills_history_is_newest_first_with_ordered_lines_and_limits ... ok
+test purchasing_bill_tests::purchase_bill_tops_up_existing_batch_and_adopts_latest_prices ... ok
+test purchasing_bill_tests::purchase_bills_isolate_branch_receipts_and_history ... ok
+test purchasing_bill_tests::purchase_bill_post_requires_purchase_permission ... ok
+test reports::tests::reports_consolidate_only_the_active_tenant_and_calculate_all_sections ... ok
+test reports::tests::reports_include_expired_units_in_stock_valuation ... ok
+test returns::tests::a_bill_exposes_its_returnable_lines ... ok
+test purchasing_bill_tests::purchase_bills_reject_foreign_tenant_suppliers_medicines_and_actors ... ok
+test returns::tests::a_return_restores_stock_and_issues_a_credit_note ... ok
+test returns::tests::credit_notes_number_sequentially_per_bill ... ok
+test returns::tests::returns_cannot_exceed_the_sold_units ... ok
+test reports::tests::report_permission_is_enforced ... ok
+test sync::tests::separate_supplier_returns_from_one_batch_have_distinct_entity_ids ... ok
+test ui_settings::tests::language_changes_preserve_the_active_branch_setting ... ok
+test sync::tests::cursors_advance_monotonically_and_failed_attempts_are_accounted ... ok
+test sync::tests::locally_resolved_remote_conflict_is_idempotent_on_reapply ... ok
+test sync::tests::finalized_invoice_outbox_is_atomic_and_loopback_retries_are_counted ... ok
+test ui_settings::tests::language_defaults_to_english_before_onboarding ... ok
+test tests::onboarding_rejects_a_second_installation ... ok
+test tests::onboarding_creates_the_initial_installation_atomically ... ok
+test ui_settings::tests::unknown_stored_language_falls_back_without_rewriting_it ... ok
+test ui_settings::tests::language_persists_when_the_database_is_reopened ... ok
+test sync::tests::remote_event_application_is_idempotent_and_conflicts_require_resolution ... ok
+test tests::authentication_uses_the_same_error_for_unknown_user_and_wrong_password ... ok
+test tests::onboarding_assigns_owner_role_to_the_primary_user ... ok
+test tests::owner_can_authenticate_with_the_created_password ... ok
+test sync::tests::sync_access_is_permission_gated_and_tenant_scoped ... ok
+
+test result: ok. 104 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.57s
+
+
+running 5 tests
+test remote_config_rejects_insecure_remote_urls_and_embedded_credentials ... ok
+test remote_transport_rejects_execution_inside_an_async_runtime ... ok
+test two_clients_push_materialized_invoice_and_pull_with_token_refresh ... ok
+test remote_settings_are_persistent_permission_gated_and_reset_cursor_on_identity_change ... ok
+test worker_records_connection_failures_without_marking_pending_events_sent ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.88s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

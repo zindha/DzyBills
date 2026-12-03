@@ -1,0 +1,98 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,893,164,22
+ControlType.Text | Mobile | enabled=True bounds=236,37,437,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,437,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=685,37,130,44
+ControlType.Text | 2026-12-02 | enabled=True bounds=827,37,62,44
+ControlType.Button | EN | enabled=True bounds=901,37,34,44
+ControlType.Text | EN | enabled=True bounds=909,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=937,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=947,50,39,17
+ControlType.Text | Native · 192 MB | enabled=True bounds=1014,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1159,37,109,44
+ControlType.Text | Mobile companion | enabled=True bounds=252,123,855,35
+ControlType.Text | Phone scans, uploaded supplier bills and the private LAN bridge. | enabled=True bounds=252,161,855,17
+ControlType.Text | Stopped | enabled=True bounds=1125,125,46,16
+ControlType.Button | Refresh | enabled=True bounds=1189,123,63,52
+ControlType.Text | Refresh | enabled=True bounds=1199,140,43,17
+ControlType.Text | Mobile state refreshed from the local database. | enabled=True bounds=268,187,968,52
+ControlType.Text | Attention · HTTP is unencrypted. Use a trusted private LAN. Allow this port only on the Private firewall profile with remote addresses restricted to LocalSubnet. Do not expose it to the Internet. | enabled=True bounds=288,287,596,34
+ControlType.Text | LAN bridge · administrator | enabled=True bounds=276,377,620,19
+ControlType.Text | Desktop private IPv4 / HTTP base URL | enabled=True bounds=284,416,289,16
+ControlType.Edit |  | enabled=True bounds=284,436,289,32
+ControlType.Text | Port | enabled=True bounds=585,416,100,16
+ControlType.Edit |  | enabled=True bounds=585,436,100,32
+ControlType.Button | Start bridge | enabled=True bounds=697,416,91,52
+ControlType.Text | Start bridge | enabled=True bounds=707,433,71,17
+ControlType.Button | Stop bridge | enabled=False bounds=800,416,88,52
+ControlType.Text | Stop bridge | enabled=True bounds=810,433,68,17
+ControlType.Text | Stopped · start to capture tenant, branch and terminal. | enabled=True bounds=276,488,620,16
+ControlType.Text | Verify the detected IPv4 address on this pharmacy LAN. Stop the bridge to correct it. Actor or branch changes stop and restart a running bridge in its new pinned scope. | enabled=True bounds=276,516,620,32
+ControlType.Text | Pair a phone | enabled=True bounds=284,581,463,16
+ControlType.Button | Create pairing code | enabled=False bounds=755,581,133,16
+ControlType.Text | Create pairing code | enabled=True bounds=765,580,113,17
+ControlType.Text | No pairing code created. | enabled=True bounds=276,617,620,16
+ControlType.Text | Phone scans awaiting your bill | enabled=True bounds=276,669,554,34
+ControlType.Text | 0 pending | enabled=True bounds=842,669,54,34
+ControlType.Text | Start the bridge to poll for phone scans, or refresh to load the local queue. | enabled=True bounds=276,711,620,76
+ControlType.Text | Pending phone bills | enabled=True bounds=276,807,554,34
+ControlType.Text | 1 pending | enabled=True bounds=842,807,54,34
+ControlType.Text | Sri Balaji Distributors | enabled=True bounds=276,857,396,23
+ControlType.Text | Invoice hint: INV-STEP3B · 1 pages · 2026-12-01 11:36:40 UTC · Phone 6c1b7d2e-0a3f-4b94-c8d5-2f3a4b5c6d7e | enabled=True bounds=276,883,396,22
+ControlType.Text | needs_review | enabled=True bounds=690,859,73,16
+ControlType.Button | Review evidence | enabled=True bounds=781,857,115,48
+ControlType.Text | Review evidence | enabled=True bounds=791,872,95,17
+ControlType.Text | Bridge status | enabled=True bounds=956,275,272,19
+ControlType.Text | State | enabled=True bounds=962,302,80,28
+ControlType.Text | Stopped | enabled=True bounds=1054,302,168,28
+ControlType.Text | Scans | enabled=True bounds=962,338,80,28
+ControlType.Text | 0 scans | enabled=True bounds=1054,338,168,28
+ControlType.Text | Bills | enabled=True bounds=962,374,80,28
+ControlType.Text | 1 | enabled=True bounds=1054,374,168,28
+ControlType.Text | Devices | enabled=True bounds=962,410,80,28
+ControlType.Text | 0 paired | enabled=True bounds=1054,410,168,28
+ControlType.Text | Stopped · start to capture tenant, branch and terminal. | enabled=True bounds=956,446,272,32
+ControlType.Text | Pending scans do not reserve stock. Completing the bill still requires the normal prescription checks. | enabled=True bounds=956,486,272,32
+ControlType.Text | Phone bill review | enabled=True bounds=964,570,121,16
+ControlType.Button | Review phone bills | enabled=True bounds=1093,570,127,16
+ControlType.Text | Review phone bills | enabled=True bounds=1103,569,107,17
+ControlType.Text | Phone OCR is evidence only. Select an upload to review its original pages and correct every receipt line before approval. Up to 100 oldest pending uploads in this terminal. | enabled=True bounds=956,602,272,64
+ControlType.Text | Paired devices | enabled=True bounds=956,702,206,34
+ControlType.Text | 0 in scope | enabled=True bounds=1174,702,54,34
+ControlType.Text | Start the bridge to list devices. | enabled=True bounds=956,744,272,76
+ControlType.Text | Success · Sync status refreshed. | enabled=True bounds=236,901,935,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1181,901,87,22

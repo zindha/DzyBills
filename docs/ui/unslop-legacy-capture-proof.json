@@ -1,0 +1,116 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "D42CD76B84F425AF172A710AB00D8523004B230FD3935FA595A267698761FE69",
+        "fixture":  "D:\\DzyBills-temp\\step3b-fixture",
+        "data":  "Isolated synthetic fixture; no production data"
+    },
+    {
+        "file":  "unslop-legacy-sign-in-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-sign-in-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-prescriptions-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-prescriptions-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-ledger-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-ledger-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-returns-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-returns-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-gst-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-gst-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-about-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-legacy-about-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  6932,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    }
+]

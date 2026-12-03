@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DzyBills" parent="Base.Theme.DzyBills">
+        <item name="android:navigationBarColor">#F5F8F5</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

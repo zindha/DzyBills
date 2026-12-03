@@ -1,0 +1,38 @@
+﻿{
+    "startedAt":  "2026-12-01T04:26:22.8337801+05:30",
+    "target":  "D:\\DzyBills-catalog-target",
+    "incremental":  "0",
+    "devDebug":  "0",
+    "testDebug":  "0",
+    "temp":  "D:\\DzyBills-temp",
+    "jobs":  1,
+    "sources":  [
+                    {
+                        "path":  "apps\\desktop\\src\\main.rs",
+                        "sha256":  "8DD8AD5C71E8EE4EFE6CFB01D0F14B7D645C8BEC6B318FF6772F98C240C8D3B0"
+                    },
+                    {
+                        "path":  "apps\\desktop\\src\\ui_support.rs",
+                        "sha256":  "F021612CB0A517AD13506756EA9C280F72BF9F999D6BCC0C3A996ED78EDAB2B9"
+                    },
+                    {
+                        "path":  "apps\\desktop\\ui\\main.slint",
+                        "sha256":  "63BE9DEF3223C6E8A360D8F00B26BB25C6D5949496C43F829722B4622378FE81"
+                    }
+                ],
+    "finishedAt":  "2026-12-01T04:34:32.6717696+05:30",
+    "finalSources":  [
+                         {
+                             "path":  "apps\\desktop\\src\\main.rs",
+                             "sha256":  "8DD8AD5C71E8EE4EFE6CFB01D0F14B7D645C8BEC6B318FF6772F98C240C8D3B0"
+                         },
+                         {
+                             "path":  "apps\\desktop\\src\\ui_support.rs",
+                             "sha256":  "F021612CB0A517AD13506756EA9C280F72BF9F999D6BCC0C3A996ED78EDAB2B9"
+                         },
+                         {
+                             "path":  "apps\\desktop\\ui\\main.slint",
+                             "sha256":  "63BE9DEF3223C6E8A360D8F00B26BB25C6D5949496C43F829722B4622378FE81"
+                         }
+                     ]
+}

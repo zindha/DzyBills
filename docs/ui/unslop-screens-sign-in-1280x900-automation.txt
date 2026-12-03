@@ -1,0 +1,14 @@
+﻿ControlType.Button | English | enabled=True bounds=1128,63,65,16
+ControlType.Text | English | enabled=True bounds=1139,62,43,17
+ControlType.Button | தமிழ் | enabled=True bounds=1199,63,61,16
+ControlType.Text | தமிழ் | enabled=True bounds=1210,62,39,17
+ControlType.Text | DzyBills | enabled=True bounds=524,343,290,29
+ControlType.Text | Pharmacy workspace | enabled=True bounds=524,373,290,16
+ControlType.Text | DzyBills UI verification | enabled=True bounds=482,395,332,24
+ControlType.Text | Sign in to this computer's local pharmacy workspace. | enabled=True bounds=482,431,332,16
+ControlType.Text | Username | enabled=True bounds=482,459,332,16
+ControlType.Edit |  | enabled=True bounds=482,479,332,32
+ControlType.Text | Password | enabled=True bounds=482,523,332,16
+ControlType.Edit |  | enabled=True bounds=482,543,332,32
+ControlType.Button | Sign in | enabled=True bounds=482,587,332,32
+ControlType.Text | Sign in | enabled=True bounds=627,594,41,17

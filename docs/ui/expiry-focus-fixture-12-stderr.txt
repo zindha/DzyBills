@@ -1,0 +1,125 @@
+﻿
+thread 'main' (19448) panicked at C:\Users\ZK Tech\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\accesskit_consumer-0.26.0\src\tree.rs:34:13:
+Focused id #609885356032 is not in the node list
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' (19448) panicked at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\core\src\panicking.rs:225:5:
+panic in a function that cannot unwind
+stack backtrace:
+   0:     0x7ff6766105c9 - std::backtrace_rs::backtrace::win64::trace
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\..\..\backtrace\src\backtrace\win64.rs:85
+   1:     0x7ff6766105c9 - std::backtrace_rs::backtrace::trace_unsynchronized
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\..\..\backtrace\src\backtrace\mod.rs:66
+   2:     0x7ff6766105c9 - std::sys::backtrace::_print_fmt
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\sys\backtrace.rs:74
+   3:     0x7ff6766105c9 - std::sys::backtrace::impl$0::print::impl$0::fmt
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\sys\backtrace.rs:44
+   4:     0x7ff6766250e1 - core::fmt::write
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\core\src\fmt\mod.rs:0
+   5:     0x7ff676615754 - std::io::default_write_fmt
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\io\mod.rs:626
+   6:     0x7ff676615754 - std::io::Write::write_fmt<std::sys::stdio::windows::Stderr>
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\io\mod.rs:1730
+   7:     0x7ff6765f7a65 - std::sys::backtrace::BacktraceLock::print
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\sys\backtrace.rs:47
+   8:     0x7ff6765f7a65 - std::panicking::default_hook::closure$0
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panicking.rs:292
+   9:     0x7ff6766079ba - std::panicking::default_hook
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panicking.rs:319
+  10:     0x7ff676607d93 - std::panicking::panic_with_hook
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panicking.rs:815
+  11:     0x7ff6765f7b74 - std::panicking::panic_handler::closure$0
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panicking.rs:681
+  12:     0x7ff6765f582f - std::sys::backtrace::__rust_end_short_backtrace<std::panicking::panic_handler::closure_env$0,never$>
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\sys\backtrace.rs:182
+  13:     0x7ff6765f846e - std::panicking::panic_handler
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panicking.rs:679
+  14:     0x7ff6768bf877 - core::panicking::panic_nounwind_fmt
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\core\src\intrinsics\mod.rs:2458
+  15:     0x7ff6768bf7f1 - core::panicking::panic_nounwind
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\core\src\panicking.rs:225
+  16:     0x7ff6768bf9aa - core::panicking::panic_cannot_unwind
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\core\src\panicking.rs:337
+  17:     0x7ff6757fef76 - i_slint_core[a6baabeb99b289c9]::items::TouchAreaVTable::input_event::<i_slint_core[a6baabeb99b289c9]::items::input_items::TouchArea>
+  18:     0x7fff2efbbb00 - _CxxFrameHandler3
+  19:     0x7fff2efa33c7 - is_exception_typeof
+  20:     0x7fff480b71e6 - RtlCaptureContext2
+  21:     0x7ff6757fef0e - i_slint_core[a6baabeb99b289c9]::items::TouchAreaVTable::input_event::<i_slint_core[a6baabeb99b289c9]::items::input_items::TouchArea>
+  22:     0x7ff675893df0 - <i_slint_core[a6baabeb99b289c9]::items::Item_vtable_mod::ItemTO>::input_event
+  23:     0x7ff67582f894 - i_slint_core[a6baabeb99b289c9]::input::handle_mouse_grab
+  24:     0x7ff6758e2dd9 - <i_slint_core[a6baabeb99b289c9]::window::WindowInner>::process_mouse_input
+  25:     0x7ff67559e8e7 - <i_slint_backend_winit[6f523944eb578450]::event_loop::EventLoopState as winit[ecc5c5b1b3469070]::application::ApplicationHandler<i_slint_backend_winit[6f523944eb578450]::SlintUserEvent>>::window_event
+  26:     0x7ff67559bf0f - <&mut i_slint_backend_winit[6f523944eb578450]::event_loop::EventLoopState as winit[ecc5c5b1b3469070]::application::ApplicationHandler<i_slint_backend_winit[6f523944eb578450]::SlintUserEvent>>::window_event
+  27:     0x7ff67559902a - <i_slint_backend_winit[6f523944eb578450]::event_loop::ActiveEventLoopSetterDuringEventProcessing<&mut i_slint_backend_winit[6f523944eb578450]::event_loop::EventLoopState> as winit[ecc5c5b1b3469070]::application::ApplicationHandler<i_slint_backend_winit[6f523944eb578450]::SlintUserEvent>>::window_event::{closure#0}
+  28:     0x7ff675594ef2 - RINvMs_NvNtCs9yyISEDY5xI_21i_slint_backend_winit10event_loop1__NtB7_21CURRENT_WINDOW_TARGET3setNCNvXs5_B7_INtB7_42ActiveEventLoopSetterDuringEventProcessingQNtB7_14EventLoopStateEINtNtCskkkKEeWb7UW_5winit11application18ApplicationHandlerNtB9_14SlintUserEve
+  29:     0x7ff67559f6c1 - <i_slint_backend_winit[6f523944eb578450]::event_loop::ActiveEventLoopSetterDuringEventProcessing<&mut i_slint_backend_winit[6f523944eb578450]::event_loop::EventLoopState> as winit[ecc5c5b1b3469070]::application::ApplicationHandler<i_slint_backend_winit[6f523944eb578450]::SlintUserEvent>>::window_event
+  30:     0x7ff6755679e6 - RNCINvYINtNtCskkkKEeWb7UW_5winit10event_loop9EventLoopNtCs9yyISEDY5xI_21i_slint_backend_winit14SlintUserEventENtNtNtBa_8platform13run_on_demand23EventLoopExtRunOnDemand17run_app_on_demandINtNtBS_10event_loop42ActiveEventLoopSetterDuringEventProcessingQNtB3
+  31:     0x7ff67556754c - RNCINvMs1_NtNtNtCskkkKEeWb7UW_5winit13platform_impl7windows10event_loopINtB8_9EventLoopNtCs9yyISEDY5xI_21i_slint_backend_winit14SlintUserEventE13run_on_demandNCINvYINtNtBe_10event_loop9EventLoopB1n_ENtNtNtBe_8platform13run_on_demand23EventLoopExtRunOnDeman
+  32:     0x7ff6757d3790 - <alloc[8fb160f29d24b0e9]::boxed::Box<dyn core[725674be3c713151]::ops::function::FnMut<(winit[ecc5c5b1b3469070]::event::Event<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>,), Output = ()>> as core[725674be3c713151]::ops::function::FnMut<(winit[ecc5c5b1b3469070]::event::Event<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>,)>>::call_mut
+  33:     0x7ff6757d154f - <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::runner::EventLoopRunner<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>>::call_event_handler::{closure#0}
+  34:     0x7ff6757bf3e4 - RNvXsn_NtNtCs9OCfJ4KTcUD_4core5panic11unwind_safeINtB5_16AssertUnwindSafeNCNvMs1_NtNtNtNtCskkkKEeWb7UW_5winit13platform_impl7windows10event_loop6runnerINtB1h_15EventLoopRunnerNtB1j_20UserEventPlaceholderE18call_event_handler0EINtNtNtB9_3ops8function6FnOnce
+  35:     0x7ff6757d8904 - RINvNvNtCsbSQC797JefK_3std9panicking12catch_unwind7do_callINtNtNtCs9OCfJ4KTcUD_4core5panic11unwind_safe16AssertUnwindSafeNCNvMs1_NtNtNtNtCskkkKEeWb7UW_5winit13platform_impl7windows10event_loop6runnerINtB23_15EventLoopRunnerNtB25_20UserEventPlaceholderE18ca
+  36:     0x7ff6757b1f23 - <core[725674be3c713151]::option::Option<(i32, i32, i32, i32)> as core[725674be3c713151]::cmp::PartialEq>::ne
+  37:     0x7ff6757af288 - RINvNtCsbSQC797JefK_3std5panic12catch_unwindINtNtNtCs9OCfJ4KTcUD_4core5panic11unwind_safe16AssertUnwindSafeNCNvMs1_NtNtNtNtCskkkKEeWb7UW_5winit13platform_impl7windows10event_loop6runnerINtB1P_15EventLoopRunnerNtB1R_20UserEventPlaceholderE18call_event_handl
+  38:     0x7ff6757d0a3b - <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::runner::EventLoopRunner<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>>::catch_unwind::<(), <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::runner::EventLoopRunner<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>>::call_event_handler::{closure#0}>
+  39:     0x7ff6757d1b23 - <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::runner::EventLoopRunner<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>>::call_event_handler
+  40:     0x7ff6757d19da - <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::runner::EventLoopRunner<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>>::send_event
+  41:     0x7ff6757a3f04 - <*mut winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::ThreadMsgTargetData>::is_null
+  42:     0x7ff67579d2d6 - winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::public_window_callback_inner::{closure#4}
+  43:     0x7ff6757acac7 - <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::public_window_callback_inner::{closure#4} as core[725674be3c713151]::ops::function::FnOnce<()>>::call_once
+  44:     0x7ff6757bf481 - <core[725674be3c713151]::panic::unwind_safe::AssertUnwindSafe<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::public_window_callback_inner::{closure#4}> as core[725674be3c713151]::ops::function::FnOnce<()>>::call_once
+  45:     0x7ff6757d89a1 - std[8a6d8cd86c7d29b2]::panicking::catch_unwind::do_call::<core[725674be3c713151]::panic::unwind_safe::AssertUnwindSafe<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::public_window_callback_inner::{closure#4}>, ()>
+  46:     0x7ff6757b1f23 - <core[725674be3c713151]::option::Option<(i32, i32, i32, i32)> as core[725674be3c713151]::cmp::PartialEq>::ne
+  47:     0x7ff6757af502 - std[8a6d8cd86c7d29b2]::panic::catch_unwind::<core[725674be3c713151]::panic::unwind_safe::AssertUnwindSafe<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::public_window_callback_inner::{closure#4}>, ()>
+  48:     0x7ff6757d06eb - <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::runner::EventLoopRunner<winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::UserEventPlaceholder>>::catch_unwind::<(), winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::public_window_callback_inner::{closure#4}>
+  49:     0x7ff6757a6b64 - winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::create_event_target_window
+  50:     0x7ff6757a5786 - winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::public_window_callback
+  51:     0x7fff471352e6 - CallWindowProcW
+  52:     0x7fff47134dac - CallWindowProcW
+  53:     0x7fff107bbe23 - wglSwapLayerBuffers
+  54:     0x7fff471352e6 - CallWindowProcW
+  55:     0x7fff47134dac - CallWindowProcW
+  56:     0x7ff6755eb0c9 - windows[d15d9ec61ec5838c]::Win32::UI::WindowsAndMessaging::CallWindowProcW::<windows[d15d9ec61ec5838c]::Win32::Foundation::HWND, windows[d15d9ec61ec5838c]::Win32::Foundation::WPARAM, windows[d15d9ec61ec5838c]::Win32::Foundation::LPARAM>
+  57:     0x7ff6755e6f67 - <accesskit_consumer[3fdbca8a5b58ac91]::iterators::FilteredChildren<&accesskit_consumer[3fdbca8a5b58ac91]::filters::common_filter>>::new
+  58:     0x7fff471352e6 - CallWindowProcW
+  59:     0x7fff47135dbd - IsWindowUnicode
+  60:     0x7ff67556ba14 - <winit[ecc5c5b1b3469070]::platform_impl::windows::event_loop::EventLoop<i_slint_backend_winit[6f523944eb578450]::SlintUserEvent>>::dispatch_peeked_messages
+  61:     0x7ff675565f33 - RINvMs1_NtNtNtCskkkKEeWb7UW_5winit13platform_impl7windows10event_loopINtB6_9EventLoopNtCs9yyISEDY5xI_21i_slint_backend_winit14SlintUserEventE13run_on_demandNCINvYINtNtBc_10event_loop9EventLoopB1l_ENtNtNtBc_8platform13run_on_demand23EventLoopExtRunOnDemand1
+  62:     0x7ff6755566be - RINvXNtNtCskkkKEeWb7UW_5winit8platform13run_on_demandINtNtB7_10event_loop9EventLoopNtCs9yyISEDY5xI_21i_slint_backend_winit14SlintUserEventENtB3_23EventLoopExtRunOnDemand13run_on_demandNCINvYBP_B2d_17run_app_on_demandINtNtB1l_10event_loop42ActiveEventLoopSe
+  63:     0x7ff675556851 - RINvYINtNtCskkkKEeWb7UW_5winit10event_loop9EventLoopNtCs9yyISEDY5xI_21i_slint_backend_winit14SlintUserEventENtNtNtB8_8platform13run_on_demand23EventLoopExtRunOnDemand17run_app_on_demandINtNtBQ_10event_loop42ActiveEventLoopSetterDuringEventProcessingQNtB30_
+  64:     0x7ff67559b004 - <i_slint_backend_winit[6f523944eb578450]::event_loop::EventLoopState>::run
+  65:     0x7ff675523f04 - <i_slint_backend_winit[6f523944eb578450]::Backend as i_slint_core[a6baabeb99b289c9]::platform::Platform>::run_event_loop
+  66:     0x7ff675518540 - RNCINvNtCsejuIRW3FUsT_12i_slint_core7context19with_global_contextINtNtCs9OCfJ4KTcUD_4core6result6ResultuNtNtB6_3api13PlatformErrorENCINvCs2u00F7ISJjy_24i_slint_backend_selector19with_global_contextB11_NCINvB2a_13with_platformuNCNvNtCs7oqsy2QGLa_5slint20pri
+  67:     0x7ff675517952 - i_slint_backend_selector[1cee640839bddce2]::with_platform::<(), slint[1639a026c991456]::run_event_loop::{closure#0}>::{closure#0}
+  68:     0x7ff675517f88 - RNCINvNtCsejuIRW3FUsT_12i_slint_core7context19with_global_contextINtNtCs9OCfJ4KTcUD_4core6result6ResultuNtNtB6_3api13PlatformErrorENCINvCs2u00F7ISJjy_24i_slint_backend_selector19with_global_contextB11_NCINvB2a_13with_platformuNCNvCs7oqsy2QGLa_5slint14run_e
+  69:     0x7ff67551763a - RINvMs2_NtNtCsbSQC797JefK_3std6thread5localINtB6_8LocalKeyINtNtCs4PEMc8UDva4_9once_cell6unsync8OnceCellNtNtCsejuIRW3FUsT_12i_slint_core7context12SlintContextEE8try_withNCINvB1F_19with_global_contextINtNtCs9OCfJ4KTcUD_4core6result6ResultuNtNtB1H_3api13Platf
+  70:     0x7ff6755173d8 - RINvMs2_NtNtCsbSQC797JefK_3std6thread5localINtB6_8LocalKeyINtNtCs4PEMc8UDva4_9once_cell6unsync8OnceCellNtNtCsejuIRW3FUsT_12i_slint_core7context12SlintContextEE4withNCINvB1F_19with_global_contextINtNtCs9OCfJ4KTcUD_4core6result6ResultuNtNtB1H_3api13PlatformE
+  71:     0x7ff67551782b - RINvNtCsejuIRW3FUsT_12i_slint_core7context19with_global_contextINtNtCs9OCfJ4KTcUD_4core6result6ResultuNtNtB4_3api13PlatformErrorENCINvCs2u00F7ISJjy_24i_slint_backend_selector19with_global_contextBZ_NCINvB28_13with_platformuNCNvCs7oqsy2QGLa_5slint14run_even
+  72:     0x7ff67551726b - i_slint_backend_selector[1cee640839bddce2]::with_global_context::<core[725674be3c713151]::result::Result<(), i_slint_core[a6baabeb99b289c9]::api::PlatformError>, i_slint_backend_selector[1cee640839bddce2]::with_platform<(), slint[1639a026c991456]::run_event_loop::{closure#0}>::{closure#0}>
+  73:     0x7ff67551703b - i_slint_backend_selector[1cee640839bddce2]::with_platform::<(), slint[1639a026c991456]::run_event_loop::{closure#0}>
+  74:     0x7ff6755185b1 - slint[1639a026c991456]::run_event_loop
+  75:     0x7ff6740f0d08 - <dzybills_desktop[90a56f0be2d43781]::slint_generatedMainWindow::MainWindow as i_slint_core[a6baabeb99b289c9]::api::ComponentHandle>::run
+  76:     0x7ff67547876b - dzybills_desktop[90a56f0be2d43781]::main
+  77:     0x7ff674d5d796 - <fn() -> core[725674be3c713151]::result::Result<(), anyhow[8a8422c3d6436295]::Error> as core[725674be3c713151]::ops::function::FnOnce<()>>::call_once
+  78:     0x7ff67496b9b9 - std[8a6d8cd86c7d29b2]::sys::backtrace::__rust_begin_short_backtrace::<fn() -> core[725674be3c713151]::result::Result<(), anyhow[8a8422c3d6436295]::Error>, core[725674be3c713151]::result::Result<(), anyhow[8a8422c3d6436295]::Error>>
+  79:     0x7ff67534561c - std[8a6d8cd86c7d29b2]::rt::lang_start::<core[725674be3c713151]::result::Result<(), anyhow[8a8422c3d6436295]::Error>>::{closure#0}
+  80:     0x7ff676607130 - std::rt::lang_start_internal::closure$0
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\rt.rs:175
+  81:     0x7ff676607130 - std::panicking::catch_unwind::do_call
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panicking.rs:576
+  82:     0x7ff676607130 - std::panicking::catch_unwind
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panicking.rs:544
+  83:     0x7ff676607130 - std::panic::catch_unwind
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\panic.rs:359
+  84:     0x7ff676607130 - std::rt::lang_start_internal
+                               at /rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library\std\src\rt.rs:171
+  85:     0x7ff67533cfc7 - std[8a6d8cd86c7d29b2]::rt::lang_start::<core[725674be3c713151]::result::Result<(), anyhow[8a8422c3d6436295]::Error>>
+  86:     0x7ff675502e39 - main
+  87:     0x7ff6768bc54f - invoke_main
+                               at D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl:78
+  88:     0x7ff6768bc54f - __scrt_common_main_seh
+                               at D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl:288
+  89:     0x7fff4707dda7 - BaseThreadInitThunk
+  90:     0x7fff48059c5c - RtlUserThreadStart
+thread caused non-unwinding panic. aborting.
+

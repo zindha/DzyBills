@@ -1,0 +1,82 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,813,164,22
+ControlType.Text | Mobile | enabled=True bounds=236,37,337,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,337,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=585,37,130,44
+ControlType.Text | 2026-12-02 | enabled=True bounds=727,37,62,44
+ControlType.Button | EN | enabled=True bounds=801,37,34,44
+ControlType.Text | EN | enabled=True bounds=809,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=837,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=847,50,39,17
+ControlType.Text | Native · 201 MB | enabled=True bounds=914,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1059,37,109,44
+ControlType.Text | Original OCR text · selectable | enabled=True bounds=276,295,300,16
+ControlType.Edit |  | enabled=True bounds=276,323,300,280
+ControlType.Text | Parsed lines · select each to correct and confirm | enabled=True bounds=620,97,508,16
+ControlType.Text | 1. Paracetamol 500 mg | enabled=True bounds=636,137,476,20
+ControlType.Text | needs_review | enabled=True bounds=876,171,73,16
+ControlType.Button | Edit line | enabled=True bounds=963,169,66,16
+ControlType.Text | Edit line | enabled=True bounds=973,169,46,17
+ControlType.Button | Remove | enabled=True bounds=1037,169,67,16
+ControlType.Text | Remove | enabled=True bounds=1047,169,47,17
+ControlType.Text | 2 units · Cost ₹2.50 · MRP ₹5.00 · Batch VERIFY-01 · Expiry 01/27 | enabled=True bounds=636,197,476,19
+ControlType.Text | OCR confidence 55% (heuristic) · source needs_review: true | enabled=True bounds=636,221,476,19
+ControlType.Text | Raw: Paracetamol 500 mg qty 2 | enabled=True bounds=636,245,476,19
+ControlType.Text | Confirm this line after comparing the evidence, master classification and dispensing units. | enabled=True bounds=636,269,476,19
+ControlType.Text | 2. Amoxicillin 250 mg | enabled=True bounds=636,325,476,20
+ControlType.Text | needs_review | enabled=True bounds=876,359,73,16
+ControlType.Button | Edit line | enabled=True bounds=963,357,66,16
+ControlType.Text | Edit line | enabled=True bounds=973,357,46,17
+ControlType.Button | Remove | enabled=True bounds=1037,357,67,16
+ControlType.Text | Remove | enabled=True bounds=1047,357,47,17
+ControlType.Text | 5 units · Cost ₹3.10 · MRP ₹6.00 · Batch VERIFY-01 · Expiry 12/99 | enabled=True bounds=636,385,476,19
+ControlType.Text | OCR confidence 48% (heuristic) · source needs_review: true | enabled=True bounds=636,409,476,19
+ControlType.Text | Raw: Amoxicillin 250 mg qty 5 | enabled=True bounds=636,433,476,19
+ControlType.Text | Confirm this line after comparing the evidence, master classification and dispensing units. | enabled=True bounds=636,457,476,19
+ControlType.Text | Landed total | enabled=True bounds=628,522,437,16
+ControlType.Text | ₹20.50 | enabled=True bounds=1073,522,47,16
+ControlType.Text | Integer paise; no inferred tax, discounts, bonus units or pack conversion. Cost 0 must be explicit. All lines need your approval. | enabled=True bounds=620,558,508,32
+ControlType.CheckBox | I confirm supplier, invoice number/date, prices and dispensing units. | enabled=True bounds=620,602,508,19
+ControlType.Text | I confirm supplier, invoice number/date, prices and dispensing units. | enabled=True bounds=650,602,478,19
+ControlType.Button | Approve & post purchase bill | enabled=False bounds=620,633,508,32
+ControlType.Text | Approve & post purchase bill | enabled=True bounds=788,640,171,17
+ControlType.Text | Discard reason * · no purchase / stock effects | enabled=True bounds=620,677,508,16
+ControlType.Edit |  | enabled=True bounds=620,701,508,32
+ControlType.Button | Discard upload as failed | enabled=False bounds=620,741,508,32
+ControlType.Text | Discard upload as failed | enabled=True bounds=805,748,137,17
+ControlType.Text | Success · Sync status refreshed. | enabled=True bounds=236,821,835,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1081,821,87,22

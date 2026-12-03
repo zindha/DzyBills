@@ -1,0 +1,22 @@
+[workspace]
+members = [
+    "crates/domain",
+    "crates/storage",
+    "crates/cloud",
+    "crates/bridge",
+    "apps/desktop",
+]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+version = "0.1.0"
+license = "Proprietary"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
+pedantic = "warn"

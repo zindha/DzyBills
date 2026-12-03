@@ -1,0 +1,562 @@
+﻿[
+    {
+        "name":  "DzyBills",
+        "x":  62,
+        "y":  20,
+        "width":  126,
+        "height":  27
+    },
+    {
+        "name":  "Pharmacy workspace",
+        "x":  62,
+        "y":  48,
+        "width":  126,
+        "height":  16
+    },
+    {
+        "name":  "Counter",
+        "x":  12,
+        "y":  72,
+        "width":  184,
+        "height":  28
+    },
+    {
+        "name":  "Home",
+        "x":  12,
+        "y":  102,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Home",
+        "x":  54,
+        "y":  102,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Billing",
+        "x":  12,
+        "y":  140,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Billing",
+        "x":  54,
+        "y":  140,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Inventory",
+        "x":  12,
+        "y":  178,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Inventory",
+        "x":  54,
+        "y":  178,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Purchasing",
+        "x":  12,
+        "y":  216,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Purchasing",
+        "x":  54,
+        "y":  216,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Records",
+        "x":  12,
+        "y":  254,
+        "width":  184,
+        "height":  28
+    },
+    {
+        "name":  "Prescriptions",
+        "x":  12,
+        "y":  284,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Prescriptions",
+        "x":  54,
+        "y":  284,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Ledger",
+        "x":  12,
+        "y":  322,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Ledger",
+        "x":  54,
+        "y":  322,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Returns",
+        "x":  12,
+        "y":  360,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Returns",
+        "x":  54,
+        "y":  360,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "GST",
+        "x":  12,
+        "y":  398,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "GST",
+        "x":  54,
+        "y":  398,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Reports",
+        "x":  12,
+        "y":  436,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Reports",
+        "x":  54,
+        "y":  436,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Admin",
+        "x":  12,
+        "y":  474,
+        "width":  184,
+        "height":  28
+    },
+    {
+        "name":  "Masters",
+        "x":  12,
+        "y":  504,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Masters",
+        "x":  54,
+        "y":  504,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Audit",
+        "x":  12,
+        "y":  542,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Audit",
+        "x":  54,
+        "y":  542,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Print settings",
+        "x":  12,
+        "y":  580,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Print settings",
+        "x":  54,
+        "y":  580,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Sync",
+        "x":  12,
+        "y":  618,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Sync",
+        "x":  54,
+        "y":  618,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Mobile",
+        "x":  12,
+        "y":  656,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Mobile",
+        "x":  54,
+        "y":  656,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "About",
+        "x":  12,
+        "y":  694,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "About",
+        "x":  54,
+        "y":  694,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Local workspace",
+        "x":  28,
+        "y":  782,
+        "width":  164,
+        "height":  22
+    },
+    {
+        "name":  "Print settings",
+        "x":  228,
+        "y":  6,
+        "width":  337,
+        "height":  23
+    },
+    {
+        "name":  "DzyBills UI verification",
+        "x":  228,
+        "y":  30,
+        "width":  337,
+        "height":  20
+    },
+    {
+        "name":  "Main pharmacy · POS 01",
+        "x":  577,
+        "y":  6,
+        "width":  130,
+        "height":  44
+    },
+    {
+        "name":  "2026-12-01",
+        "x":  719,
+        "y":  6,
+        "width":  62,
+        "height":  44
+    },
+    {
+        "name":  "EN",
+        "x":  793,
+        "y":  6,
+        "width":  34,
+        "height":  44
+    },
+    {
+        "name":  "EN",
+        "x":  801,
+        "y":  19,
+        "width":  17,
+        "height":  17
+    },
+    {
+        "name":  "தமிழ்",
+        "x":  829,
+        "y":  6,
+        "width":  59,
+        "height":  44
+    },
+    {
+        "name":  "தமிழ்",
+        "x":  839,
+        "y":  19,
+        "width":  39,
+        "height":  17
+    },
+    {
+        "name":  "Native · 187 MB",
+        "x":  906,
+        "y":  8,
+        "width":  85,
+        "height":  16
+    },
+    {
+        "name":  "Verification operator",
+        "x":  1051,
+        "y":  6,
+        "width":  109,
+        "height":  44
+    },
+    {
+        "name":  "Print settings",
+        "x":  228,
+        "y":  76,
+        "width":  758,
+        "height":  35
+    },
+    {
+        "name":  "Customize local customer receipts.",
+        "x":  228,
+        "y":  115,
+        "width":  758,
+        "height":  17
+    },
+    {
+        "name":  "Reload",
+        "x":  994,
+        "y":  76,
+        "width":  60,
+        "height":  56
+    },
+    {
+        "name":  "Reload",
+        "x":  1004,
+        "y":  95,
+        "width":  40,
+        "height":  17
+    },
+    {
+        "name":  "Save settings",
+        "x":  1062,
+        "y":  76,
+        "width":  98,
+        "height":  56
+    },
+    {
+        "name":  "Save settings",
+        "x":  1072,
+        "y":  95,
+        "width":  78,
+        "height":  17
+    },
+    {
+        "name":  "Pharmacy identity",
+        "x":  242,
+        "y":  158,
+        "width":  494,
+        "height":  19
+    },
+    {
+        "name":  "Blank identity fields keep the receipt\u0027s captured values.",
+        "x":  242,
+        "y":  183,
+        "width":  494,
+        "height":  15
+    },
+    {
+        "name":  "Pharmacy name · max 120 characters",
+        "x":  242,
+        "y":  204,
+        "width":  494,
+        "height":  16
+    },
+    {
+        "name":  "Address · max 240 characters",
+        "x":  242,
+        "y":  264,
+        "width":  494,
+        "height":  16
+    },
+    {
+        "name":  "GSTIN · max 15 characters",
+        "x":  242,
+        "y":  346,
+        "width":  494,
+        "height":  16
+    },
+    {
+        "name":  "Footer / terms · max 500 characters",
+        "x":  242,
+        "y":  406,
+        "width":  494,
+        "height":  16
+    },
+    {
+        "name":  "Receipt details",
+        "x":  242,
+        "y":  522,
+        "width":  494,
+        "height":  19
+    },
+    {
+        "name":  "GSTIN",
+        "x":  272,
+        "y":  547,
+        "width":  132,
+        "height":  19
+    },
+    {
+        "name":  "Doctor",
+        "x":  434,
+        "y":  547,
+        "width":  136,
+        "height":  19
+    },
+    {
+        "name":  "Patient",
+        "x":  600,
+        "y":  547,
+        "width":  136,
+        "height":  19
+    },
+    {
+        "name":  "Batch / expiry",
+        "x":  272,
+        "y":  572,
+        "width":  220,
+        "height":  19
+    },
+    {
+        "name":  "GST breakup",
+        "x":  522,
+        "y":  572,
+        "width":  214,
+        "height":  19
+    },
+    {
+        "name":  "Width (characters)",
+        "x":  242,
+        "y":  597,
+        "width":  365,
+        "height":  32
+    },
+    {
+        "name":  "32",
+        "x":  615,
+        "y":  597,
+        "width":  35,
+        "height":  32
+    },
+    {
+        "name":  "32",
+        "x":  625,
+        "y":  604,
+        "width":  15,
+        "height":  17
+    },
+    {
+        "name":  "42",
+        "x":  658,
+        "y":  597,
+        "width":  35,
+        "height":  32
+    },
+    {
+        "name":  "42",
+        "x":  668,
+        "y":  604,
+        "width":  15,
+        "height":  17
+    },
+    {
+        "name":  "58",
+        "x":  701,
+        "y":  597,
+        "width":  35,
+        "height":  32
+    },
+    {
+        "name":  "58",
+        "x":  711,
+        "y":  604,
+        "width":  15,
+        "height":  17
+    },
+    {
+        "name":  "Copies requested · 1–3",
+        "x":  242,
+        "y":  635,
+        "width":  422,
+        "height":  32
+    },
+    {
+        "name":  "Auto-print · open receipt after Save bill",
+        "x":  272,
+        "y":  673,
+        "width":  464,
+        "height":  19
+    },
+    {
+        "name":  "Text-file output only. Choose printer and copies in Notepad\u0027s print dialog. No printer job is submitted automatically.",
+        "x":  242,
+        "y":  698,
+        "width":  494,
+        "height":  30
+    },
+    {
+        "name":  "Live receipt preview",
+        "x":  778,
+        "y":  158,
+        "width":  368,
+        "height":  19
+    },
+    {
+        "name":  "SAMPLE · not a sale or customer record",
+        "x":  778,
+        "y":  185,
+        "width":  368,
+        "height":  16
+    },
+    {
+        "name":  "32 characters · actual renderer output",
+        "x":  778,
+        "y":  209,
+        "width":  368,
+        "height":  16
+    },
+    {
+        "name":  "Sample Counter Pharmacy\nSample address · receipt\ndemonstration\nGSTIN SAMPLE GSTIN\n--------------------------------\nInvoice  SAMPLE / NOT A SALE\nDate     Sample date\nCustomer Sample patient\nDoctor   Sample prescriber\nPayment  Cash (sample)\n--------------------------------\nSample medicine with a longer\nname for width preview\n  3 x 10.00 = 30.00\n  Batch SAMPLE-LOT  Exp Sample\nMM/YY\n--------------------------------\nTaxable                   ₹26.78\nCGST                       ₹1.61\nSGST                       ₹1.61\nRound off                  ₹0.00\nTOTAL                     ₹30.00\n--------------------------------\nSample receipt terms. Please\nretain this sample for\ndemonstration only.\n",
+        "x":  778,
+        "y":  242,
+        "width":  368,
+        "height":  286
+    },
+    {
+        "name":  "Success · Welcome back, Verification operator.",
+        "x":  228,
+        "y":  790,
+        "width":  816,
+        "height":  22
+    },
+    {
+        "name":  "Catalogue loading…",
+        "x":  1054,
+        "y":  790,
+        "width":  106,
+        "height":  22
+    }
+]

@@ -1,0 +1,264 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "617D8309CAE2559F82DCCC294F25484852B448B7508F60A2E636EFEB06BD02C4",
+        "fixture":  "D:\\DzyBills-temp\\expiry-entry-fixture-13",
+        "data":  "Synthetic isolated fixture; no LAN or firewall changes"
+    },
+    {
+        "focus":  "Receipt batch",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt Expiry (MM/YY)",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt cost",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receipt MRP",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Receive stock button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "file":  "expiry-receipt-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  19980,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Stock receipt",
+        "expiryInput":  "02/27",
+        "storedExpiry":  "2027-02-28",
+        "units":  3,
+        "finalField":  "Focused Receive without posting; second Enter received"
+    },
+    {
+        "focus":  "New medicine text field 3",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 4",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 5",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 6",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 7",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 8",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 9",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 10",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 11",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "New medicine text field 12",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Save medicine button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "PO unit cost",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "PO Add line button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "check":  "Purchase order line",
+        "result":  "Enter on the focused Add line button added a visible draft line"
+    },
+    {
+        "check":  "Purchase supplier",
+        "result":  "Explicitly selected the isolated supplier through the native closed-combo wheel handler"
+    },
+    {
+        "file":  "expiry-purchase-create-debug-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  19980,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "focus":  "Purchase medicine name before Enter chain",
+        "result":  "HasKeyboardFocus after UI Automation SetFocus"
+    },
+    {
+        "focus":  "Purchase medicine field 4",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 5",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 6",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 7",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine field 8",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase units per strip",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "check":  "Shell scroll to medicine conversion",
+        "hsnTopBefore":  800,
+        "unitsTopAfter":  534,
+        "result":  "Wheel scrolled the shell; Enter continued from HSN to the now-visible units field"
+    },
+    {
+        "focus":  "Purchase strips per box",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase medicine classification confirmation",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "file":  "expiry-purchase-create-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  19980,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "focus":  "Purchase quantity after medicine selection",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "check":  "Purchase medicine creation",
+        "medicine":  "Paracetamol 120mg Oral Suspension",
+        "before":  0,
+        "after":  1,
+        "result":  "Explicit classification confirmation created exactly one medicine on the isolated fixture"
+    },
+    {
+        "focus":  "Purchase batch",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase Expiry (MM/YY)",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase cost",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase MRP",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "focus":  "Purchase Add line button",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "file":  "expiry-purchase-line-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  19980,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "focus":  "Medicine search after Add line",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "file":  "expiry-purchase-added-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  19980,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Purchase entry",
+        "result":  "Search Enter selected first result; quantity through Add line focus verified; adding restored search and did not post stock"
+    },
+    {
+        "file":  "expiry-purchase-history-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  19980,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Purchase bill",
+        "result":  "Posted the confirmed medicine line; isolated SQLite batch shows 4 units and 2027-04-30 expiry"
+    },
+    {
+        "check":  "Posted SQLite purchase bill and created medicine",
+        "rows":  [
+                     {
+                         "value":  [
+                                       {
+                                           "invoice_number":  "EXP-ENTRY-20261201013511",
+                                           "total_paise":  2000,
+                                           "name":  "Paracetamol 120mg Oral Suspension",
+                                           "units":  4,
+                                           "batch_number":  "EXP-PURCHASE-27",
+                                           "expiry_date":  "2027-04-30",
+                                           "unit_cost_paise":  500,
+                                           "mrp_paise":  1000,
+                                           "line_total_paise":  2000
+                                       }
+                                   ],
+                         "Count":  1
+                     }
+                 ],
+        "mode":  "Read-only query of isolated fixture"
+    },
+    {
+        "focus":  "Billing barcode after adding scan",
+        "result":  "HasKeyboardFocus after Enter"
+    },
+    {
+        "check":  "Billing",
+        "result":  "Barcode Enter added item, cleared the scan and restored barcode focus"
+    }
+]

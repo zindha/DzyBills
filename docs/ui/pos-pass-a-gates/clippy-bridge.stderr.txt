@@ -1,0 +1,5 @@
+    Checking sqlx-sqlite v0.8.6
+    Checking sqlx v0.8.6
+    Checking dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+    Checking dzybills-bridge v0.1.0 (D:\Projects\DzyBills\crates\bridge)
+    Finished `dev` profile [unoptimized] target(s) in 6.63s

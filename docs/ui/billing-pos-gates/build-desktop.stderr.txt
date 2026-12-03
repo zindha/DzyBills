@@ -1,0 +1,4 @@
+   Compiling dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+   Compiling dzybills-bridge v0.1.0 (D:\Projects\DzyBills\crates\bridge)
+   Compiling dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)
+    Finished `dev` profile [unoptimized] target(s) in 3m 23s

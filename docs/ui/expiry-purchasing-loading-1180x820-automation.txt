@@ -1,0 +1,106 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Sync | enabled=True bounds=20,611,184,36
+ControlType.Text | Sync | enabled=True bounds=62,611,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,649,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,649,132,36
+ControlType.Button | About | enabled=True bounds=20,687,184,36
+ControlType.Text | About | enabled=True bounds=62,687,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,813,164,22
+ControlType.Text | Purchasing | enabled=True bounds=236,37,337,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,337,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=585,37,130,44
+ControlType.Text | 2026-12-01 | enabled=True bounds=727,37,62,44
+ControlType.Button | EN | enabled=True bounds=801,37,34,44
+ControlType.Text | EN | enabled=True bounds=809,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=837,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=847,50,39,17
+ControlType.Text | Native · 183 MB | enabled=True bounds=914,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1059,37,109,44
+ControlType.Text | Medicine catalogue not loaded — 244,579 medicines ready | enabled=True bounds=262,133,736,17
+ |  | enabled= bounds=
+ControlType.Button | Loading catalogue… | enabled=False bounds=1014,125,136,50
+ControlType.Text | Loading catalogue… | enabled=True bounds=1024,141,116,17
+ControlType.Text | Purchasing | enabled=True bounds=252,183,70,32
+ControlType.Button | Purchase bill | enabled=True bounds=328,183,89,32
+ControlType.Text | Purchase bill | enabled=True bounds=336,190,73,17
+ControlType.Button | Purchase orders & suppliers | enabled=True bounds=423,183,180,32
+ControlType.Text | Purchase orders & suppliers | enabled=True bounds=431,190,164,17
+ControlType.Text | Posting a bill receives stock immediately. | enabled=True bounds=609,183,440,32
+ControlType.Text | Main pharmacy | enabled=True bounds=1061,185,85,16
+ControlType.Text | Suppliers | enabled=True bounds=270,227,381,40
+ControlType.Edit |  | enabled=True bounds=258,273,405,32
+ControlType.Edit |  | enabled=True bounds=266,319,149,32
+ControlType.Edit |  | enabled=True bounds=421,319,234,32
+ControlType.Button | Add supplier | enabled=True bounds=258,365,405,32
+ControlType.Text | Add supplier | enabled=True bounds=423,372,74,17
+ControlType.Text | New purchase order | enabled=True bounds=270,410,381,40
+ControlType.Text | Supplier | enabled=True bounds=258,456,405,16
+ControlType.ComboBox |  | enabled=True bounds=258,478,405,32
+ControlType.Text |  | enabled=True bounds=269,478,363,32
+ControlType.ComboBox |  | enabled=True bounds=266,524,389,32
+ControlType.Text | Amoxicillin 250 mg | enabled=True bounds=277,524,347,32
+ControlType.Edit |  | enabled=True bounds=266,578,143,32
+ControlType.Edit |  | enabled=True bounds=415,578,165,32
+ControlType.Button | Add line | enabled=True bounds=587,578,68,32
+ControlType.Text | Add line | enabled=True bounds=597,585,48,17
+ControlType.Text | Medicine | enabled=True bounds=264,624,178,28
+ControlType.Text | Units | enabled=True bounds=454,624,38,28
+ControlType.Text | Cost ₹ | enabled=True bounds=504,624,68,28
+ControlType.Text | Total ₹ | enabled=True bounds=584,624,73,28
+ControlType.Text | No lines yet. | enabled=True bounds=258,658,405,16
+ControlType.Edit |  | enabled=True bounds=258,680,405,32
+ControlType.Edit |  | enabled=True bounds=258,718,405,32
+ControlType.Button | Create order | enabled=False bounds=266,764,212,32
+ControlType.Text | Create order | enabled=True bounds=336,771,72,17
+ControlType.Button | Clear | enabled=True bounds=484,764,170,32
+ControlType.Text | Clear | enabled=True bounds=554,771,30,17
+ControlType.Text | Supplier payment | enabled=True bounds=693,227,441,40
+ControlType.ComboBox |  | enabled=True bounds=689,281,140,32
+ControlType.Text |  | enabled=True bounds=700,281,98,32
+ControlType.Edit |  | enabled=True bounds=835,281,157,32
+ControlType.ComboBox |  | enabled=True bounds=998,281,140,32
+ControlType.Text | Cash | enabled=True bounds=1009,281,98,32
+ControlType.Edit |  | enabled=True bounds=689,335,212,32
+ControlType.Edit |  | enabled=True bounds=907,335,231,32
+ControlType.Button | Record payment | enabled=True bounds=681,381,465,32
+ControlType.Text | Record payment | enabled=True bounds=866,388,94,17
+ControlType.Text | Purchase orders | enabled=True bounds=693,426,441,40
+ControlType.ComboBox |  | enabled=True bounds=689,480,449,32
+ControlType.Text |  | enabled=True bounds=700,480,407,32
+ControlType.Button | Mark received | enabled=False bounds=681,526,233,32
+ControlType.Text | Mark received | enabled=True bounds=757,533,81,17
+ControlType.Button | Cancel order | enabled=False bounds=920,526,225,32
+ControlType.Text | Cancel order | enabled=True bounds=996,533,73,17
+ControlType.Text | Order | enabled=True bounds=687,564,84,28
+ControlType.Text | Supplier | enabled=True bounds=783,564,153,28
+ControlType.Text | Status / detail | enabled=True bounds=948,564,106,28
+ControlType.Text | Total ₹ | enabled=True bounds=1066,564,74,28
+ControlType.Text | No purchase orders yet. | enabled=True bounds=681,598,465,17
+ControlType.Text | Success · Welcome back, Verification operator. | enabled=True bounds=236,821,816,22
+ControlType.Text | Catalogue loading… | enabled=True bounds=1062,821,106,22

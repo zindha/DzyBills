@@ -1,0 +1,17 @@
+﻿Sample Counter Pharmacy
+Chennai
+--------------------------------
+Invoice  UI/26-27/0003
+Date     2026-12-01
+Payment  Cash
+--------------------------------
+Paracetamol 500 mg
+  1 x 10.00 = 10.00
+--------------------------------
+Round off                  ₹0.00
+TOTAL                     ₹10.00
+--------------------------------
+Sample receipt terms. Please
+retain this sample for
+demonstration only.
+

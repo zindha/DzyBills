@@ -1,0 +1,48 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "BC69C453835A8EDFFBDD371409A619F2F61F6764C7100194D306CBE3688174FF",
+        "fixture":  "D:\\DzyBills-temp\\step3b-fixture",
+        "data":  "Isolated synthetic fixture; no production data; no bridge, LAN or printer operation"
+    },
+    {
+        "file":  "unslop-after-home-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  20268,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-after-home-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  20268,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-after-billing-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  20268,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-after-billing-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  20268,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "captured screens",
+        "result":  "Home and Billing at 1280x900 and 1180x820; two real quote lines; row selected for the line editor"
+    }
+]

@@ -1,0 +1,17 @@
+# Keep the tree byte-identical across clones. core.autocrlf=true is set on this
+# machine, so without this rule a Windows checkout would rewrite the LF sources
+# to CRLF and `cargo fmt --check` would disagree with the committed bytes.
+* text=auto eol=lf
+
+# Binary assets are never normalized.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.gz binary
+*.zip binary
+*.exe binary
+*.dll binary
+*.jks binary
+*.keystore binary
+*.pyc binary

@@ -1,0 +1,132 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,813,164,22
+ControlType.Text | Audit | enabled=True bounds=236,37,337,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,337,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=585,37,130,44
+ControlType.Text | 2026-12-03 | enabled=True bounds=727,37,62,44
+ControlType.Button | EN | enabled=True bounds=801,37,34,44
+ControlType.Text | EN | enabled=True bounds=809,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=837,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=847,50,39,17
+ControlType.Text | Native · 187 MB | enabled=True bounds=914,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1059,37,109,44
+ControlType.Text | Audit log | enabled=True bounds=252,123,843,35
+ControlType.Text | Every stored business action with its actor, entity and payload. | enabled=True bounds=252,161,843,17
+ControlType.Text | 8 events | enabled=True bounds=1107,123,45,52
+ControlType.Text | From | enabled=True bounds=276,211,54,32
+ControlType.Edit |  | enabled=True bounds=338,211,142,32
+ControlType.Text | To | enabled=True bounds=488,211,39,32
+ControlType.Edit |  | enabled=True bounds=536,211,142,32
+ControlType.Text | Actor | enabled=True bounds=686,211,55,32
+ControlType.Edit |  | enabled=True bounds=750,211,150,32
+ControlType.Text | Action | enabled=True bounds=908,211,61,32
+ControlType.Edit |  | enabled=True bounds=978,211,150,32
+ControlType.Text | Entity type | enabled=True bounds=276,271,57,32
+ControlType.Edit |  | enabled=True bounds=341,271,150,32
+ControlType.Text | Entity ID | enabled=True bounds=499,271,45,32
+ControlType.Edit |  | enabled=True bounds=552,271,190,32
+ControlType.Button | Search | enabled=True bounds=750,271,60,32
+ControlType.Text | Search | enabled=True bounds=760,278,40,17
+ControlType.Button | Export CSV | enabled=True bounds=818,271,84,32
+ControlType.Text | Export CSV | enabled=True bounds=828,278,64,17
+ControlType.Text | Blank filters are ignored; filters combine. | enabled=True bounds=918,271,210,32
+ControlType.Text | Audit events | enabled=True bounds=268,347,781,34
+ControlType.Text | 8 rows in view | enabled=True bounds=1061,347,75,34
+ControlType.Text | When | enabled=True bounds=258,389,148,28
+ControlType.Text | Branch | enabled=True bounds=418,389,96,28
+ControlType.Text | Actor | enabled=True bounds=526,389,108,28
+ControlType.Text | Action | enabled=True bounds=646,389,138,28
+ControlType.Text | Entity · id | enabled=True bounds=796,389,164,28
+ControlType.Text | Payload | enabled=True bounds=972,389,174,28
+ControlType.Text | 2026-12-01 16:51:47 | enabled=True bounds=258,417,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,417,96,28
+ControlType.Text | Verification operator | enabled=True bounds=526,417,108,28
+ControlType.Text | INVOICE_ISSUED | enabled=True bounds=646,417,138,28
+ControlType.Text | invoice · 2eaf0a17-cabc-4bcc-8274-45a7f825b904 | enabled=True bounds=796,417,164,28
+ControlType.Text | {"invoice_number":"UI/26-27/0001","total_paise":2000} | enabled=True bounds=972,417,174,28
+ControlType.Text | 2026-12-01 16:51:47 | enabled=True bounds=258,445,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,445,96,28
+ControlType.Text | Verification operator | enabled=True bounds=526,445,108,28
+ControlType.Text | STOCK_RECEIVED | enabled=True bounds=646,445,138,28
+ControlType.Text | medicine · e610d59f-a649-4f07-999e-3d4f77bcb69f | enabled=True bounds=796,445,164,28
+ControlType.Text | {"batch_id":"bd9e0158-f466-495d-b418-189f2eefd8ee","units":100} | enabled=True bounds=972,445,174,28
+ControlType.Text | 2026-12-01 16:51:47 | enabled=True bounds=258,473,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,473,96,28
+ControlType.Text | System | enabled=True bounds=526,473,108,28
+ControlType.Text | MEDICINE_CREATED | enabled=True bounds=646,473,138,28
+ControlType.Text | medicine · cee24df7-204b-4e22-bd20-9afe5d6923b7 | enabled=True bounds=796,473,164,28
+ControlType.Text | {"medicine_id":"cee24df7-204b-4e22-bd20-9afe5d6923b7"} | enabled=True bounds=972,473,174,28
+ControlType.Text | 2026-12-01 16:51:47 | enabled=True bounds=258,501,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,501,96,28
+ControlType.Text | Verification operator | enabled=True bounds=526,501,108,28
+ControlType.Text | STOCK_RECEIVED | enabled=True bounds=646,501,138,28
+ControlType.Text | medicine · fcf247fb-fa1e-4d92-8079-a2aa60ad016c | enabled=True bounds=796,501,164,28
+ControlType.Text | {"batch_id":"2f6f5656-18bf-4fe9-b906-02c5de79a386","units":100} | enabled=True bounds=972,501,174,28
+ControlType.Text | 2026-12-01 16:51:47 | enabled=True bounds=258,529,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,529,96,28
+ControlType.Text | System | enabled=True bounds=526,529,108,28
+ControlType.Text | MEDICINE_CREATED | enabled=True bounds=646,529,138,28
+ControlType.Text | medicine · e610d59f-a649-4f07-999e-3d4f77bcb69f | enabled=True bounds=796,529,164,28
+ControlType.Text | {"medicine_id":"e610d59f-a649-4f07-999e-3d4f77bcb69f"} | enabled=True bounds=972,529,174,28
+ControlType.Text | 2026-12-01 16:51:47 | enabled=True bounds=258,557,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,557,96,28
+ControlType.Text | Verification operator | enabled=True bounds=526,557,108,28
+ControlType.Text | STOCK_RECEIVED | enabled=True bounds=646,557,138,28
+ControlType.Text | medicine · cee24df7-204b-4e22-bd20-9afe5d6923b7 | enabled=True bounds=796,557,164,28
+ControlType.Text | {"batch_id":"04035774-7671-48cf-80ac-3203fb616693","units":100} | enabled=True bounds=972,557,174,28
+ControlType.Text | 2026-12-01 16:51:47 | enabled=True bounds=258,585,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,585,96,28
+ControlType.Text | System | enabled=True bounds=526,585,108,28
+ControlType.Text | MEDICINE_CREATED | enabled=True bounds=646,585,138,28
+ControlType.Text | medicine · fcf247fb-fa1e-4d92-8079-a2aa60ad016c | enabled=True bounds=796,585,164,28
+ControlType.Text | {"medicine_id":"fcf247fb-fa1e-4d92-8079-a2aa60ad016c"} | enabled=True bounds=972,585,174,28
+ControlType.Text | 2026-12-01 16:51:46 | enabled=True bounds=258,613,148,28
+ControlType.Text | Main pharmacy | enabled=True bounds=418,613,96,28
+ControlType.Text | Verification operator | enabled=True bounds=526,613,108,28
+ControlType.Text | PHARMACY_ONBOARDED | enabled=True bounds=646,613,138,28
+ControlType.Text | tenant · a95dc790-34dd-4f0e-8ed9-9f8c2d961f09 | enabled=True bounds=796,613,164,28
+ControlType.Text | {} | enabled=True bounds=972,613,174,28
+ControlType.Text | Event detail | enabled=True bounds=268,661,767,34
+ControlType.Text | INVOICE_ISSUED | enabled=True bounds=1047,661,89,34
+ControlType.Text | When · 2026-12-01 16:51:47 | enabled=True bounds=276,727,172,16
+ControlType.Text | Branch · Main pharmacy | enabled=True bounds=472,727,128,16
+ControlType.Text | Actor · Verification operator | enabled=True bounds=624,727,147,16
+ControlType.Text | Entity · invoice · 2eaf0a17-cabc-4bcc-8274-45a7f825b904 | enabled=True bounds=795,727,333,16
+ControlType.Text | Stored payload JSON | enabled=True bounds=268,761,868,16
+ControlType.Text | {"invoice_number":"UI/26-27/0001","total_paise":2000} | enabled=True bounds=268,787,868,12
+ControlType.Text | Success · Loaded 8 audit event(s). | enabled=True bounds=236,821,835,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1081,821,87,22

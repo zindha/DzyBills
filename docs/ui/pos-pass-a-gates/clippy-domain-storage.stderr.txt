@@ -1,0 +1,7 @@
+   Compiling sqlx-sqlite v0.8.6
+   Compiling sqlx-macros-core v0.8.6
+   Compiling sqlx-macros v0.8.6
+    Checking sqlx v0.8.6
+    Checking dzybills-cloud v0.1.0 (D:\Projects\DzyBills\crates\cloud)
+    Checking dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+    Finished `dev` profile [unoptimized] target(s) in 18.85s

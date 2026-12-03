@@ -1,0 +1,65 @@
+﻿[
+    {
+        "gate":  "fmt",
+        "command":  "cargo fmt --all -- --check",
+        "exit":  0,
+        "seconds":  1.03,
+        "target":  "D:\\DzyBills-catalog-target",
+        "startedAt":  "2026-12-01T03:48:08.1789309+05:30",
+        "finishedAt":  "2026-12-01T03:48:09.2229581+05:30"
+    },
+    {
+        "gate":  "check",
+        "command":  "cargo check --workspace --offline -j1",
+        "exit":  0,
+        "seconds":  100.88,
+        "target":  "D:\\DzyBills-catalog-target",
+        "startedAt":  "2026-12-01T03:48:09.2354206+05:30",
+        "finishedAt":  "2026-12-01T03:49:50.1191997+05:30"
+    },
+    {
+        "gate":  "test",
+        "command":  "cargo test --workspace --offline -j1",
+        "exit":  0,
+        "seconds":  237.94,
+        "target":  "D:\\DzyBills-catalog-target",
+        "startedAt":  "2026-12-01T03:49:50.1202023+05:30",
+        "finishedAt":  "2026-12-01T03:53:48.0574640+05:30"
+    },
+    {
+        "gate":  "clippy-domain-storage",
+        "command":  "cargo clippy -p dzybills-domain -p dzybills-storage --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  10.1,
+        "target":  "D:\\DzyBills-catalog-target",
+        "startedAt":  "2026-12-01T03:53:48.0574640+05:30",
+        "finishedAt":  "2026-12-01T03:53:58.1610510+05:30"
+    },
+    {
+        "gate":  "clippy-cloud",
+        "command":  "cargo clippy -p dzybills-cloud --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  1.03,
+        "target":  "D:\\DzyBills-catalog-target",
+        "startedAt":  "2026-12-01T03:53:58.1610510+05:30",
+        "finishedAt":  "2026-12-01T03:53:59.1958027+05:30"
+    },
+    {
+        "gate":  "clippy-bridge",
+        "command":  "cargo clippy -p dzybills-bridge --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  7.07,
+        "target":  "D:\\DzyBills-catalog-target",
+        "startedAt":  "2026-12-01T03:53:59.1958027+05:30",
+        "finishedAt":  "2026-12-01T03:54:06.2642681+05:30"
+    },
+    {
+        "gate":  "build-desktop",
+        "command":  "cargo build -p dzybills-desktop --offline -j1",
+        "exit":  0,
+        "seconds":  204.32,
+        "target":  "D:\\DzyBills-catalog-target",
+        "startedAt":  "2026-12-01T03:54:06.2680826+05:30",
+        "finishedAt":  "2026-12-01T03:57:30.5869242+05:30"
+    }
+]

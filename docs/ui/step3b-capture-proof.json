@@ -1,0 +1,178 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "79E7E5F290D5BD8E22F5A867DAB0B7CA26EE0A80C2FA9B0572CE539CFCF22E47",
+        "fixture":  "D:\\DzyBills-temp\\step3b-fixture",
+        "data":  "Synthetic isolated UI fixture; no production pharmacy data; no bridge/LAN/firewall operation"
+    },
+    {
+        "file":  "step3b-stock-audit-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-stock-audit-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-branches-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-branches-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-branches-form-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-users-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-users-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-users-actions-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-audit-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-audit-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-sync-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-sync-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-mobile-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-mobile-review-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-mobile-review-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-mobile-review-lower-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-mobile-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "step3b-mobile-lower-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8048,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "client fit",
+        "result":  "Visible buttons and editors inside 1280x900 and 1180x820 on every target screen; no forced 1100px viewport on screens 7/8/9/11/12/15"
+    },
+    {
+        "check":  "nested scroll",
+        "result":  "Masters, Audit, Sync and Mobile render inside the shell content-scroll only; no nested ScrollView on those screens"
+    }
+]

@@ -1,0 +1,100 @@
+# DzyBills Android camera companion
+
+The Android project is self-contained in `apps/mobile`. It pairs with a desktop on the same trusted LAN; it does not implement the desktop bridge. Android 8.0/API 26 or newer and Google Play services are required for the scanner UI. Latin OCR is bundled for offline recognition. Version 0.1.0 uses Compose Material 3 in a light theme.
+
+The default APK targets ARM phones (`armeabi-v7a` and `arm64-v8a`), compresses OCR native libraries, and omits preview tooling. Add `-PincludeEmulatorAbis=true` to include x86/x86_64 for later emulator validation. Release configuration enables R8 code/resource shrinking.
+
+## API contract (v1)
+
+Base URL: `http://<desktop-lan-ip>:<port>` (HTTPS is also accepted). A base URL has no username, password, path, query, or fragment. Amounts are integer paise. Quantities are positive integers. Expiry is `YYYY-MM-DD`. Barcode strings retain leading zeros.
+
+Pairing QR payload:
+
+```text
+dzybills://pair?v=1&url=<urlencoded base>&token=<one-time-token>
+```
+
+```text
+POST /v1/pair
+{token, device_id, device_name}
+-> {device_token, tenant_name, branch_name, expires_at?}
+
+All other requests carry Authorization: Bearer <device_token>.
+
+GET /v1/health
+-> {status, version}
+
+GET /v1/medicines/search?q=<text>
+-> [{id, name, pack, mrp_paise, composition, manufacturer}]
+
+POST /v1/scan
+{barcode, mode:"sale"|"stock"}
+-> {found, medicine?, needs_batch}
+
+POST /v1/sales/scan
+{barcode, qty}
+-> {ok, line_name, qty, message}
+
+POST /v1/stock/scan
+{barcode, qty, batch_no, expiry, mrp_paise, cost_paise}
+-> {ok, medicine_name, message}
+
+POST /v1/bills
+{supplier_hint?, invoice_no_hint?, pages:[
+  {image_b64, mime, ocr_text, blocks:[{text, x, y, w, h}]}
+]}
+-> {upload_id, status}
+
+GET /v1/bills/{upload_id}
+-> {upload_id, status, message, draft_lines?}
+
+Errors: JSON {error, message}, HTTP 400/401/409/413/422/500.
+```
+
+`medicine` has the same shape as a search result. The phone preserves optional `draft_lines` as JSON and shows a count if it is an array; the exact server schema is documented in [mobile bridge](mobile-bridge.md#concrete-draft_lines-schema). Authoritative review happens on the desktop. OCR block coordinates are integer pixels relative to the uploaded, rotated JPEG, with origin at its top left. `image_b64` is standard Base64 without line wrapping, `mime` is `image/jpeg`, and omitted hints are absent rather than JSON null.
+
+401 invalidates the saved device credential and requests pairing again. 413 explains that the image payload is too large and asks the operator to remove pages or recapture them. Other JSON errors show the desktop's message. HTML/proxy errors get a readable generic message. Redirects and automatic network retries are disabled so credentials cannot follow another host and writes are not silently replayed. A timeout on a write may mean the desktop accepted it; check the cart/stock or pending bills before retrying. The v1 contract has no idempotency key or query for an upload whose initial response was lost.
+
+## Pairing and security
+
+Open the desktop's companion pairing screen, then scan its QR or type the base URL and one-time token. Review the server URL and tap Pair. Both devices need to be on the same LAN and the desktop firewall must allow the bridge port. Pairing returns the tenant/branch identity shown on the phone. Pairing and every operational screen have real error states; no local write is represented as desktop success.
+
+The phone generates a random device ID; the device name is editable. The bearer token is encrypted using an AES-GCM key held by Android Keystore, with ciphertext in private app preferences. App backup is disabled. Tokens and bill contents are never logged by the app. Unpairing erases the local credential and local bill pages; an administrator can revoke the paired device from desktop Mobile. A 401 retains bill work for pairing to the same desktop again. Pairing a different base URL, tenant or branch clears bill drafts/history to prevent sending previous pharmacy work to a new destination.
+
+The specified HTTP transport is unencrypted. Use only a trusted pharmacy LAN; operators should verify the URL against the desktop. HTTPS provides transport protection when the desktop has a certificate trusted by Android. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+
+## Capture and OCR
+
+Google code scanner supplies the camera UI; the requested `play-services-mlkit-barcode-scanning` supplies photo barcode recognition. This avoids CameraX and an in-app camera permission. System camera capture uses a private FileProvider URI, and gallery import uses the Android content picker. Scan again can repeat camera scans, and duplicate product scans increment the pending quantity. Sending is explicit.
+
+Bill pages are decoded sequentially using sample sizes, EXIF rotation is applied, the longest side is limited to 1600 pixels, and JPEG compression bounds each page to 750 KiB. At most five pages are accepted per upload. OCR runs against that exact JPEG so block coordinates match it. Small thumbnails are decoded separately; full page bitmaps are not retained in Compose state. Private bill drafts and upload history survive process restart. Nothing uploads automatically when connectivity returns.
+
+ML Kit `text-recognition:16.0.1` recognizes Latin text and numeric fields on printed Indian bills. It is not a Tamil OCR model. Tamil handwriting, cursive notes, glare, blur, small print, skew, stamps and unusual layouts can fail. OCR text can be reviewed/edited; block text remains the recognizer's original output. A page with no recognized text may still be uploaded as an image after OCR completes. Recognition failures require retry or page removal before upload. The phone never interprets a purchase bill as posted stock; the desktop produces a draft for human review.
+
+## Desktop review and recovery
+
+The [desktop bridge](mobile-bridge.md) implements the v1 endpoints and Mobile screen. A Purchase-authorized operator opens a pending upload in **Mobile > Review evidence**. The original local page images, per-page OCR, raw draft lines, confidence and review flags remain visible beside the editable receipt. Phone OCR is evidence only: it never approves a supplier, medicine, tax classification, quantity, price or stock posting.
+
+Choose an existing branch supplier (or use the existing supplier creation flow), confirm the invoice number and actual printed date, map every retained line to an active branch medicine, and correct dispensing quantity/cost/MRP/batch/expiry. Missing fields block posting. Catalogue search and inline medicine creation reuse Purchasing's explicit GST/HSN/schedule/conversion confirmation; a created master must then be explicitly mapped to the phone line. All lines and the header require operator confirmation, including complete OCR suggestions. No absent values, invoice date or unit conversion are guessed. Corrections stay in desktop memory until posting; closing/reopening a review or changing branch loses unsaved corrections while original evidence remains stored.
+
+**Approve & post purchase bill** uses the existing atomic purchase API; it receives stock once and returns the actual bill/invoice identity. Only confirmed posting marks the upload `posted`. Successful completion refreshes desktop purchase history/stock and the pending list. **Discard upload as failed** requires a reason and changes only the upload status, retaining its evidence. The phone sees `needs_review`, `posted`, or `failed` and the associated desktop message through its original-device status endpoint.
+
+A duplicate supplier invoice is rejected by the purchase post API with no extra stock and leaves the upload `needs_review`. Verify Purchasing history for the same supplier and exact invoice number, correct an erroneous header, or discard a duplicate capture with a reason. Do not change a real invoice number to bypass the duplicate check. If the purchase posted but marking the upload failed, the desktop explicitly warns that status is stale, identifies the posted bill and offers **Retry status only**. Do not post again. After a desktop restart, verify history first, then discard duplicate evidence with a reason. V1 still has no durable upload-to-bill link, mutation idempotency key or automatic background retry.
+
+## Build and validation
+
+Use JDK 17 and Android SDK 35. The Gradle wrapper is included; `local.properties` is ignored. Set `ANDROID_HOME` or add your own `sdk.dir` if required.
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-17.0.19.10-hotspot'
+$env:ANDROID_HOME = 'C:\Android\android-sdk'
+cd apps/mobile
+.\gradlew.bat :app:assembleDebug --stacktrace
+.\gradlew.bat :app:testDebugUnitTest
+```
+
+On macOS/Linux, use `./gradlew` with the same task names and a JDK 17 installation. Debug APK: `apps/mobile/app/build/outputs/apk/debug/app-debug.apk`. Unit-test HTML: `apps/mobile/app/build/reports/tests/testDebugUnitTest/index.html`.
+
+No emulator or physical device is attached in this environment. Camera intents, Google scanner/ML Kit runtime behavior, permission/Play-services flows, visual layout, and real LAN upload are not runtime-tested here. JVM tests verify pairing, request serialization, error mapping, OCR normalization, duplicate handling and HTTP contract behavior against a local test server.
+
+The included wrapper built the debug APK successfully: **21,946,930 bytes (20.93 MiB)**. JVM tests: **36 passed, 0 failed, 0 errors, 0 skipped**. Android lint: **0 errors, 11 warnings**. Full commands, suite counts, APK checksum and verification limits are in [`apps/mobile/VERIFICATION.md`](../apps/mobile/VERIFICATION.md).

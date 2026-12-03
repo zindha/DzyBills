@@ -1,0 +1,110 @@
+﻿ControlType.Text | DzyBills | bounds=14,31,60,30 | patterns=
+ControlType.Text | Tamil Nadu · மருந்தகம் | bounds=84,31,124,30 | patterns=
+ControlType.Text | Main pharmacy · POS 01 | bounds=218,31,560,30 | patterns=
+ControlType.Text | Owner | bounds=788,31,33,30 | patterns=
+ControlType.Text | 30 Nov 2026  03:17:13 IST | bounds=831,31,152,30 | patterns=
+ControlType.Text | Native · 161 MB | bounds=993,31,77,30 | patterns=
+ControlType.Button | EN | bounds=1080,31,36,30 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | EN | bounds=1090,38,16,16 | patterns=
+ControlType.Button | தமிழ் | bounds=1126,31,56,30 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | தமிழ் | bounds=1136,38,36,16 | patterns=
+ControlType.Button | Home | bounds=8,61,49,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Home | bounds=16,67,33,16 | patterns=
+ControlType.Button | Billing | bounds=57,61,51,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Billing | bounds=65,67,35,16 | patterns=
+ControlType.Button | Purchase | bounds=108,61,64,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Purchase | bounds=116,67,48,16 | patterns=
+ControlType.Button | Inventory | bounds=172,61,66,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Inventory | bounds=180,67,50,16 | patterns=
+ControlType.Button | Prescriptions | bounds=238,61,84,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Prescriptions | bounds=246,67,68,16 | patterns=
+ControlType.Button | Ledger | bounds=322,61,53,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Ledger | bounds=330,67,37,16 | patterns=
+ControlType.Button | Returns | bounds=375,61,57,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Returns | bounds=383,67,41,16 | patterns=
+ControlType.Button | GST | bounds=432,61,37,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | GST | bounds=440,67,21,16 | patterns=
+ControlType.Button | Reports | bounds=469,61,57,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Reports | bounds=477,67,41,16 | patterns=
+ControlType.Button | Masters ▾ | bounds=526,61,72,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Masters ▾ | bounds=534,67,56,16 | patterns=
+ControlType.Button | Audit | bounds=598,61,45,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Audit | bounds=606,67,29,16 | patterns=
+ControlType.Button | Sync | bounds=643,61,41,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Sync | bounds=651,67,25,16 | patterns=
+ControlType.Button | Mobile | bounds=684,61,53,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Mobile | bounds=692,67,37,16 | patterns=
+ControlType.Button | About | bounds=737,61,49,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | About | bounds=745,67,33,16 | patterns=
+ControlType.Text | SALES ENTRY | bounds=20,95,82,28 | patterns=
+ControlType.Text | DzyBills UI verification | bounds=112,95,805,28 | patterns=
+ControlType.Text | General sale · Rx optional | bounds=933,97,127,15 | patterns=
+ControlType.Text | CASH BILL | bounds=1094,97,64,17 | patterns=
+ControlType.Text | Bill No. | bounds=20,135,44,28 | patterns=
+ControlType.Text | On save | bounds=70,135,66,28 | patterns=
+ControlType.Text | Date | bounds=142,135,30,28 | patterns=
+ControlType.Text | 2026-11-30 | bounds=178,135,86,28 | patterns=
+ControlType.Text | Customer | bounds=270,135,52,28 | patterns=
+ControlType.Edit |  | bounds=328,135,649,28 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Mobile | bounds=983,135,37,28 | patterns=
+ControlType.Edit |  | bounds=1026,135,150,28 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Doctor | bounds=20,167,44,28 | patterns=
+ControlType.Edit |  | bounds=70,167,321,28 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Reg. No. | bounds=397,167,45,28 | patterns=
+ControlType.Edit |  | bounds=448,167,341,28 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Rx No. | bounds=795,167,35,28 | patterns=
+ControlType.Edit |  | bounds=836,167,340,28 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Address | bounds=20,199,44,28 | patterns=
+ControlType.Edit |  | bounds=70,199,812,28 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Patient / prescription details optional for general medicines | bounds=888,199,288,28 | patterns=
+ControlType.Text | Barcode · F2 | bounds=20,243,67,30 | patterns=
+ControlType.Edit |  | bounds=93,243,583,30 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Qty · F3 | bounds=682,243,41,30 | patterns=
+ControlType.Edit |  | bounds=729,243,64,30 | patterns=RangeValuePatternIdentifiers.Pattern
+ControlType.Button | Add · Enter | bounds=799,243,81,30 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Add · Enter | bounds=809,250,61,16 | patterns=
+ControlType.Text | S.No | bounds=21,286,30,28 | patterns=
+ControlType.Text | Medicine | bounds=63,286,418,28 | patterns=
+ControlType.Text | Schedule | bounds=493,286,90,28 | patterns=
+ControlType.Text | GST% | bounds=595,286,40,28 | patterns=
+ControlType.Text | Qty | bounds=647,286,40,28 | patterns=
+ControlType.Text | Rate ₹ | bounds=699,286,72,28 | patterns=
+ControlType.Text | Amount ₹ | bounds=783,286,96,28 | patterns=
+ControlType.Text | Bill is empty · F2 scan a medicine, F3 set dispensing units, Enter to add. | bounds=25,314,850,56 | patterns=
+ControlType.Text | Lines: 0 | bounds=21,763,53,25 | patterns=
+ControlType.Text | GST-inclusive · FEFO allocation · Mixed = multiple batch rates | bounds=82,763,797,25 | patterns=
+ControlType.Text | BILL SUMMARY | bounds=901,238,272,26 | patterns=
+ControlType.Text | Gross (incl. GST) | bounds=901,272,231,26 | patterns=
+ControlType.Text | ₹0.00 | bounds=1140,272,33,26 | patterns=
+ControlType.Text | Discount | bounds=901,298,206,26 | patterns=
+ControlType.Text | Not applied | bounds=1115,298,58,26 | patterns=
+ControlType.Text | Taxable value | bounds=901,325,231,26 | patterns=
+ControlType.Text | ₹0.00 | bounds=1140,325,33,26 | patterns=
+ControlType.Text | CGST | bounds=901,351,231,26 | patterns=
+ControlType.Text | ₹0.00 | bounds=1140,351,33,26 | patterns=
+ControlType.Text | SGST | bounds=901,377,231,26 | patterns=
+ControlType.Text | ₹0.00 | bounds=1140,377,33,26 | patterns=
+ControlType.Text | Round-off | bounds=901,403,231,26 | patterns=
+ControlType.Text | ₹0.00 | bounds=1140,403,33,26 | patterns=
+ControlType.Text | NET PAYABLE | bounds=901,445,198,28 | patterns=
+ControlType.Text | ₹0.00 | bounds=1107,445,66,28 | patterns=
+ControlType.Text | PAYMENT · F4 | bounds=901,481,272,26 | patterns=
+ControlType.ComboBox |  | bounds=901,515,272,28 | patterns=
+ControlType.Text | Cash | bounds=912,515,230,28 | patterns=
+ControlType.Text | Tendered / cash received ₹ | bounds=901,549,272,18 | patterns=
+ControlType.Edit |  | bounds=901,573,272,28 | patterns=ValuePatternIdentifiers.Pattern
+ControlType.Text | Enter cash received to calculate change. | bounds=901,607,272,14 | patterns=
+ControlType.Button | Save Bill · F8 | bounds=901,634,272,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Save Bill · F8 | bounds=1003,640,68,16 | patterns=
+ControlType.Button | Print last bill | bounds=901,668,272,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Print last bill | bounds=1004,674,66,16 | patterns=
+ControlType.Button | Hold · session | bounds=901,702,156,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Hold · session | bounds=942,708,73,16 | patterns=
+ControlType.Button | Clear | bounds=1063,702,110,28 | patterns=InvokePatternIdentifiers.Pattern
+ControlType.Text | Clear | bounds=1104,708,27,16 | patterns=
+ControlType.Text | Save validates stock and prescription. Print uses the last saved bill. | bounds=901,736,272,33 | patterns=
+ControlType.Text | F2  Barcode     |     F3  Quantity ↑↓     |     F4  Payment     |     F8  Save Bill     |     Enter  Add medicine | bounds=22,795,1152,26 | patterns=
+ControlType.Text | Success · Welcome back, Verification operator. | bounds=14,827,782,24 | patterns=
+ControlType.Text | F2 Scan | F3 Qty | F4 Pay | F8 Save | bounds=806,827,163,24 | patterns=
+ControlType.Text | Main pharmacy · Owner | bounds=979,827,116,24 | patterns=
+ControlType.Text | Native · 161 MB | bounds=1105,827,77,24 | patterns=

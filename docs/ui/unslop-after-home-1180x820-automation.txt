@@ -1,0 +1,127 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,813,164,22
+ControlType.Text | Home | enabled=True bounds=236,37,337,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,337,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=585,37,130,44
+ControlType.Text | 2026-12-03 | enabled=True bounds=727,37,62,44
+ControlType.Button | EN | enabled=True bounds=801,37,34,44
+ControlType.Text | EN | enabled=True bounds=809,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=837,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=847,50,39,17
+ControlType.Text | Native · 168 MB | enabled=True bounds=914,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1059,37,109,44
+ControlType.Text | Today at the counter | enabled=True bounds=236,107,843,52
+ControlType.Button | Refresh | enabled=True bounds=1091,107,63,52
+ControlType.Text | Refresh | enabled=True bounds=1101,124,43,17
+ControlType.Text | Today's sales | enabled=True bounds=250,185,237,20
+ControlType.Text | ₹0.00 | enabled=True bounds=250,209,237,30
+ControlType.Text | Net incl. GST · before round-off | enabled=True bounds=250,243,237,19
+ControlType.Text | Bill count | enabled=True bounds=516,185,170,17
+ControlType.Text | 0 | enabled=True bounds=516,206,170,36
+ControlType.Text | Completed today | enabled=True bounds=516,246,170,16
+ControlType.Text | Items sold | enabled=True bounds=716,185,196,17
+ControlType.Text | 0 | enabled=True bounds=716,206,196,36
+ControlType.Text | Dispensing units today | enabled=True bounds=716,246,196,16
+ControlType.Text | Average bill | enabled=True bounds=941,185,198,20
+ControlType.Text | — | enabled=True bounds=941,209,198,30
+ControlType.Text | Sales ÷ completed bills | enabled=True bounds=941,243,198,19
+ControlType.Text | Discounts | enabled=True bounds=248,301,231,16
+ControlType.Text | ₹0.00 | enabled=True bounds=248,321,231,18
+ControlType.Text | Completed bills today | enabled=True bounds=248,344,231,16
+ControlType.Text | GST collected | enabled=True bounds=491,301,187,16
+ControlType.Text | ₹0.00 | enabled=True bounds=491,321,187,18
+ControlType.Text | CGST + SGST | enabled=True bounds=491,344,187,16
+ControlType.Text | Returns | enabled=True bounds=690,301,221,16
+ControlType.Text | ₹0.00 | enabled=True bounds=690,321,221,18
+ControlType.Text | 0 credit notes today | enabled=True bounds=690,344,221,16
+ControlType.Text | Purchases | enabled=True bounds=923,301,219,16
+ControlType.Text | ₹0.00 | enabled=True bounds=923,321,219,18
+ControlType.Text | 0 posted bills today | enabled=True bounds=923,344,219,16
+ControlType.Text | Payments | enabled=True bounds=248,397,57,34
+ControlType.Text | Cash | enabled=True bounds=321,397,193,17
+ControlType.Text | ₹0.00 | enabled=True bounds=321,416,193,15
+ControlType.Text | UPI | enabled=True bounds=530,397,193,17
+ControlType.Text | ₹0.00 | enabled=True bounds=530,416,193,15
+ControlType.Text | Card | enabled=True bounds=739,397,193,17
+ControlType.Text | ₹0.00 | enabled=True bounds=739,416,193,15
+ControlType.Text | Credit | enabled=True bounds=948,397,193,17
+ControlType.Text | ₹0.00 | enabled=True bounds=948,416,193,15
+ControlType.Text | Top medicines | enabled=True bounds=246,465,531,30
+ControlType.Text | Today · up to 5 | enabled=True bounds=777,465,79,30
+ControlType.Text | Medicine | enabled=True bounds=249,495,440,26
+ControlType.Text | Units | enabled=True bounds=695,495,54,26
+ControlType.Text | Amount ₹ | enabled=True bounds=755,495,98,26
+ControlType.Text | No medicines sold today. | enabled=True bounds=246,521,610,28
+ControlType.Text | Recent bills | enabled=True bounds=246,581,482,30
+ControlType.Text | Latest 12 · active branch | enabled=True bounds=728,581,128,30
+ControlType.Text | Bill no. | enabled=True bounds=249,611,134,26
+ControlType.Text | Customer | enabled=True bounds=389,611,282,26
+ControlType.Text | Mode | enabled=True bounds=677,611,46,26
+ControlType.Text | Lines | enabled=True bounds=729,611,32,26
+ControlType.Text | Amount ₹ | enabled=True bounds=767,611,86,26
+ControlType.Text | UI/26-27/0001 | enabled=True bounds=249,637,134,28
+ControlType.Text | Verification patient | enabled=True bounds=389,637,282,28
+ControlType.Text | CASH | enabled=True bounds=677,637,46,28
+ControlType.Text | 1 | enabled=True bounds=729,637,32,28
+ControlType.Text | ₹20.00 | enabled=True bounds=767,637,86,28
+ControlType.Button | Start a new bill | enabled=True bounds=236,693,264,32
+ControlType.Text | Start a new bill | enabled=True bounds=324,700,88,17
+ControlType.Button | Purchase entry | enabled=True bounds=508,693,261,32
+ControlType.Text | Purchase entry | enabled=True bounds=596,700,85,17
+ControlType.Button | Daily ledger | enabled=True bounds=777,693,89,32
+ControlType.Text | Daily ledger | enabled=True bounds=787,700,69,17
+ControlType.Text | Stock & expiry | enabled=True bounds=890,467,252,19
+ControlType.Text | Stock at cost | enabled=True bounds=890,492,197,20
+ControlType.Text | ₹555.00 | enabled=True bounds=1095,492,47,20
+ControlType.Text | Stock at MRP | enabled=True bounds=890,518,191,20
+ControlType.Text | ₹1110.00 | enabled=True bounds=1089,518,53,20
+ControlType.Text | Units on hand | enabled=True bounds=890,544,224,20
+ControlType.Text | 111 | enabled=True bounds=1122,544,20,20
+ControlType.Text | Out of stock · medicines | enabled=True bounds=890,570,237,20
+ControlType.Text | 0 | enabled=True bounds=1135,570,7,20
+ControlType.Text | Near expiry · units ≤30d | enabled=True bounds=890,596,237,20
+ControlType.Text | 0 | enabled=True bounds=1135,596,7,20
+ControlType.Text | Expired · units | enabled=True bounds=890,622,237,20
+ControlType.Text | 5 | enabled=True bounds=1135,622,7,20
+ControlType.Text | Current stock · includes expired units | enabled=True bounds=890,648,252,15
+ControlType.Text | TN compliance | enabled=True bounds=890,689,252,19
+ControlType.Text | Tamil Nadu | enabled=True bounds=890,715,252,16
+ControlType.Text | GSTIN · 33ABCDE1234F1Z5 | enabled=True bounds=890,739,252,16
+ControlType.Text | Drug licence · TN-UI-VERIFY | enabled=True bounds=890,763,252,16
+ControlType.Text | Active pharmacists · 1 | enabled=True bounds=890,794,252,16
+ControlType.Text | Success · Welcome back, Verification operator. | enabled=True bounds=236,821,835,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1081,821,87,22

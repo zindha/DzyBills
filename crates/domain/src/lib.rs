@@ -1,0 +1,198 @@
+//! Business types and invariants for `DzyBills`.
+
+mod access;
+mod billing;
+mod branch;
+mod csv_import;
+mod inventory;
+mod labels;
+mod ledger;
+mod printing;
+mod purchase_bills;
+mod purchasing;
+mod remote;
+mod reports;
+mod sync;
+mod ui_metrics;
+
+pub use access::{AccessError, Permission, Role, UserDraft, permits_any, validate_password_change};
+pub use billing::{
+    BillingError, InvoiceDraft, InvoiceTotals, LineTotals, PaymentMode, SaleLineDraft,
+    fiscal_year_label, fiscal_year_start, format_credit_note_number, format_invoice_number,
+    invoice_totals, tax_inclusive_line, tax_inclusive_line_with_discount,
+};
+pub use branch::{BranchDraft, BranchError, TerminalDraft};
+pub use csv_import::{CsvError, MEDICINE_CSV_HEADER, parse_medicine_csv};
+pub use inventory::{
+    Allocation, BusinessDate, DrugSchedule, InventoryError, MedicineDraft, Money,
+    PackConfiguration, StockAuditDraft, StockAuditLineDraft, StockLot, StockMovementKind,
+    StockReceipt, allocate_fefo,
+};
+pub use labels::{Label, LabelError, render_label_svg};
+pub use ledger::{DailyLedgerSummary, SignatureMethod};
+pub use printing::{
+    PrescriptionSheet, PrintSettings, PrintSettingsError, Receipt, ReceiptLine, RegisterEntry,
+    render_prescription_sheet, render_receipt, render_receipt_with_options,
+};
+pub use purchase_bills::{PurchaseBillDraft, PurchaseBillError, PurchaseBillLineDraft};
+pub use purchasing::{
+    PurchaseOrderDraft, PurchaseOrderLineDraft, PurchaseOrderStatus, PurchasingError,
+    SupplierDraft, SupplierPaymentDraft, SupplierPaymentMode, format_purchase_order_number,
+};
+pub use remote::{
+    DeviceCredentials, PullResponse, PulledEvent, PushOutcome, PushRequest, PushResponse,
+    PushResult, SyncScope, TokenResponse,
+};
+pub use reports::{
+    BranchSalesSummary, CrossBranchReport, DashboardMedicine, DashboardSummary, GstHsnSummary,
+    GstRateSummary, PaymentSplit, ReportError, ReportFilter, StockSummary,
+};
+pub use sync::{SyncConflict, SyncConflictResolution, SyncError, SyncEvent, SyncStatus};
+pub use ui_metrics::{CashBalance, UiLanguage, cash_balance, native_memory_label};
+
+use thiserror::Error;
+
+/// The data collected by the first-run pharmacy onboarding flow.
+pub struct OnboardingDraft {
+    /// The legal or trading name shown on the pharmacy's invoices.
+    pub pharmacy_name: String,
+    /// The proprietor or owner name.
+    pub proprietor_name: String,
+    /// The pharmacy street address.
+    pub address: String,
+    /// The state where the pharmacy operates.
+    pub state: String,
+    /// The optional GST registration number.
+    pub gstin: Option<String>,
+    /// The optional retail drug licence number.
+    pub drug_license_number: Option<String>,
+    /// The registered pharmacist's name.
+    pub pharmacist_name: String,
+    /// The registered pharmacist's registration number.
+    pub pharmacist_registration_number: String,
+    /// The first invoice-series prefix.
+    pub invoice_prefix: String,
+    /// The primary login username.
+    pub username: String,
+    /// The primary login password before hashing.
+    pub password: String,
+}
+
+/// An onboarding validation failure.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum OnboardingValidationError {
+    /// A required text field was empty.
+    #[error("{field} is required")]
+    RequiredField { field: &'static str },
+    /// A password did not meet the local account minimum.
+    #[error("password must contain at least 8 characters")]
+    PasswordTooShort,
+    /// The invoice prefix is too long to leave room for a year and sequence.
+    #[error("invoice prefix must contain 1-6 letters, numbers, hyphens, or slashes")]
+    InvalidInvoicePrefix,
+}
+
+impl OnboardingDraft {
+    /// Validates the fields required to create the first pharmacy identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first missing or invalid field found in the draft.
+    pub fn validate(&self) -> Result<(), OnboardingValidationError> {
+        let required_fields = [
+            (self.pharmacy_name.as_str(), "pharmacy name"),
+            (self.proprietor_name.as_str(), "proprietor name"),
+            (self.address.as_str(), "address"),
+            (self.state.as_str(), "state"),
+            (self.pharmacist_name.as_str(), "pharmacist name"),
+            (
+                self.pharmacist_registration_number.as_str(),
+                "pharmacist registration number",
+            ),
+            (self.username.as_str(), "username"),
+        ];
+
+        for (value, field) in required_fields {
+            if value.trim().is_empty() {
+                return Err(OnboardingValidationError::RequiredField { field });
+            }
+        }
+
+        if self.password.chars().count() < 8 {
+            return Err(OnboardingValidationError::PasswordTooShort);
+        }
+
+        let invoice_prefix = self.invoice_prefix.trim();
+        let prefix_length = invoice_prefix.chars().count();
+        if !(1..=6).contains(&prefix_length)
+            || !invoice_prefix.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '-' | '/')
+            })
+        {
+            return Err(OnboardingValidationError::InvalidInvoicePrefix);
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OnboardingDraft, OnboardingValidationError};
+
+    fn valid_draft() -> OnboardingDraft {
+        OnboardingDraft {
+            pharmacy_name: "Dzy Pharmacy".to_owned(),
+            proprietor_name: "Kumar".to_owned(),
+            address: "Chennai".to_owned(),
+            state: "Tamil Nadu".to_owned(),
+            gstin: None,
+            drug_license_number: Some("TN-12345".to_owned()),
+            pharmacist_name: "Dr. Priya".to_owned(),
+            pharmacist_registration_number: "TN-PH-001".to_owned(),
+            invoice_prefix: "B1P1".to_owned(),
+            username: "owner".to_owned(),
+            password: "correct-horse".to_owned(),
+        }
+    }
+
+    #[test]
+    fn accepts_a_complete_onboarding_draft() {
+        assert_eq!(valid_draft().validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_a_missing_pharmacy_name() {
+        let mut draft = valid_draft();
+        draft.pharmacy_name.clear();
+
+        assert_eq!(
+            draft.validate(),
+            Err(OnboardingValidationError::RequiredField {
+                field: "pharmacy name"
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_short_passwords() {
+        let mut draft = valid_draft();
+        draft.password = "short".to_owned();
+
+        assert_eq!(
+            draft.validate(),
+            Err(OnboardingValidationError::PasswordTooShort)
+        );
+    }
+
+    #[test]
+    fn rejects_invoice_prefixes_that_are_only_whitespace() {
+        let mut draft = valid_draft();
+        draft.invoice_prefix = "   ".to_owned();
+
+        assert_eq!(
+            draft.validate(),
+            Err(OnboardingValidationError::InvalidInvoicePrefix)
+        );
+    }
+}

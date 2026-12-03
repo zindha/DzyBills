@@ -1,0 +1,4 @@
+    Checking sqlx-sqlite v0.8.6
+    Checking sqlx v0.8.6
+    Checking dzybills-cloud v0.1.0 (D:\Projects\DzyBills\crates\cloud)
+    Finished `dev` profile [unoptimized] target(s) in 4.04s

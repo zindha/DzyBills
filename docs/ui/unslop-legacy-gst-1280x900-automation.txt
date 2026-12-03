@@ -1,0 +1,73 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,893,164,22
+ControlType.Text | GST | enabled=True bounds=236,37,437,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,437,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=685,37,130,44
+ControlType.Text | 2026-12-03 | enabled=True bounds=827,37,62,44
+ControlType.Button | EN | enabled=True bounds=901,37,34,44
+ControlType.Text | EN | enabled=True bounds=909,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=937,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=947,50,39,17
+ControlType.Text | Native · 176 MB | enabled=True bounds=1014,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1159,37,109,44
+ControlType.Text | GST summary | enabled=True bounds=252,123,944,35
+ControlType.Text | Completed bills by GST slab for the selected range. | enabled=True bounds=252,161,944,17
+ControlType.Text | 0 bills | enabled=True bounds=1214,125,32,16
+ControlType.Text | Main pharmacy | enabled=True bounds=270,201,85,16
+ControlType.Edit |  | enabled=True bounds=369,199,156,32
+ControlType.Edit |  | enabled=True bounds=533,199,156,32
+ControlType.Button | Load report | enabled=True bounds=697,199,88,32
+ControlType.Text | Load report | enabled=True bounds=707,206,68,17
+ControlType.Button | Export CSV | enabled=True bounds=793,199,84,32
+ControlType.Text | Export CSV | enabled=True bounds=803,206,64,17
+ControlType.Text | Slab filter | enabled=True bounds=264,239,50,32
+ControlType.Edit |  | enabled=True bounds=322,239,220,32
+ControlType.Text | GST slabs | enabled=True bounds=268,303,852,34
+ControlType.Text | Taxable and tax in ₹ | enabled=True bounds=1132,303,104,34
+ControlType.Text | GST slab | enabled=True bounds=258,345,268,28
+ControlType.Text | Taxable ₹ | enabled=True bounds=538,345,168,28
+ControlType.Text | CGST ₹ | enabled=True bounds=718,345,168,28
+ControlType.Text | SGST ₹ | enabled=True bounds=898,345,168,28
+ControlType.Text | Total ₹ | enabled=True bounds=1078,345,168,28
+ControlType.Text | No completed bills in this range. | enabled=True bounds=268,373,968,76
+ControlType.Text | Range totals | enabled=True bounds=258,449,268,28
+ControlType.Text | ₹0.00 | enabled=True bounds=538,449,168,28
+ControlType.Text | ₹0.00 | enabled=True bounds=718,449,168,28
+ControlType.Text | ₹0.00 | enabled=True bounds=898,449,168,28
+ControlType.Text | ₹0.00 | enabled=True bounds=1078,449,168,28
+ControlType.Text | Success · Welcome back, Verification operator. | enabled=True bounds=236,901,935,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1181,901,87,22

@@ -1,0 +1,86 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=14,31,60,30
+ControlType.Text | Tamil Nadu · மருந்தகம் | enabled=True bounds=84,31,124,30
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=218,31,558,30
+ControlType.Text | Owner | enabled=True bounds=786,31,33,30
+ControlType.Text | 30 Nov 2026  03:17:22 IST | enabled=True bounds=829,31,152,30
+ControlType.Text | Native · 186 MB | enabled=True bounds=991,31,77,30
+ControlType.Button | EN | enabled=True bounds=1078,31,36,30
+ControlType.Text | EN | enabled=True bounds=1088,38,16,16
+ControlType.Button | தமிழ் | enabled=True bounds=1124,31,58,30
+ControlType.Text | தமிழ் | enabled=True bounds=1134,38,38,16
+ControlType.Button | முகப்பு | enabled=True bounds=8,61,65,28
+ControlType.Text | முகப்பு | enabled=True bounds=16,67,49,16
+ControlType.Button | விற்பனை | enabled=True bounds=73,61,82,28
+ControlType.Text | விற்பனை | enabled=True bounds=81,67,66,16
+ControlType.Button | கொள்முதல் | enabled=True bounds=155,61,95,28
+ControlType.Text | கொள்முதல் | enabled=True bounds=163,67,79,16
+ControlType.Button | இருப்பு | enabled=True bounds=250,61,62,28
+ControlType.Text | இருப்பு | enabled=True bounds=258,67,46,16
+ControlType.Button | மருந்துச் சீட்டு | enabled=True bounds=312,61,109,28
+ControlType.Text | மருந்துச் சீட்டு | enabled=True bounds=320,67,93,16
+ControlType.Button | கணக்கு | enabled=True bounds=421,61,70,28
+ControlType.Text | கணக்கு | enabled=True bounds=429,67,54,16
+ControlType.Button | திரும்புதல் | enabled=True bounds=491,61,86,28
+ControlType.Text | திரும்புதல் | enabled=True bounds=499,67,70,16
+ControlType.Button | GST | enabled=True bounds=577,61,37,28
+ControlType.Text | GST | enabled=True bounds=585,67,21,16
+ControlType.Button | அறிக்கை | enabled=True bounds=614,61,80,28
+ControlType.Text | அறிக்கை | enabled=True bounds=622,67,64,16
+ControlType.Button | முதன்மை ▾ | enabled=True bounds=694,61,96,28
+ControlType.Text | முதன்மை ▾ | enabled=True bounds=702,67,80,16
+ControlType.Button | தணிக்கை | enabled=True bounds=790,61,86,28
+ControlType.Text | தணிக்கை | enabled=True bounds=798,67,70,16
+ControlType.Button | ஒத்திசைவு | enabled=True bounds=876,61,88,28
+ControlType.Text | ஒத்திசைவு | enabled=True bounds=884,67,72,16
+ControlType.Button | கைப்பேசி | enabled=True bounds=964,61,84,28
+ControlType.Text | கைப்பேசி | enabled=True bounds=972,67,68,16
+ControlType.Button | பற்றி | enabled=True bounds=1048,61,51,28
+ControlType.Text | பற்றி | enabled=True bounds=1056,67,35,16
+ControlType.Text | விற்பனை நிலவரம் | enabled=True bounds=18,95,147,30
+ControlType.Text | DzyBills UI verification | enabled=True bounds=173,95,856,30
+ControlType.Text | 2026-11-30 | enabled=True bounds=1037,95,66,30
+ControlType.Button | புதுப்பி | enabled=True bounds=1111,95,67,30
+ControlType.Text | புதுப்பி | enabled=True bounds=1121,102,47,16
+ControlType.Text | இன்று | enabled=True bounds=20,131,66,48
+ControlType.Text | ரசீது  1 | enabled=True bounds=98,131,206,48
+ControlType.Text | விற்பனை  ₹20.00 | enabled=True bounds=316,131,206,48
+ControlType.Text | மருந்துகள்  3 | enabled=True bounds=534,131,206,48
+ControlType.Text | இருப்பு எச்சரிக்கை  0 | enabled=True bounds=752,131,206,48
+ControlType.Text | காலாவதி ≤30நா  0 | enabled=True bounds=970,131,206,48
+ControlType.Text | சமீபத்திய ரசீதுகள் · தற்போதைய கிளை | enabled=True bounds=23,186,844,26
+ControlType.Text | Bill No. | enabled=True bounds=21,212,162,28
+ControlType.Text | Date | enabled=True bounds=195,212,74,28
+ControlType.Text | வாடிக்கையாளர் | enabled=True bounds=281,212,364,28
+ControlType.Text | Mode | enabled=True bounds=657,212,56,28
+ControlType.Text | Lines | enabled=True bounds=725,212,36,28
+ControlType.Text | Amount ₹ | enabled=True bounds=773,212,96,28
+ControlType.Text | UI/26-27/0001 | enabled=True bounds=21,240,162,28
+ControlType.Text | 30-11-26 | enabled=True bounds=195,240,74,28
+ControlType.Text | Verification patient | enabled=True bounds=281,240,364,28
+ControlType.Text | CASH | enabled=True bounds=657,240,56,28
+ControlType.Text | 1 | enabled=True bounds=725,240,36,28
+ControlType.Text | ₹20.00 | enabled=True bounds=773,240,96,28
+ControlType.Text | Local SQLite records · amounts include GST · only saved bills appear above | enabled=True bounds=23,795,844,25
+ControlType.Text | தமிழ்நாடு · பதிவுகள் | enabled=True bounds=891,186,282,26
+ControlType.Text | கிளை மாநிலம் · Tamil Nadu | enabled=True bounds=891,220,282,16
+ControlType.Text | GSTIN · 33ABCDE1234F1Z5 | enabled=True bounds=965,244,133,15
+ControlType.Text | Drug licence · TN-UI-VERIFY | enabled=True bounds=962,270,140,15
+ControlType.Text | மருந்தாளுநர்கள் · 1 | enabled=True bounds=891,301,282,16
+ControlType.Text | Schedule H / H1 / X entries · 1 | enabled=True bounds=891,323,282,16
+ControlType.Text | கணக்கு · ஒப்பம் நிலுவை | enabled=True bounds=952,347,160,15
+ControlType.Text | நாள் முடிவில் பதிவு செல்லுபடியையும் சட்டப் பதிவுகளையும் சரிபார்க்கவும். | enabled=True bounds=891,371,282,30
+ControlType.Text | விரைவு செயல்கள் | enabled=True bounds=891,417,282,26
+ControlType.Button | ரசீதைத் தொடர்க | enabled=True bounds=891,451,282,28
+ControlType.Text | ரசீதைத் தொடர்க | enabled=True bounds=976,457,111,16
+ControlType.Button | கொள்முதல் பதிவு | enabled=True bounds=891,485,282,28
+ControlType.Text | கொள்முதல் பதிவு | enabled=True bounds=973,491,118,16
+ControlType.Button | இருப்பைக் காண் | enabled=True bounds=891,519,282,28
+ControlType.Text | இருப்பைக் காண் | enabled=True bounds=975,525,113,16
+ControlType.Button | தினசரிக் கணக்கைக் காண் | enabled=True bounds=891,553,282,28
+ControlType.Text | தினசரிக் கணக்கைக் காண் | enabled=True bounds=941,559,182,16
+ControlType.Button | மருந்துச் சீட்டுப் பதிவேடு | enabled=True bounds=891,587,282,28
+ControlType.Text | மருந்துச் சீட்டுப் பதிவேடு | enabled=True bounds=950,593,164,16
+ControlType.Text | Success · Bill held in this session. Resume Billing to continue; closing the app discards it. | enabled=True bounds=14,827,782,24
+ControlType.Text | F2 Scan | F3 Qty | F4 Pay | F8 Save | enabled=True bounds=806,827,163,24
+ControlType.Text | Main pharmacy · Owner | enabled=True bounds=979,827,116,24
+ControlType.Text | Native · 186 MB | enabled=True bounds=1105,827,77,24

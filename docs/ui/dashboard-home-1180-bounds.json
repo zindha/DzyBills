@@ -1,0 +1,905 @@
+﻿[
+    {
+        "name":  "DzyBills",
+        "x":  62,
+        "y":  20,
+        "width":  126,
+        "height":  27
+    },
+    {
+        "name":  "Pharmacy workspace",
+        "x":  62,
+        "y":  48,
+        "width":  126,
+        "height":  16
+    },
+    {
+        "name":  "Counter",
+        "x":  12,
+        "y":  72,
+        "width":  184,
+        "height":  28
+    },
+    {
+        "name":  "Home",
+        "x":  12,
+        "y":  102,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Home",
+        "x":  54,
+        "y":  102,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Billing",
+        "x":  12,
+        "y":  140,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Billing",
+        "x":  54,
+        "y":  140,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Inventory",
+        "x":  12,
+        "y":  178,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Inventory",
+        "x":  54,
+        "y":  178,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Purchasing",
+        "x":  12,
+        "y":  216,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Purchasing",
+        "x":  54,
+        "y":  216,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Records",
+        "x":  12,
+        "y":  254,
+        "width":  184,
+        "height":  28
+    },
+    {
+        "name":  "Prescriptions",
+        "x":  12,
+        "y":  284,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Prescriptions",
+        "x":  54,
+        "y":  284,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Ledger",
+        "x":  12,
+        "y":  322,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Ledger",
+        "x":  54,
+        "y":  322,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Returns",
+        "x":  12,
+        "y":  360,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Returns",
+        "x":  54,
+        "y":  360,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "GST",
+        "x":  12,
+        "y":  398,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "GST",
+        "x":  54,
+        "y":  398,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Reports",
+        "x":  12,
+        "y":  436,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Reports",
+        "x":  54,
+        "y":  436,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Admin",
+        "x":  12,
+        "y":  474,
+        "width":  184,
+        "height":  28
+    },
+    {
+        "name":  "Masters",
+        "x":  12,
+        "y":  504,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Masters",
+        "x":  54,
+        "y":  504,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Audit",
+        "x":  12,
+        "y":  542,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Audit",
+        "x":  54,
+        "y":  542,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Print settings",
+        "x":  12,
+        "y":  580,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Print settings",
+        "x":  54,
+        "y":  580,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Sync",
+        "x":  12,
+        "y":  618,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Sync",
+        "x":  54,
+        "y":  618,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Mobile",
+        "x":  12,
+        "y":  656,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "Mobile",
+        "x":  54,
+        "y":  656,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "About",
+        "x":  12,
+        "y":  694,
+        "width":  184,
+        "height":  36
+    },
+    {
+        "name":  "About",
+        "x":  54,
+        "y":  694,
+        "width":  132,
+        "height":  36
+    },
+    {
+        "name":  "Local workspace",
+        "x":  28,
+        "y":  782,
+        "width":  164,
+        "height":  22
+    },
+    {
+        "name":  "Home",
+        "x":  228,
+        "y":  6,
+        "width":  337,
+        "height":  23
+    },
+    {
+        "name":  "DzyBills UI verification",
+        "x":  228,
+        "y":  30,
+        "width":  337,
+        "height":  20
+    },
+    {
+        "name":  "Main pharmacy · POS 01",
+        "x":  577,
+        "y":  6,
+        "width":  130,
+        "height":  44
+    },
+    {
+        "name":  "2026-12-01",
+        "x":  719,
+        "y":  6,
+        "width":  62,
+        "height":  44
+    },
+    {
+        "name":  "EN",
+        "x":  793,
+        "y":  6,
+        "width":  34,
+        "height":  44
+    },
+    {
+        "name":  "EN",
+        "x":  801,
+        "y":  19,
+        "width":  17,
+        "height":  17
+    },
+    {
+        "name":  "தமிழ்",
+        "x":  829,
+        "y":  6,
+        "width":  59,
+        "height":  44
+    },
+    {
+        "name":  "தமிழ்",
+        "x":  839,
+        "y":  19,
+        "width":  39,
+        "height":  17
+    },
+    {
+        "name":  "Native · 168 MB",
+        "x":  906,
+        "y":  8,
+        "width":  85,
+        "height":  16
+    },
+    {
+        "name":  "Verification operator",
+        "x":  1051,
+        "y":  6,
+        "width":  109,
+        "height":  44
+    },
+    {
+        "name":  "Counter overview",
+        "x":  228,
+        "y":  76,
+        "width":  857,
+        "height":  35
+    },
+    {
+        "name":  "Today\u0027s sales and pharmacy checks, in one place.",
+        "x":  228,
+        "y":  115,
+        "width":  857,
+        "height":  17
+    },
+    {
+        "name":  "Refresh",
+        "x":  1097,
+        "y":  76,
+        "width":  63,
+        "height":  52
+    },
+    {
+        "name":  "Refresh",
+        "x":  1107,
+        "y":  93,
+        "width":  43,
+        "height":  17
+    },
+    {
+        "name":  "Today\u0027s sales",
+        "x":  244,
+        "y":  156,
+        "width":  202,
+        "height":  30
+    },
+    {
+        "name":  "₹20.00",
+        "x":  244,
+        "y":  194,
+        "width":  232,
+        "height":  30
+    },
+    {
+        "name":  "Net incl. GST · before round-off",
+        "x":  244,
+        "y":  232,
+        "width":  232,
+        "height":  18
+    },
+    {
+        "name":  "Bill count",
+        "x":  520,
+        "y":  156,
+        "width":  128,
+        "height":  30
+    },
+    {
+        "name":  "1",
+        "x":  520,
+        "y":  194,
+        "width":  158,
+        "height":  37
+    },
+    {
+        "name":  "Completed today",
+        "x":  520,
+        "y":  239,
+        "width":  158,
+        "height":  16
+    },
+    {
+        "name":  "Items sold",
+        "x":  723,
+        "y":  156,
+        "width":  157,
+        "height":  30
+    },
+    {
+        "name":  "2",
+        "x":  723,
+        "y":  194,
+        "width":  187,
+        "height":  37
+    },
+    {
+        "name":  "Dispensing units today",
+        "x":  723,
+        "y":  239,
+        "width":  187,
+        "height":  16
+    },
+    {
+        "name":  "Average bill",
+        "x":  954,
+        "y":  156,
+        "width":  159,
+        "height":  30
+    },
+    {
+        "name":  "₹20.00",
+        "x":  954,
+        "y":  194,
+        "width":  189,
+        "height":  30
+    },
+    {
+        "name":  "Sales ÷ completed bills",
+        "x":  954,
+        "y":  232,
+        "width":  189,
+        "height":  18
+    },
+    {
+        "name":  "Discounts",
+        "x":  240,
+        "y":  290,
+        "width":  234,
+        "height":  16
+    },
+    {
+        "name":  "₹0.00",
+        "x":  240,
+        "y":  310,
+        "width":  234,
+        "height":  18
+    },
+    {
+        "name":  "Completed bills today",
+        "x":  240,
+        "y":  333,
+        "width":  234,
+        "height":  16
+    },
+    {
+        "name":  "GST collected",
+        "x":  486,
+        "y":  290,
+        "width":  190,
+        "height":  16
+    },
+    {
+        "name":  "₹2.14",
+        "x":  486,
+        "y":  310,
+        "width":  190,
+        "height":  18
+    },
+    {
+        "name":  "CGST + SGST",
+        "x":  486,
+        "y":  333,
+        "width":  190,
+        "height":  16
+    },
+    {
+        "name":  "Returns",
+        "x":  689,
+        "y":  290,
+        "width":  224,
+        "height":  16
+    },
+    {
+        "name":  "₹0.00",
+        "x":  689,
+        "y":  310,
+        "width":  224,
+        "height":  18
+    },
+    {
+        "name":  "0 credit notes today",
+        "x":  689,
+        "y":  333,
+        "width":  224,
+        "height":  16
+    },
+    {
+        "name":  "Purchases",
+        "x":  925,
+        "y":  290,
+        "width":  222,
+        "height":  16
+    },
+    {
+        "name":  "₹0.00",
+        "x":  925,
+        "y":  310,
+        "width":  222,
+        "height":  18
+    },
+    {
+        "name":  "0 posted bills today",
+        "x":  925,
+        "y":  333,
+        "width":  222,
+        "height":  16
+    },
+    {
+        "name":  "Payments",
+        "x":  240,
+        "y":  386,
+        "width":  57,
+        "height":  34
+    },
+    {
+        "name":  "Cash",
+        "x":  313,
+        "y":  386,
+        "width":  202,
+        "height":  17
+    },
+    {
+        "name":  "₹20.00",
+        "x":  313,
+        "y":  405,
+        "width":  202,
+        "height":  15
+    },
+    {
+        "name":  "UPI",
+        "x":  531,
+        "y":  386,
+        "width":  194,
+        "height":  17
+    },
+    {
+        "name":  "₹0.00",
+        "x":  531,
+        "y":  405,
+        "width":  194,
+        "height":  15
+    },
+    {
+        "name":  "Card",
+        "x":  742,
+        "y":  386,
+        "width":  194,
+        "height":  17
+    },
+    {
+        "name":  "₹0.00",
+        "x":  742,
+        "y":  405,
+        "width":  194,
+        "height":  15
+    },
+    {
+        "name":  "Credit",
+        "x":  953,
+        "y":  386,
+        "width":  194,
+        "height":  17
+    },
+    {
+        "name":  "₹0.00",
+        "x":  953,
+        "y":  405,
+        "width":  194,
+        "height":  15
+    },
+    {
+        "name":  "Top medicines",
+        "x":  238,
+        "y":  454,
+        "width":  545,
+        "height":  30
+    },
+    {
+        "name":  "Today · up to 5",
+        "x":  783,
+        "y":  454,
+        "width":  79,
+        "height":  30
+    },
+    {
+        "name":  "Medicine",
+        "x":  241,
+        "y":  484,
+        "width":  454,
+        "height":  26
+    },
+    {
+        "name":  "Units",
+        "x":  701,
+        "y":  484,
+        "width":  54,
+        "height":  26
+    },
+    {
+        "name":  "Amount ₹",
+        "x":  761,
+        "y":  484,
+        "width":  98,
+        "height":  26
+    },
+    {
+        "name":  "Amoxicillin 250 mg",
+        "x":  241,
+        "y":  510,
+        "width":  454,
+        "height":  28
+    },
+    {
+        "name":  "2",
+        "x":  701,
+        "y":  510,
+        "width":  54,
+        "height":  28
+    },
+    {
+        "name":  "₹20.00",
+        "x":  761,
+        "y":  510,
+        "width":  98,
+        "height":  28
+    },
+    {
+        "name":  "Recent bills",
+        "x":  238,
+        "y":  570,
+        "width":  496,
+        "height":  30
+    },
+    {
+        "name":  "Latest 12 · active branch",
+        "x":  734,
+        "y":  570,
+        "width":  128,
+        "height":  30
+    },
+    {
+        "name":  "Bill no.",
+        "x":  241,
+        "y":  600,
+        "width":  134,
+        "height":  26
+    },
+    {
+        "name":  "Customer",
+        "x":  381,
+        "y":  600,
+        "width":  296,
+        "height":  26
+    },
+    {
+        "name":  "Mode",
+        "x":  683,
+        "y":  600,
+        "width":  46,
+        "height":  26
+    },
+    {
+        "name":  "Lines",
+        "x":  735,
+        "y":  600,
+        "width":  32,
+        "height":  26
+    },
+    {
+        "name":  "Amount ₹",
+        "x":  773,
+        "y":  600,
+        "width":  86,
+        "height":  26
+    },
+    {
+        "name":  "UI/26-27/0001",
+        "x":  241,
+        "y":  626,
+        "width":  134,
+        "height":  28
+    },
+    {
+        "name":  "Verification patient",
+        "x":  381,
+        "y":  626,
+        "width":  296,
+        "height":  28
+    },
+    {
+        "name":  "CASH",
+        "x":  683,
+        "y":  626,
+        "width":  46,
+        "height":  28
+    },
+    {
+        "name":  "1",
+        "x":  735,
+        "y":  626,
+        "width":  32,
+        "height":  28
+    },
+    {
+        "name":  "₹20.00",
+        "x":  773,
+        "y":  626,
+        "width":  86,
+        "height":  28
+    },
+    {
+        "name":  "Start a new bill",
+        "x":  228,
+        "y":  682,
+        "width":  271,
+        "height":  32
+    },
+    {
+        "name":  "Start a new bill",
+        "x":  319,
+        "y":  689,
+        "width":  88,
+        "height":  17
+    },
+    {
+        "name":  "Purchase entry",
+        "x":  507,
+        "y":  682,
+        "width":  268,
+        "height":  32
+    },
+    {
+        "name":  "Purchase entry",
+        "x":  598,
+        "y":  689,
+        "width":  85,
+        "height":  17
+    },
+    {
+        "name":  "Daily ledger",
+        "x":  783,
+        "y":  682,
+        "width":  89,
+        "height":  32
+    },
+    {
+        "name":  "Daily ledger",
+        "x":  793,
+        "y":  689,
+        "width":  69,
+        "height":  17
+    },
+    {
+        "name":  "Stock \u0026 expiry",
+        "x":  896,
+        "y":  456,
+        "width":  252,
+        "height":  19
+    },
+    {
+        "name":  "Stock at cost",
+        "x":  896,
+        "y":  481,
+        "width":  191,
+        "height":  20
+    },
+    {
+        "name":  "₹1490.00",
+        "x":  1095,
+        "y":  481,
+        "width":  53,
+        "height":  20
+    },
+    {
+        "name":  "Stock at MRP",
+        "x":  896,
+        "y":  507,
+        "width":  191,
+        "height":  20
+    },
+    {
+        "name":  "₹2980.00",
+        "x":  1095,
+        "y":  507,
+        "width":  53,
+        "height":  20
+    },
+    {
+        "name":  "Units on hand",
+        "x":  896,
+        "y":  533,
+        "width":  224,
+        "height":  20
+    },
+    {
+        "name":  "298",
+        "x":  1128,
+        "y":  533,
+        "width":  20,
+        "height":  20
+    },
+    {
+        "name":  "Out of stock · medicines",
+        "x":  896,
+        "y":  559,
+        "width":  237,
+        "height":  20
+    },
+    {
+        "name":  "0",
+        "x":  1141,
+        "y":  559,
+        "width":  7,
+        "height":  20
+    },
+    {
+        "name":  "Near expiry · units ≤30d",
+        "x":  896,
+        "y":  585,
+        "width":  237,
+        "height":  20
+    },
+    {
+        "name":  "0",
+        "x":  1141,
+        "y":  585,
+        "width":  7,
+        "height":  20
+    },
+    {
+        "name":  "Expired · units",
+        "x":  896,
+        "y":  611,
+        "width":  237,
+        "height":  20
+    },
+    {
+        "name":  "0",
+        "x":  1141,
+        "y":  611,
+        "width":  7,
+        "height":  20
+    },
+    {
+        "name":  "Current stock · includes expired units",
+        "x":  896,
+        "y":  637,
+        "width":  252,
+        "height":  15
+    },
+    {
+        "name":  "TN compliance",
+        "x":  896,
+        "y":  678,
+        "width":  252,
+        "height":  19
+    },
+    {
+        "name":  "Tamil Nadu",
+        "x":  896,
+        "y":  704,
+        "width":  252,
+        "height":  16
+    },
+    {
+        "name":  "GSTIN · 33ABCDE1234F1Z5",
+        "x":  896,
+        "y":  728,
+        "width":  252,
+        "height":  16
+    },
+    {
+        "name":  "Drug licence · TN-UI-VERIFY",
+        "x":  896,
+        "y":  752,
+        "width":  252,
+        "height":  16
+    },
+    {
+        "name":  "Success · Welcome back, Verification operator.",
+        "x":  228,
+        "y":  790,
+        "width":  816,
+        "height":  22
+    },
+    {
+        "name":  "Catalogue loading…",
+        "x":  1054,
+        "y":  790,
+        "width":  106,
+        "height":  22
+    }
+]

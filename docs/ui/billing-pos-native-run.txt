@@ -1,0 +1,137 @@
+﻿Created isolated UI fixture at D:\DzyBills-temp\billing-pos-8c4e568ded16440dabb71916e9f88a5b\DzyBills\dzybills.sqlite
+Stage: sign in
+Stage: open Billing
+Stage: add three quote lines
+Added 890000000001
+Added Amoxicillin
+Added Schedule X
+Click '' bounds=274,319,555,32; client=1280x900; origin=8,31
+Pointer=552,335; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=274,319,555,32; client=1280x900; origin=8,31
+Pointer=552,335; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=274,319,555,32; client=1280x900; origin=8,31
+Pointer=552,335; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=274,312,555,32; client=1280x900; origin=8,31
+Pointer=552,328; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=274,319,555,32; client=1280x900; origin=8,31
+Pointer=552,335; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=872,751,72,32; client=1280x900; origin=8,31
+Pointer=908,767; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=872,751,72,32; client=1280x900; origin=8,31
+Pointer=908,767; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=872,751,72,32; client=1280x900; origin=8,31
+Pointer=908,767; foreground=26937102; under-pointer=26937102; expected=26937102
+Click 'Select Schedule X verification' bounds=244,521,770,34; client=1280x900; origin=8,31
+Pointer=629,538; foreground=26937102; under-pointer=26937102; expected=26937102
+Click 'Select Paracetamol 500 mg' bounds=244,453,770,34; client=1280x900; origin=8,31
+Pointer=629,470; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=772,703,72,32; client=1180x820; origin=8,31
+Pointer=808,719; foreground=26937102; under-pointer=26937102; expected=26937102
+Click '' bounds=274,319,455,32; client=1180x820; origin=8,31
+Pointer=502,335; foreground=26937102; under-pointer=26937102; expected=26937102
+Persisted discounted UPI sale: ('upi', 900, 1050, 105, 895)
+[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "57BAE72A8DC43720E2DB7DB9EDAFF8F004AB4141CF4D4E3DF7060B411B8D0A65",
+        "fixture":  "D:\\DzyBills-temp\\billing-pos-8c4e568ded16440dabb71916e9f88a5b",
+        "data":  "Fresh synthetic fixture; no LAN or firewall changes"
+    },
+    {
+        "file":  "billing-pos-search-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8984,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow client of verified DzyBills HWND; no tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Quoted grid discount cells",
+        "medicine":  "Paracetamol 500 mg",
+        "columns":  [
+                        "#",
+                        "Medicine",
+                        "Sch",
+                        "Batch",
+                        "Exp",
+                        "Qty",
+                        "Pur",
+                        "Sale",
+                        "MRP",
+                        "Disc %",
+                        "Disc amount",
+                        "Amount"
+                    ],
+        "before":  [
+                       "1",
+                       "Paracetamol 500 mg",
+                       "Gen",
+                       "VERIFY-01",
+                       "12/99",
+                       "3",
+                       "5.00",
+                       "10.00",
+                       "10.00",
+                       "0",
+                       "0.00",
+                       "30.00"
+                   ],
+        "after":  [
+                      "1",
+                      "Paracetamol 500 mg",
+                      "Gen",
+                      "VERIFY-01",
+                      "12/99",
+                      "3",
+                      "5.00",
+                      "10.00",
+                      "10.00",
+                      "10.5",
+                      "3.15",
+                      "26.85"
+                  ]
+    },
+    {
+        "check":  "Search, keyboard, discount",
+        "result":  "Debounced multiple results; Up/Down and Esc; no-result Enter; single-name Enter; barcode add; F2/F3; exact 10.5% quote; 100.01% rejected without cart mutation"
+    },
+    {
+        "check":  "Twelve columns and Payment at 1280x900",
+        "result":  "Present, with bounds inside verified DzyBills client"
+    },
+    {
+        "file":  "billing-pos-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  8984,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow client of verified DzyBills HWND; no tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Twelve columns and Payment at 1180x820",
+        "result":  "Present, with bounds inside verified DzyBills client"
+    },
+    {
+        "file":  "billing-pos-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  8984,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow client of verified DzyBills HWND; no tree dump or Bitmap.Clone"
+    },
+    {
+        "check":  "Billing baseline",
+        "result":  "Three real quote lines; no crash at either client size"
+    },
+    {
+        "check":  "Hold/resume and Clear",
+        "result":  "Line discounts survive Hold/resume; Clear resets the cart"
+    },
+    {
+        "check":  "F4/F8 discounted save",
+        "result":  "Fixture invoice: UPI, total 900 paise, discount 1050 bp / 105 paise, net line 895 paise; real persisted invoice verified"
+    }
+]

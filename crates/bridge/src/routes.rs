@@ -1,0 +1,227 @@
+use std::net::IpAddr;
+
+use dzybills_domain::{BusinessDate, InventoryError, Money, Permission, StockReceipt};
+use dzybills_storage::StorageError;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::{
+    BridgeError, State, auth::PairRequest, bills::BillRequest, http::Request, invalid, now,
+};
+
+pub(crate) async fn route(
+    state: &State,
+    peer: IpAddr,
+    request: &Request,
+) -> Result<Value, BridgeError> {
+    if request.method == "GET" && request.target == "/v1/health" {
+        sqlx::query("SELECT 1")
+            .execute(state.database.pool())
+            .await?;
+        return Ok(json!({"status":"ok","version":"1"}));
+    }
+    if request.method == "POST" && request.target == "/v1/pair" {
+        state.pairing_attempts.lock().await.attempt(peer)?;
+        return state.pair(decode::<PairRequest>(request)?).await;
+    }
+    let token = request
+        .headers
+        .get("authorization")
+        .and_then(|h| h.split_once(' '))
+        .filter(|(scheme, token)| {
+            scheme.eq_ignore_ascii_case("bearer")
+                && !token.is_empty()
+                && !token.contains(char::is_whitespace)
+        })
+        .map(|(_, token)| token)
+        .ok_or(BridgeError::Unauthorized)?;
+    let device = state.authenticate(token).await?;
+    let (path, query) = request
+        .target
+        .split_once('?')
+        .unwrap_or((&request.target, ""));
+    match (request.method.as_str(), path) {
+        ("GET", "/v1/medicines/search") => {
+            let query = search_query(query)?;
+            let medicines = state
+                .database
+                .search_medicine_catalog(&query, 25, Some(&state.actor))
+                .await
+                .map_err(map_storage)?;
+            Ok(Value::Array(medicines.into_iter().map(|m|json!({"id":m.id.to_string(),"name":m.name,"pack":m.pack,"mrp_paise":m.mrp_paise,"composition":m.composition,"manufacturer":m.manufacturer})).collect()))
+        }
+        ("POST", "/v1/scan") if query.is_empty() => {
+            let scan: Scan = decode(request)?;
+            if !matches!(scan.mode.as_str(), "sale" | "stock") {
+                return Err(invalid("mode must be sale or stock"));
+            }
+            let medicine = lookup(state, &scan.barcode).await?;
+            Ok(match medicine {
+                Some(m) => {
+                    json!({"found":true,"medicine":m.view,"needs_batch":scan.mode=="stock"||m.units==0})
+                }
+                None => json!({"found":false,"needs_batch":false}),
+            })
+        }
+        ("POST", "/v1/sales/scan") if query.is_empty() => {
+            sale(state, &device, decode(request)?).await
+        }
+        ("POST", "/v1/stock/scan") if query.is_empty() => stock(state, decode(request)?).await,
+        ("POST", "/v1/bills") if query.is_empty() => {
+            state
+                .upload_bill(&device, decode::<BillRequest>(request)?)
+                .await
+        }
+        ("GET", path) if query.is_empty() && path.starts_with("/v1/bills/") => {
+            state.bill_status(&device, &path[10..]).await
+        }
+        _ => Err(BridgeError::BadRequest),
+    }
+}
+
+fn decode<T: DeserializeOwned>(request: &Request) -> Result<T, BridgeError> {
+    serde_json::from_slice(&request.body).map_err(|_| BridgeError::BadRequest)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Scan {
+    barcode: String,
+    mode: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sale {
+    barcode: String,
+    qty: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stock {
+    barcode: String,
+    qty: i64,
+    batch_no: String,
+    expiry: String,
+    mrp_paise: i64,
+    cost_paise: i64,
+}
+
+struct Medicine {
+    id: String,
+    name: String,
+    view: Value,
+    units: i64,
+}
+
+async fn lookup(state: &State, barcode: &str) -> Result<Option<Medicine>, BridgeError> {
+    if !(6..=20).contains(&barcode.len()) || !barcode.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(invalid("barcode must contain 6 to 20 letters or digits"));
+    }
+    let c = &state.scope;
+    let row=sqlx::query("SELECT m.id,m.name,m.generic_name,m.manufacturer,m.units_per_strip,m.strips_per_box, (SELECT b.mrp_per_unit_paise FROM batches b WHERE b.medicine_id = m.id AND b.branch_id = m.branch_id AND b.units_on_hand > 0 AND b.expiry_date >= date('now','localtime') ORDER BY b.expiry_date,b.id LIMIT 1) AS mrp, (SELECT COALESCE(SUM(b.units_on_hand),0) FROM batches b WHERE b.medicine_id = m.id AND b.branch_id = m.branch_id AND b.expiry_date >= date('now','localtime')) AS units FROM medicines m JOIN medicine_barcodes bc ON bc.medicine_id = m.id AND bc.branch_id = m.branch_id WHERE m.tenant_id = ? AND m.branch_id = ? AND bc.barcode = ? AND m.is_active = 1")
+        .bind(&c.tenant_id).bind(&c.branch_id).bind(barcode).fetch_optional(state.database.pool()).await?;
+    row.map(|r| {
+        let id:String=r.try_get("id")?;
+        let name:String=r.try_get("name")?;
+        let view=json!({"id":id,"name":name,"pack":format!("{} units/strip; {} strips/box",r.try_get::<i64,_>("units_per_strip")?,r.try_get::<i64,_>("strips_per_box")?),"mrp_paise":r.try_get::<Option<i64>,_>("mrp")?.unwrap_or(0),"composition":r.try_get::<Option<String>,_>("generic_name")?.unwrap_or_default(),"manufacturer":r.try_get::<Option<String>,_>("manufacturer")?.unwrap_or_default()});
+        Ok(Medicine {id,name,view,units:r.try_get("units")?})
+    }).transpose()
+}
+
+fn quantity(qty: i64) -> Result<(), BridgeError> {
+    if (1..=9999).contains(&qty) {
+        Ok(())
+    } else {
+        Err(invalid("qty must be between 1 and 9999 dispensing units"))
+    }
+}
+
+async fn sale(state: &State, device: &str, scan: Sale) -> Result<Value, BridgeError> {
+    state.authorize_actor(Some(Permission::Bill)).await?;
+    quantity(scan.qty)?;
+    let m = lookup(state, &scan.barcode)
+        .await?
+        .ok_or_else(|| invalid("barcode has no active medicine in this branch"))?;
+    if m.units < scan.qty {
+        return Err(BridgeError::Conflict(
+            "not enough unexpired stock; review batches on the desktop".to_owned(),
+        ));
+    }
+    let c = &state.scope;
+    sqlx::query("INSERT INTO mobile_cart_additions(id,tenant_id,branch_id,terminal_id,device_id,barcode,medicine_id,qty,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(Uuid::new_v4().to_string()).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).bind(device).bind(&scan.barcode).bind(&m.id).bind(scan.qty).bind(now()?).execute(state.database.pool()).await?;
+    Ok(
+        json!({"ok":true,"line_name":m.name,"qty":scan.qty,"message":"Queued for the desktop sale cart; no sale has been posted"}),
+    )
+}
+
+async fn stock(state: &State, scan: Stock) -> Result<Value, BridgeError> {
+    state
+        .authorize_actor(Some(Permission::ManageInventory))
+        .await?;
+    quantity(scan.qty)?;
+    if scan.mrp_paise <= 0 || scan.cost_paise < 0 {
+        return Err(invalid(
+            "MRP must be positive and cost must be nonnegative integer paise",
+        ));
+    }
+    let m = lookup(state, &scan.barcode)
+        .await?
+        .ok_or_else(|| invalid("barcode has no active medicine in this branch"))?;
+    let expiry =
+        BusinessDate::parse(&scan.expiry).map_err(|_| invalid("expiry must be YYYY-MM-DD"))?;
+    if expiry.to_iso() != scan.expiry {
+        return Err(invalid("expiry must be YYYY-MM-DD"));
+    }
+    let receipt = StockReceipt {
+        batch_number: scan.batch_no,
+        expiry,
+        units: scan.qty,
+        cost_per_unit: Money::from_paise(scan.cost_paise),
+        mrp_per_unit: Money::from_paise(scan.mrp_paise),
+    };
+    let received = state
+        .database
+        .receive_stock(&m.id, &receipt, Some(&state.actor))
+        .await
+        .map_err(map_storage)?;
+    Ok(
+        json!({"ok":true,"medicine_name":m.name,"message":format!("Received {} units into batch {}",scan.qty,received.batch_number),"batch_id":received.batch_id,"batch_number":received.batch_number,"units_received":scan.qty,"units_on_hand":received.units_on_hand}),
+    )
+}
+
+pub(crate) fn map_storage(error: StorageError) -> BridgeError {
+    match error {
+        StorageError::Forbidden => BridgeError::Unauthorized,
+        StorageError::Inventory(InventoryError::QuantityOverflow) => {
+            BridgeError::Conflict("batch quantity exceeds the supported range".to_owned())
+        }
+        StorageError::Inventory(e) => invalid(&e.to_string()),
+        StorageError::MedicineNotFound => invalid("medicine is no longer active in this branch"),
+        e => BridgeError::Storage(e),
+    }
+}
+
+fn search_query(query: &str) -> Result<String, BridgeError> {
+    let bytes = query.as_bytes();
+    for (i, b) in bytes.iter().enumerate() {
+        if *b == b'%'
+            && (bytes.get(i + 1).is_none_or(|b| !b.is_ascii_hexdigit())
+                || bytes.get(i + 2).is_none_or(|b| !b.is_ascii_hexdigit()))
+        {
+            return Err(BridgeError::BadRequest);
+        }
+    }
+    let values: Vec<_> = url::form_urlencoded::parse(bytes).collect();
+    if values.len() != 1
+        || values[0].0 != "q"
+        || values[0].1.chars().count() > 200
+        || values[0].1.contains(char::is_control)
+        || values[0].1.contains('\u{fffd}')
+    {
+        return Err(BridgeError::BadRequest);
+    }
+    Ok(values[0].1.to_string())
+}

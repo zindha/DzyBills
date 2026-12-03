@@ -1,0 +1,31 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "30E0272FE1AF406A340EA701C1D3E1071D9BFAF8320FD45B886A18C4C34C07A8",
+        "fixture":  "D:\\DzyBills-temp\\step3b-fixture",
+        "data":  "Isolated synthetic fixture; no production data"
+    },
+    {
+        "check":  "F2 focus",
+        "focused":  ""
+    },
+    {
+        "check":  "Tab order",
+        "result":  "1:  | 2: Add · Enter | 3: Select Paracetamol 500 mg",
+        "row":  "Paracetamol 500 mg"
+    },
+    {
+        "file":  "unslop-keyboard-row-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  15456,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Enter selects row",
+        "row":  "Paracetamol 500 mg",
+        "result":  "Keyboard-focused bill row selected; line editor visible; focus ring captured"
+    }
+]

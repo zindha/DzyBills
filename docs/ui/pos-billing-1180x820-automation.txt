@@ -1,0 +1,130 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=14,31,60,30
+ControlType.Text | Tamil Nadu · மருந்தகம் | enabled=True bounds=84,31,124,30
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=218,31,560,30
+ControlType.Text | Owner | enabled=True bounds=788,31,33,30
+ControlType.Text | 30 Nov 2026  03:17:19 IST | enabled=True bounds=831,31,152,30
+ControlType.Text | Native · 178 MB | enabled=True bounds=993,31,77,30
+ControlType.Button | EN | enabled=True bounds=1080,31,36,30
+ControlType.Text | EN | enabled=True bounds=1090,38,16,16
+ControlType.Button | தமிழ் | enabled=True bounds=1126,31,56,30
+ControlType.Text | தமிழ் | enabled=True bounds=1136,38,36,16
+ControlType.Button | Home | enabled=True bounds=8,61,49,28
+ControlType.Text | Home | enabled=True bounds=16,67,33,16
+ControlType.Button | Billing | enabled=True bounds=57,61,51,28
+ControlType.Text | Billing | enabled=True bounds=65,67,35,16
+ControlType.Button | Purchase | enabled=True bounds=108,61,64,28
+ControlType.Text | Purchase | enabled=True bounds=116,67,48,16
+ControlType.Button | Inventory | enabled=True bounds=172,61,66,28
+ControlType.Text | Inventory | enabled=True bounds=180,67,50,16
+ControlType.Button | Prescriptions | enabled=True bounds=238,61,84,28
+ControlType.Text | Prescriptions | enabled=True bounds=246,67,68,16
+ControlType.Button | Ledger | enabled=True bounds=322,61,53,28
+ControlType.Text | Ledger | enabled=True bounds=330,67,37,16
+ControlType.Button | Returns | enabled=True bounds=375,61,57,28
+ControlType.Text | Returns | enabled=True bounds=383,67,41,16
+ControlType.Button | GST | enabled=True bounds=432,61,37,28
+ControlType.Text | GST | enabled=True bounds=440,67,21,16
+ControlType.Button | Reports | enabled=True bounds=469,61,57,28
+ControlType.Text | Reports | enabled=True bounds=477,67,41,16
+ControlType.Button | Masters ▾ | enabled=True bounds=526,61,72,28
+ControlType.Text | Masters ▾ | enabled=True bounds=534,67,56,16
+ControlType.Button | Audit | enabled=True bounds=598,61,45,28
+ControlType.Text | Audit | enabled=True bounds=606,67,29,16
+ControlType.Button | Sync | enabled=True bounds=643,61,41,28
+ControlType.Text | Sync | enabled=True bounds=651,67,25,16
+ControlType.Button | Mobile | enabled=True bounds=684,61,53,28
+ControlType.Text | Mobile | enabled=True bounds=692,67,37,16
+ControlType.Button | About | enabled=True bounds=737,61,49,28
+ControlType.Text | About | enabled=True bounds=745,67,33,16
+ControlType.Text | SALES ENTRY | enabled=True bounds=20,95,82,28
+ControlType.Text | DzyBills UI verification | enabled=True bounds=112,95,758,28
+ControlType.Text | Rx REQUIRED · Schedule H / H1 / X | enabled=True bounds=886,97,174,15
+ControlType.Text | CASH BILL | enabled=True bounds=1094,97,64,17
+ControlType.Text | Bill No. | enabled=True bounds=20,135,44,28
+ControlType.Text | On save | enabled=True bounds=70,135,66,28
+ControlType.Text | Date | enabled=True bounds=142,135,30,28
+ControlType.Text | 2026-11-30 | enabled=True bounds=178,135,86,28
+ControlType.Text | Customer | enabled=True bounds=270,135,52,28
+ControlType.Edit |  | enabled=True bounds=328,135,649,28
+ControlType.Text | Mobile | enabled=True bounds=983,135,37,28
+ControlType.Edit |  | enabled=True bounds=1026,135,150,28
+ControlType.Text | Doctor | enabled=True bounds=20,167,44,28
+ControlType.Edit |  | enabled=True bounds=70,167,334,28
+ControlType.Text | Reg. No. | enabled=True bounds=410,167,45,28
+ControlType.Edit |  | enabled=True bounds=461,167,334,28
+ControlType.Text | Rx No. | enabled=True bounds=801,167,35,28
+ControlType.Edit |  | enabled=True bounds=842,167,334,28
+ControlType.Text | Address | enabled=True bounds=20,199,44,28
+ControlType.Edit |  | enabled=True bounds=70,199,852,28
+ControlType.Text | Verify patient, doctor, registration and Rx before F8 | enabled=True bounds=928,199,248,28
+ControlType.Text | Barcode · F2 | enabled=True bounds=20,243,67,30
+ControlType.Edit |  | enabled=True bounds=93,243,583,30
+ControlType.Text | Qty · F3 | enabled=True bounds=682,243,41,30
+ControlType.Edit |  | enabled=True bounds=729,243,64,30
+ControlType.Button | Add · Enter | enabled=True bounds=799,243,81,30
+ControlType.Text | Add · Enter | enabled=True bounds=809,250,61,16
+ControlType.Text | S.No | enabled=True bounds=21,286,30,28
+ControlType.Text | Medicine | enabled=True bounds=63,286,418,28
+ControlType.Text | Schedule | enabled=True bounds=493,286,90,28
+ControlType.Text | GST% | enabled=True bounds=595,286,40,28
+ControlType.Text | Qty | enabled=True bounds=647,286,40,28
+ControlType.Text | Rate ₹ | enabled=True bounds=699,286,72,28
+ControlType.Text | Amount ₹ | enabled=True bounds=783,286,96,28
+ControlType.Text | 1 | enabled=True bounds=21,314,30,28
+ControlType.Text | Paracetamol 500 mg | enabled=True bounds=63,314,418,28
+ControlType.Text | General | enabled=True bounds=522,320,39,15
+ControlType.Text | 12% | enabled=True bounds=595,314,40,28
+ControlType.Text | 2 | enabled=True bounds=647,314,40,28
+ControlType.Text | ₹10.00 | enabled=True bounds=699,314,72,28
+ControlType.Text | ₹20.00 | enabled=True bounds=783,314,96,28
+ControlType.Text | 2 | enabled=True bounds=21,342,30,28
+ControlType.Text | Amoxicillin 250 mg | enabled=True bounds=63,342,418,28
+ControlType.Text | Schedule H1 | enabled=True bounds=511,348,61,15
+ControlType.Text | 12% | enabled=True bounds=595,342,40,28
+ControlType.Text | 2 | enabled=True bounds=647,342,40,28
+ControlType.Text | ₹10.00 | enabled=True bounds=699,342,72,28
+ControlType.Text | ₹20.00 | enabled=True bounds=783,342,96,28
+ControlType.Text | 3 | enabled=True bounds=21,370,30,28
+ControlType.Text | Schedule X verification | enabled=True bounds=63,370,418,28
+ControlType.Text | Schedule X | enabled=True bounds=514,376,56,15
+ControlType.Text | 12% | enabled=True bounds=595,370,40,28
+ControlType.Text | 2 | enabled=True bounds=647,370,40,28
+ControlType.Text | ₹10.00 | enabled=True bounds=699,370,72,28
+ControlType.Text | ₹20.00 | enabled=True bounds=783,370,96,28
+ControlType.Text | Lines: 3 | enabled=True bounds=21,763,53,25
+ControlType.Text | GST-inclusive · FEFO allocation · Mixed = multiple batch rates | enabled=True bounds=82,763,797,25
+ControlType.Text | BILL SUMMARY | enabled=True bounds=901,238,272,26
+ControlType.Text | Gross (incl. GST) | enabled=True bounds=901,272,224,26
+ControlType.Text | ₹60.00 | enabled=True bounds=1133,272,40,26
+ControlType.Text | Discount | enabled=True bounds=901,298,206,26
+ControlType.Text | Not applied | enabled=True bounds=1115,298,58,26
+ControlType.Text | Taxable value | enabled=True bounds=901,325,224,26
+ControlType.Text | ₹53.58 | enabled=True bounds=1133,325,40,26
+ControlType.Text | CGST | enabled=True bounds=901,351,231,26
+ControlType.Text | ₹3.21 | enabled=True bounds=1140,351,33,26
+ControlType.Text | SGST | enabled=True bounds=901,377,231,26
+ControlType.Text | ₹3.21 | enabled=True bounds=1140,377,33,26
+ControlType.Text | Round-off | enabled=True bounds=901,403,231,26
+ControlType.Text | ₹0.00 | enabled=True bounds=1140,403,33,26
+ControlType.Text | NET PAYABLE | enabled=True bounds=901,445,184,28
+ControlType.Text | ₹60.00 | enabled=True bounds=1093,445,80,28
+ControlType.Text | PAYMENT · F4 | enabled=True bounds=901,481,272,26
+ControlType.ComboBox |  | enabled=True bounds=901,515,272,28
+ControlType.Text | Cash | enabled=True bounds=912,515,230,28
+ControlType.Text | Tendered / cash received ₹ | enabled=True bounds=901,549,272,18
+ControlType.Edit |  | enabled=True bounds=901,573,272,28
+ControlType.Text | Enter cash received to calculate change. | enabled=True bounds=901,607,272,14
+ControlType.Button | Save Bill · F8 | enabled=True bounds=901,634,272,28
+ControlType.Text | Save Bill · F8 | enabled=True bounds=1003,640,68,16
+ControlType.Button | Print last bill | enabled=False bounds=901,668,272,28
+ControlType.Text | Print last bill | enabled=True bounds=1004,674,66,16
+ControlType.Button | Hold · session | enabled=True bounds=901,702,156,28
+ControlType.Text | Hold · session | enabled=True bounds=942,708,73,16
+ControlType.Button | Clear | enabled=True bounds=1063,702,110,28
+ControlType.Text | Clear | enabled=True bounds=1104,708,27,16
+ControlType.Text | Save validates stock and prescription. Print uses the last saved bill. | enabled=True bounds=901,736,272,33
+ControlType.Text | F2  Barcode     |     F3  Quantity ↑↓     |     F4  Payment     |     F8  Save Bill     |     Enter  Add medicine | enabled=True bounds=22,795,1152,26
+ControlType.Text | Success · Schedule X verification added to the bill. | enabled=True bounds=14,827,782,24
+ControlType.Text | F2 Scan | F3 Qty | F4 Pay | F8 Save | enabled=True bounds=806,827,163,24
+ControlType.Text | Main pharmacy · Owner | enabled=True bounds=979,827,116,24
+ControlType.Text | Native · 178 MB | enabled=True bounds=1105,827,77,24

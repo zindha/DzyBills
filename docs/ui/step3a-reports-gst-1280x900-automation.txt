@@ -1,0 +1,93 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,893,164,22
+ControlType.Text | Reports | enabled=True bounds=236,37,437,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,437,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=685,37,130,44
+ControlType.Text | 2026-12-01 | enabled=True bounds=827,37,62,44
+ControlType.Button | EN | enabled=True bounds=901,37,34,44
+ControlType.Text | EN | enabled=True bounds=909,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=937,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=947,50,39,17
+ControlType.Text | Native · 173 MB | enabled=True bounds=1014,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1159,37,109,44
+ControlType.Text | Reports | enabled=True bounds=252,123,905,35
+ControlType.Text | Branch sales, GST and stock for any date range. | enabled=True bounds=252,161,905,17
+ControlType.Text | Report ready | enabled=True bounds=1175,125,71,16
+ControlType.Text | From | enabled=True bounds=276,211,60,32
+ControlType.Edit |  | enabled=True bounds=344,211,146,32
+ControlType.Text | To | enabled=True bounds=498,211,45,32
+ControlType.Edit |  | enabled=True bounds=551,211,146,32
+ControlType.Text | Branch | enabled=True bounds=705,211,69,32
+ControlType.ComboBox |  | enabled=True bounds=783,211,190,32
+ControlType.Text | All branches | enabled=True bounds=794,211,148,32
+ControlType.Button | Load report | enabled=True bounds=981,211,122,32
+ControlType.Text | Load report | enabled=True bounds=1007,218,70,17
+ControlType.Button | Export CSV | enabled=True bounds=1111,211,116,32
+ControlType.Text | Export CSV | enabled=True bounds=1137,218,64,17
+ControlType.Text | All branches includes the consolidated total. CSV export uses the same date range and branch filter. | enabled=True bounds=268,263,968,16
+ControlType.Button | Sales & payments | enabled=True bounds=255,298,179,34
+ControlType.Text | Sales & payments | enabled=True bounds=293,306,103,17
+ControlType.Button | GST slab & HSN | enabled=True bounds=436,298,170,34
+ControlType.Text | GST slab & HSN | enabled=True bounds=475,306,94,17
+ControlType.Button | Stock & expiry | enabled=True bounds=609,298,159,34
+ControlType.Text | Stock & expiry | enabled=True bounds=647,306,83,17
+ControlType.Edit |  | enabled=True bounds=780,295,472,40
+ControlType.Text | GST slab & HSN | enabled=True bounds=268,355,777,34
+ControlType.Text | Taxable value and CGST / SGST · ₹ | enabled=True bounds=1057,355,179,34
+ControlType.Text | Branch | enabled=True bounds=258,397,134,28
+ControlType.Text | Type · slab / HSN | enabled=True bounds=404,397,374,28
+ControlType.Text | Units | enabled=True bounds=790,397,48,28
+ControlType.Text | Taxable | enabled=True bounds=850,397,96,28
+ControlType.Text | CGST | enabled=True bounds=958,397,84,28
+ControlType.Text | SGST | enabled=True bounds=1054,397,84,28
+ControlType.Text | Total | enabled=True bounds=1150,397,96,28
+ControlType.Text | Main pharmacy | enabled=True bounds=258,425,134,28
+ControlType.Text | Slab · 12% | enabled=True bounds=404,425,374,28
+ControlType.Text | — | enabled=True bounds=790,425,48,28
+ControlType.Text | ₹17.86 | enabled=True bounds=850,425,96,28
+ControlType.Text | ₹1.07 | enabled=True bounds=958,425,84,28
+ControlType.Text | ₹1.07 | enabled=True bounds=1054,425,84,28
+ControlType.Text | ₹20.00 | enabled=True bounds=1150,425,96,28
+ControlType.Text | Main pharmacy | enabled=True bounds=258,453,134,28
+ControlType.Text | HSN · 30049099 · 12% | enabled=True bounds=404,453,374,28
+ControlType.Text | 2 | enabled=True bounds=790,453,48,28
+ControlType.Text | ₹17.86 | enabled=True bounds=850,453,96,28
+ControlType.Text | ₹1.07 | enabled=True bounds=958,453,84,28
+ControlType.Text | ₹1.07 | enabled=True bounds=1054,453,84,28
+ControlType.Text | ₹20.00 | enabled=True bounds=1150,453,96,28
+ControlType.Text | Success · Report loaded: 1 completed bills across 1 branch(es). | enabled=True bounds=236,901,935,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1181,901,87,22

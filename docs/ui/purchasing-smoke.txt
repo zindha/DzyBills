@@ -1,0 +1,14 @@
+﻿Opened native Purchasing through UI Automation; saved actual app capture and accessible tree.
+Explicit Load catalogue invoked.
+Catalogue ready · 244579 medicines
+Existing purchase orders & suppliers tab opens.
+Read-only SQLite verification after UI load: 244579 catalogue rows, completion version 1, original 3 tenant medicine masters, 0 purchase bills.
+Reopen uses completed catalogue status; no load action or automatic reseed.
+UI LIMITATION: You cannot call a method on a null-valued expression.
+Reopen uses completed catalogue status; no load action or automatic reseed.
+UI LIMITATION: Cannot find field ^Dosage form
+Final native automation attempt timed out after 300 seconds while accessing the scrollable inline confirmation form. Its desktop process is no longer running. Posting, expanded saved history, duplicate feedback, and keyboard focus traversal were not verified through native clicks/keys; no success screenshot for those states was captured.
+Actual native app captures inspected: purchasing-empty.png, purchasing-loading.png (31000 rows / 31 batches), purchasing-ready.png, purchasing-form-filled-bounds.png, purchasing-minimum-size.png (1180x820), and purchasing-inline-create.png. Images remain in C:\Users\ZK Tech\AppData\Local\Temp\opencode; no mockup images were used as app evidence.
+The initial capture exposed tiny intrinsic-size input children. This slice fixed bounds only for the new purchase form; the final minimum-size capture shows full-width native inputs.
+Read-only final fixture check: catalogue 244579 rows, tenant masters 3, suppliers 3, purchase bills 0. Supplier additions and catalogue search/selection reached the inline creation panel. No bill was posted during these attempts.
+Six required Cargo gates passed after the final source edit (see purchasing-verification.txt): 221 tests, 0 failures. A later unrelated zapfast release build was observed and left untouched; no further DzyBills build was started alongside it.

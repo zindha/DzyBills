@@ -1,0 +1,49 @@
+Desktop Mobile Phase 1 verification — 2026-11-29
+
+Target: C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-catalog-target
+Environment: CARGO_INCREMENTAL=0, CARGO_PROFILE_DEV_DEBUG=0,
+CARGO_PROFILE_TEST_DEBUG=0, LIBSQLITE3_SYS_USE_PKG_CONFIG=0.
+Compilation used -j1 and BelowNormal process priority. C: had 5,817,044,992
+free bytes at the start of the final seven-gate run; no D: fallback was needed.
+No caches or user data were deleted.
+
+All seven commands completed with actual exit code 0:
+  cargo fmt --all -- --check
+  cargo check --workspace --offline -j1
+  cargo test --workspace --offline -j1
+  cargo clippy -p dzybills-domain -p dzybills-storage --all-targets --offline -j1 -- -D warnings
+  cargo clippy -p dzybills-cloud --all-targets --offline -j1 -- -D warnings
+  cargo clippy -p dzybills-bridge --all-targets --offline -j1 -- -D warnings
+  cargo build -p dzybills-desktop --offline -j1
+
+Tests: 256 passed, 0 failed, 0 ignored.
+  Bridge: 3 unit + 25 integration = 28
+  Cloud: 3 auth + 5 HTTP + 9 store = 17
+  Desktop: 17 (10 existing purchase helpers + 7 new mobile helpers)
+  Domain: 85
+  Storage: 104 unit + 5 remote integration = 109
+  Doc tests: 0
+
+New desktop tests exercise private LAN URL normalization/rejection, exact bridge
+QR payload encoding, countdown expiry boundaries/overflow, UTC/unavailable time,
+queue barcode/quantity/device/time formatting, and QR quiet-zone/finder modules.
+No desktop network-server tests were added.
+
+Raw final gate output:
+C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-mobile-phase1-gates.txt
+The actual Cargo exit code was recorded after each command and was 0 for every
+gate. This complete final run followed the native smoke finding and correction
+of a stale success message after cart validation failure.
+
+Slint 1.9.2 UI compilation was also run directly through the cached build script
+with a separate temporary OUT_DIR before the combined workspace check.
+
+An initial focused desktop helper command timed out during compilation before
+running tests; the successful full workspace run above supersedes that attempt.
+Initial native smoke attempts required driver adjustments for non-focusable
+accessible edit children, numeric RangeValuePattern, asynchronous navigation,
+scroll visibility, and a Windows Firewall access prompt. No Allow action was
+taken. A later fixture run confirmed startup/scope, pairing and cart validation:
+the valid scan was consumed, insufficient stock stayed pending, stock remained
+100 units and invoice count remained the fixture's original 1. Its failure
+feedback exposed a stale prior success message, now cleared on worker failure.

@@ -1,0 +1,24 @@
+﻿{
+    "startedAt":  "2026-12-01T03:48:08.0301419+05:30",
+    "target":  "D:\\DzyBills-catalog-target",
+    "incremental":  "0",
+    "devDebug":  "0",
+    "testDebug":  "0",
+    "temp":  "D:\\DzyBills-temp",
+    "jobs":  1,
+    "sources":  [
+                    {
+                        "path":  "apps\\desktop\\ui\\main.slint",
+                        "sha256":  "7D3F65F0C2EF997B3E43D543C7BA0C3CC74D94B4F075F1E919B0B3E872AEB425"
+                    },
+                    {
+                        "path":  "apps\\desktop\\src\\main.rs",
+                        "sha256":  "6C69D6697409BDE00D54213825066DA48C64BA438A6FEB28AAF27DCC232293AF"
+                    },
+                    {
+                        "path":  "apps\\desktop\\src\\ui_support.rs",
+                        "sha256":  "1E57D2F65E158B0D95E70B73D21C7FB0CFCF4B3A47FC85C21A12D24A625CF425"
+                    }
+                ],
+    "finishedAt":  "2026-12-01T03:57:30.6242847+05:30"
+}

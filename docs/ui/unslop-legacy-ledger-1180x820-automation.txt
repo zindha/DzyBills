@@ -1,0 +1,85 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,813,164,22
+ControlType.Text | Ledger | enabled=True bounds=236,37,337,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,337,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=585,37,130,44
+ControlType.Text | 2026-12-03 | enabled=True bounds=727,37,62,44
+ControlType.Button | EN | enabled=True bounds=801,37,34,44
+ControlType.Text | EN | enabled=True bounds=809,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=837,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=847,50,39,17
+ControlType.Text | Native · 173 MB | enabled=True bounds=914,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1059,37,109,44
+ControlType.Text | Daily ledger | enabled=True bounds=252,123,800,35
+ControlType.Text | The day's totals, tender split and pharmacist sign-off. | enabled=True bounds=252,161,800,17
+ControlType.Text | Sign-off open | enabled=True bounds=1070,125,76,16
+ControlType.Text | Main pharmacy | enabled=True bounds=270,201,85,16
+ControlType.Edit |  | enabled=True bounds=369,199,201,32
+ControlType.Button | Load day | enabled=True bounds=578,199,73,32
+ControlType.Text | Load day | enabled=True bounds=588,206,53,17
+ControlType.Text | 2026-12-03: 0 bills, not signed off yet. | enabled=True bounds=264,239,524,24
+ControlType.Text | Daily totals | enabled=True bounds=268,295,386,34
+ControlType.Text | Branch · business date | enabled=True bounds=666,295,118,34
+ControlType.Text | Daily totals / payment mode | enabled=True bounds=258,337,356,28
+ControlType.Text | Value | enabled=True bounds=626,337,168,28
+ControlType.Text | Completed bills | enabled=True bounds=258,365,356,28
+ControlType.Text | 0 | enabled=True bounds=626,365,168,28
+ControlType.Text | Sales | enabled=True bounds=258,393,356,28
+ControlType.Text | ₹0.00 | enabled=True bounds=626,393,168,28
+ControlType.Text | GST collected | enabled=True bounds=258,421,356,28
+ControlType.Text | ₹0.00 | enabled=True bounds=626,421,168,28
+ControlType.Text | Cash | enabled=True bounds=258,449,356,28
+ControlType.Text | ₹0.00 | enabled=True bounds=626,449,168,28
+ControlType.Text | UPI | enabled=True bounds=258,477,356,28
+ControlType.Text | ₹0.00 | enabled=True bounds=626,477,168,28
+ControlType.Text | Card | enabled=True bounds=258,505,356,28
+ControlType.Text | ₹0.00 | enabled=True bounds=626,505,168,28
+ControlType.Text | Credit | enabled=True bounds=258,533,356,28
+ControlType.Text | ₹0.00 | enabled=True bounds=626,533,168,28
+ControlType.Text | Pharmacist sign-off | enabled=True bounds=828,195,296,34
+ControlType.Text |  | enabled=True bounds=Empty
+ControlType.Text | Records a fingerprint of the day's totals with the signing pharmacist. | enabled=True bounds=828,253,308,63
+ControlType.Text | Pharmacist | enabled=True bounds=828,326,308,47
+ControlType.ComboBox |  | enabled=True bounds=828,377,308,32
+ControlType.Text | Verification pharmacist (TN-UI-001) | enabled=True bounds=839,377,266,32
+ControlType.Text | Signature | enabled=True bounds=828,419,308,47
+ControlType.ComboBox |  | enabled=True bounds=828,471,308,32
+ControlType.Text | Electronic | enabled=True bounds=839,471,266,32
+ControlType.Button | Sign off day | enabled=True bounds=828,513,308,32
+ControlType.Text | Sign off day | enabled=True bounds=947,520,69,17
+ControlType.Text | Success · Welcome back, Verification operator. | enabled=True bounds=236,821,835,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1081,821,87,22

@@ -1,0 +1,187 @@
+Desktop Mobile purchase evidence review (Phase 2) — 2026-11-30
+
+Scope: apps/desktop/src/main.rs, apps/desktop/ui/main.slint,
+apps/desktop/src/ui_support.rs (pure helpers/tests), README and desktop docs.
+Slint remains pinned to 1.9.2. No dependencies, migrations or public storage,
+bridge or cloud semantics were changed. Existing Purchasing catalogue resolution
+and medicine creation callbacks are reused; a created master must be explicitly
+mapped to the phone receipt line.
+
+Final source rerun includes the Slint form-scroll clamp and both posted/failed
+status-header setters added after the earlier seven-gate run. The initial
+cargo fmt --all -- --check exited 0; no Rust formatting change was needed.
+
+The first native review-open smoke exposed a real final UI regression despite
+the passing gates: synchronous viewport-height / visible-height changed handlers
+panicked with Slint 1.9.2 properties.rs:523 "Recursion detected". Capturing stderr
+asynchronously reproduced the abort; the old driver's unconsumed redirected stderr
+had first obscured it as a busy review followed by forced closure. These failures
+stopped before any purchase post. A first deferred attempt still read geometry in
+its Timer running binding and also recursed at initialization. The final clamp
+reads geometry only in a 50ms Timer event scoped to the existing review form,
+after layout properties settle, and assigns only when the offset is out of bounds.
+The posted/failed
+status-header setters were retained. SHA-256 checks of 88 baseline files confirmed
+the only changed application file is apps/desktop/ui/main.slint; storage, bridge,
+cloud, migrations, Rust sources, Cargo manifests and Cargo.lock were untouched.
+
+Build settings for the final-source run:
+  CARGO_TARGET_DIR=D:\DzyBills-catalog-target
+  CARGO_INCREMENTAL=0
+  CARGO_PROFILE_DEV_DEBUG=0
+  CARGO_PROFILE_TEST_DEBUG=0
+  LIBSQLITE3_SYS_USE_PKG_CONFIG=0
+Compilation commands ran serially, offline and with -j1. The earlier C: target
+was deleted after the final desktop build to recover space; D: held about 19 GB
+free at the end. No user data was deleted.
+
+The final-source gate run completed on 2026-11-30 from 01:07:53 to 01:24:29
+local (UTC+05:30), with the desktop build run immediately after. All seven
+commands exited 0:
+  [0] cargo fmt --all -- --check
+  [0] cargo check --workspace --offline -j1
+  [0] cargo test --workspace --offline -j1
+  [0] cargo clippy -p dzybills-domain -p dzybills-storage --all-targets --offline -j1 -- -D warnings
+  [0] cargo clippy -p dzybills-cloud --all-targets --offline -j1 -- -D warnings
+  [0] cargo clippy -p dzybills-bridge --all-targets --offline -j1 -- -D warnings
+  [0] cargo build -p dzybills-desktop --offline -j1  (2m35s, exit 0)
+
+The earlier 00:53:42–01:00:26 seven-gate pass used the C: target and predates
+the event-only clamp and status-header fixes; it is superseded and is not the
+evidence for the final source. The earlier fresh attempt completed fmt/check
+with exit 0 but its shell runner hit a 120-second timeout during test
+compilation (runner exit 143). No cargo or rustc children remained. The
+complete final-source run above was repeated with a longer timeout.
+Interrupted logs were retained, not treated as a pass. The targeted event-only
+build initially rejected unsupported local let syntax (exit 101); that
+diagnostic is preserved in affected-build-unsupported-let.txt.
+
+Tests: 269 passed, 0 failed, 0 ignored. The original 256 still pass.
+  Bridge: 3 unit + 25 integration = 28
+  Cloud: 0 lib + 0 main unit + 3 auth + 5 HTTP + 9 store = 17
+  Desktop: 30 (17 existing + 13 new pure review tests)
+  Domain: 85
+  Storage: 104 unit + 5 remote integration = 109
+  Doc tests: bridge 0, cloud 0, domain 0, storage 0
+
+The 13 new tests cover conservative invoice hints, absent evidence defaults,
+individual required receipt fields, positive whole quantity/calendar date/exact
+paise parsing, explicit zero cost, explicit review even for complete OCR,
+repeated-line totals and overflow, duplicate/pre-post error messages, stale-status
+recovery text, discard reason validation and exact generated evidence paths.
+The invoice-hint regression was observed failing for the bare OCR label "Invoice"
+before the conservative default was implemented. Storage posting tests were not
+duplicated in the desktop suite.
+
+Fresh raw gate output:
+  C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-mobile-phase2-final-20261130
+    initial-fmt.txt, fmt.txt, check.txt, test.txt, clippy-domain-storage.txt,
+    clippy-cloud.txt, clippy-bridge.txt, build-desktop.txt, gate-results.json,
+    final-summary.json, test-suite-lines.txt and interrupted-attempt\
+The older DzyBills-mobile-phase2-gates.txt ends with exit 0 but predates the
+final UI fixes and is not the evidence for the final-source results above.
+
+Native Windows UI Automation on the final event-only clamp:
+  Driver: C:\Users\ZK Tech\AppData\Local\Temp\opencode\dzybills-mobile-phase2-smoke.ps1
+  Provided fixture (-Root):
+    C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-mobile-phase2-cfa81b39e42d48e0b8c0b58e26f81e42
+  [0] powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\ZK Tech\AppData\Local\Temp\opencode\dzybills-mobile-phase2-smoke.ps1" -Root "C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-mobile-phase2-cfa81b39e42d48e0b8c0b58e26f81e42" -Stage inspect
+  [0] powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\ZK Tech\AppData\Local\Temp\opencode\dzybills-mobile-phase2-smoke.ps1" -Root "C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-mobile-phase2-cfa81b39e42d48e0b8c0b58e26f81e42" -Stage full
+  [0] powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\ZK Tech\AppData\Local\Temp\opencode\dzybills-mobile-phase2-smoke.ps1" -Root "C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-mobile-phase2-cfa81b39e42d48e0b8c0b58e26f81e42" -Stage incomplete
+  [0] python "C:\Users\ZK Tech\AppData\Local\Temp\opencode\dzybills-mobile-phase2-final-assert.py" "C:\Users\ZK Tech\AppData\Local\Temp\opencode\DzyBills-mobile-phase2-cfa81b39e42d48e0b8c0b58e26f81e42"
+
+The fixture uses a synthetic business DB, phone/upload rows and generated invoice
+JPEG, never a live customer DB. Its initial state was three needs_review uploads,
+zero purchase bills and a forced status-ack failure trigger. The native driver
+was strengthened without removing any original assertion: actual client-size
+checks, exact posted/stale/failed header checks, retry visibility and lock checks,
+required discard reason, nonzero failure exits, async stderr capture and an
+additional full-window screenshot. The original driver is retained as
+smoke-driver-before.ps1. No desktop LAN bridge was started, no firewall prompt
+was approved and no firewall rule was changed.
+
+Final smoke results:
+- Pending list loaded while stopped. Original local JPEG/OCR and page navigation
+  were exercised; a missing page showed a warning with its OCR retained.
+- Even complete OCR required explicit line/header approval. The confirmed post
+  created exactly one supplier invoice P2/001 dated 2026-01-01: bill ID
+  169b357b-7833-4799-aa75-38a048f1ad49, 3 units at 125 paise cost / 210 paise MRP,
+  total 375 paise, batch LOT/P2, expiry 2999-12-31. Resulting stock was 103.
+- Forced status-ack failure left the upload needs_review while accurately showing
+  that the purchase posted. Posting/discard were guarded, including after closing
+  and reopening that review in the same process. Retry status only was fully
+  visible after the editor collapsed: bounds x=454,y=685,w=686,h=34,
+  IsOffscreen=False at the asserted 1180 x 820 client viewport.
+- Status-only retry marked that upload posted without another purchase. The
+  posted/stale, acknowledged posted and discarded failed headers were accurate.
+- Duplicate supplier invoice posting failed without additional stock. Discard
+  remained disabled until a reason was entered; the saved failed status retained
+  "Duplicate capture; verified posted supplier invoice P2/001 in history".
+- The incomplete OCR line was explicitly mapped to an existing branch medicine;
+  all five missing receipt values were entered and approved, showing exactly
+  375 paise without posting it. Reopening restored its original unmapped/null
+  evidence. The reused catalogue panel truthfully showed an unseeded catalogue.
+  Removing the line showed the empty blocked state without deleting evidence.
+- Final upload states were posted / failed / needs_review. There was still exactly
+  one purchase, stock 103, all six stored page/OCR rows and the original incomplete
+  draft. Read-only SQLite integrity_check returned ok; foreign_key_check had 0 rows.
+- Both final smoke stages closed their desktop process without forced termination.
+
+Smoke logs and data assertions are in the fresh evidence root above:
+  smoke-full.txt, smoke-incomplete.txt, post-fix-inspect.txt, affected-build.txt,
+  fixture-final.json, screenshots.json, scroll-clamp-fix.diff, final-ui-source.json
+  and smoke-evidence-check.json. The original JPEG's SHA-256 was unchanged.
+The failing review-open evidence is retained under smoke-failed-open\,
+first-deferred-attempt\ and review-open-recursion-stderr.txt. Earlier passing gates
+before the runtime issue was fixed are under passed-before-runtime-fix\.
+
+Screenshots (all paths relative to the fresh evidence root above):
+  1180 x 820 asserted client viewport / 1196 x 859 window PNGs:
+    full\p2-01-queue.png
+    full\p2-02-evidence.png
+    full\p2-03-missing-page.png
+    full\p2-04-approved-preview.png
+    full\p2-05-posted-stale.png
+    full\p2-05b-posted-acknowledged.png
+    full\p2-06-duplicate.png
+    full\p2-06b-discarded-failed.png
+    full\p2-07-incomplete.png
+    incomplete\p2-08-corrected-line.png
+    incomplete\p2-09-inline-catalogue.png
+    incomplete\p2-10-removed-line.png
+  1280 x 900 asserted client viewport / 1296 x 939 window PNGs:
+    incomplete\p2-11-default-size.png
+    incomplete\p2-11b-full-window-render.png
+  The monitor is 1600 x 900, so the original screen copy at the larger client size
+  extends below the physical screen. The additional PrintWindow full-window render
+  was visually inspected and includes the full footer. Use p2-11b for the complete
+  larger-window evidence. Visual QA also confirmed the stored JPEG/OCR review and
+  the stale-status retry button inside the smaller viewport.
+
+Files edited for this final verification:
+  apps/desktop/ui/main.slint — only the local scroll-clamp block.
+  docs/ui/mobile-phase2-verification.txt — fresh verification evidence and limits.
+  .planning/2026-11-30-mobile-phase2-final/{task_plan,findings,progress}.md — working notes.
+  Temporary driver above — stronger assertions, stderr capture, target selection,
+    and full-window capture; original backed up in the evidence root.
+  Temporary helpers created beside the driver:
+    dzybills-mobile-phase2-final-gates.ps1
+    dzybills-mobile-phase2-final-smoke.ps1
+    dzybills-mobile-phase2-final-assert.py
+    dzybills-mobile-phase2-final-summary.py
+docs/mobile-bridge.md needed no change because its behavior text remains accurate.
+
+Remaining limitations / checks outside the native smoke driver:
+- Phone camera/scanner/ML Kit, a physical phone, real trusted-LAN reachability,
+  and Windows firewall setup/prompt flows were not exercised. No firewall prompt
+  was approved, no rule changed, and the desktop LAN bridge was not started.
+- The catalogue panel is exercised in its truthful unseeded state; the full
+  catalogue import, supplier creation and inline medicine creation are not run by
+  this smoke. Their existing Purchasing callbacks and semantics are unchanged.
+- Unsaved desktop corrections are memory-only. Reopening a review restores its
+  original evidence; branch changes clear the draft. The native smoke does not
+  exercise a branch switch or crash/restart recovery.
+- The confirmed-post guard lasts for this desktop process. It is not persisted
+  across a crash/restart. Posting and marking an upload are separate public API
+  operations; after a lost result/restart, verify supplier/invoice history before
+  any retry. There is no durable upload-to-bill link or cross-resource transaction.

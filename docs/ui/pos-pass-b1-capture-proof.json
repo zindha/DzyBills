@@ -1,0 +1,57 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "2A222B25D71688EE1CC2402F19AAFF7686582F690E0A21F882719F2C5F92B9BA",
+        "fixture":  "D:\\DzyBills-temp\\pos-b1-fixture",
+        "data":  "Synthetic isolated UI fixture; no production pharmacy data"
+    },
+    {
+        "file":  "pos-inventory-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  4160,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "pos-inventory-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  4160,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "pos-inventory-new-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  4160,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "pos-inventory-filter-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  4160,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Inventory",
+        "result":  "Grid selection, local filter, new-medicine panel and existing barcode callback exercised"
+    },
+    {
+        "file":  "pos-purchasing-empty-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  4160,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    }
+]

@@ -1,0 +1,337 @@
+import { LineEdit, ComboBox } from "std-widgets.slint";
+
+// Modern medical POS. System fonts and tiny local Lucide SVGs only.
+export global ClinicalPalette {
+    out property <color> canvas: #f6f8fb;
+    out property <color> surface: #ffffff;
+    out property <color> header: #0f172a;
+    out property <color> header-ink: #ffffff;
+    out property <color> grid-header: #f8fafc;
+    out property <color> selected-row: #e6f7f3;
+    out property <color> row-alt: #fafbfd;
+    out property <color> border-strong: #cbd5e1;
+    out property <color> subtle: #f1f5f9;
+    out property <color> ink: #0f172a;
+    out property <color> muted: #64748b;
+    out property <color> accent: #0f766e;
+    out property <color> accent-hover: #115e59;
+    out property <color> accent-pressed: #134e4a;
+    out property <color> accent-soft: #ccfbf1;
+    out property <color> divider: #e6eaf0;
+    out property <color> control-border: #cbd5e1;
+    out property <color> info: #1d4ed8;
+    out property <color> info-surface: #eff6ff;
+    out property <color> error: #be123c;
+    out property <color> error-surface: #fff1f2;
+    out property <color> warning: #92400e;
+    out property <color> warning-surface: #fffbeb;
+    out property <color> disabled: #f1f5f9;
+    out property <color> disabled-ink: #94a3b8;
+    out property <length> control-radius: 8px;
+    out property <length> panel-radius: 12px;
+}
+
+export global Type {
+    out property <length> caption: 12px;
+    out property <length> body: 13px;
+    out property <length> strong: 14px;
+    out property <length> heading: 18px;
+    out property <length> page: 26px;
+    out property <length> total: 28px;
+    out property <string> numeric: "Consolas";
+}
+
+export global Space {
+    out property <length> xs: 4px;
+    out property <length> sm: 6px;
+    out property <length> md: 8px;
+    out property <length> lg: 12px;
+    out property <length> xl: 16px;
+    out property <length> control: 32px;
+}
+
+export global I18n {
+    in-out property <bool> tamil: false;
+    public pure function tr(english: string, tamil-text: string) -> string {
+        return tamil ? tamil-text : english;
+    }
+}
+
+// Native Slint control semantics, stable geometry, visible keyboard focus.
+export component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> selected: false;
+    in property <bool> tab: false;
+    in property <bool> enabled: true;
+    callback clicked;
+    min-width: label.preferred-width + (root.tab ? 16px : 20px);
+    min-height: Space.control;
+    max-height: Space.control;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: ClinicalPalette.control-radius;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? ClinicalPalette.accent : root.tab ? ClinicalPalette.divider : root.selected ? ClinicalPalette.accent : ClinicalPalette.control-border;
+    background: !enabled ? ClinicalPalette.disabled : touch.pressed ? (primary ? ClinicalPalette.accent-pressed : ClinicalPalette.selected-row) : touch.has-hover ? (primary ? ClinicalPalette.accent-hover : ClinicalPalette.subtle) : primary ? ClinicalPalette.accent : selected ? ClinicalPalette.accent-soft : ClinicalPalette.surface;
+    animate background { duration: 140ms; }
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    label := Text {
+        text: root.text;
+        color: !root.enabled ? ClinicalPalette.disabled-ink : root.primary ? ClinicalPalette.header-ink : root.selected ? ClinicalPalette.accent : ClinicalPalette.ink;
+        font-size: Type.body;
+        font-weight: root.primary || root.selected ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+    focus := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+}
+
+export component DataRow inherits Rectangle {
+    in property <bool> selected: false;
+    in property <bool> alternate: false;
+    min-height: 28px;
+    background: selected ? ClinicalPalette.selected-row : row-hover.has-hover ? ClinicalPalette.grid-header : alternate ? ClinicalPalette.row-alt : ClinicalPalette.surface;
+    row-hover := TouchArea { }
+    Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
+}
+
+export component Rule inherits Rectangle {
+    height: 1px;
+    background: ClinicalPalette.divider;
+    horizontal-stretch: 1;
+}
+
+// Retain Slint's selection, clipboard, password and accessibility implementation.
+export component Entry inherits Rectangle {
+    in-out property <string> text <=> editor.text;
+    in property <string> placeholder-text <=> editor.placeholder-text;
+    in property <InputType> input-type <=> editor.input-type;
+    in property <bool> enabled <=> editor.enabled;
+    out property <bool> has-focus <=> editor.has-focus;
+    callback accepted <=> editor.accepted;
+    callback edited <=> editor.edited;
+    callback key-pressed <=> editor.key-pressed;
+    public function select-all() { editor.select-all(); }
+    forward-focus: editor;
+    min-width: 72px;
+    min-height: Space.control;
+    max-height: Space.control;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    background: ClinicalPalette.surface;
+    border-width: 1px;
+    border-color: root.enabled ? ClinicalPalette.control-border : ClinicalPalette.divider;
+    border-radius: ClinicalPalette.control-radius;
+    editor := LineEdit { width: 100%; height: 100%; font-size: Type.body; }
+    if root.has-focus: Rectangle {
+        background: transparent;
+        border-width: 2px;
+        border-radius: ClinicalPalette.control-radius;
+        border-color: ClinicalPalette.accent;
+    }
+}
+
+export component Choice inherits Rectangle {
+    in property <[string]> model <=> chooser.model;
+    in-out property <int> current-index <=> chooser.current-index;
+    in property <bool> enabled <=> chooser.enabled;
+    out property <bool> has-focus <=> chooser.has-focus;
+    forward-focus: chooser;
+    min-width: 72px;
+    min-height: Space.control;
+    max-height: Space.control;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    background: ClinicalPalette.surface;
+    border-width: 1px;
+    border-color: root.enabled ? ClinicalPalette.control-border : ClinicalPalette.divider;
+    border-radius: ClinicalPalette.control-radius;
+    chooser := ComboBox { width: 100%; height: 100%; }
+    if root.has-focus: Rectangle {
+        background: transparent;
+        border-width: 2px;
+        border-radius: ClinicalPalette.control-radius;
+        border-color: ClinicalPalette.accent;
+    }
+}
+
+export component StatusBadge inherits Rectangle {
+    in property <string> text;
+    in property <bool> warning: false;
+    in property <bool> danger: false;
+    min-width: badge-text.preferred-width + 12px;
+    height: 20px;
+    vertical-stretch: 0;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: transparent;
+    background: danger ? ClinicalPalette.error-surface : warning ? ClinicalPalette.warning-surface : ClinicalPalette.accent-soft;
+    badge-text := Text {
+        text: root.text;
+        color: root.danger ? ClinicalPalette.error : root.warning ? ClinicalPalette.warning : ClinicalPalette.accent;
+        font-size: Type.caption;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// One cell geometry for aligned headers and rows; money remains monospaced.
+export component GridCell inherits Rectangle {
+    in property <string> text;
+    in property <bool> numeric: false;
+    in property <bool> strong: false;
+    in property <bool> align-right: false;
+    in property <color> ink: ClinicalPalette.ink;
+    background: transparent;
+    min-width: 0px;
+    Text {
+        x: 6px; width: max(0px, parent.width - 12px); height: 100%;
+        text: root.text; color: root.ink; font-size: Type.body;
+        font-family: root.numeric ? Type.numeric : "Segoe UI";
+        font-weight: root.strong ? 600 : 400;
+        horizontal-alignment: root.align-right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        vertical-alignment: center; overflow: elide;
+    }
+}
+
+// Dense POS tables share one focus/selection treatment without changing legacy lists.
+export component GridRow inherits Rectangle {
+    in property <bool> matches: true;
+    in property <bool> selected: false;
+    in property <bool> alternate: false;
+    callback activated;
+    min-height: root.matches ? 28px : 0px;
+    max-height: root.matches ? 28px : 0px;
+    visible: root.matches;
+    clip: true;
+    vertical-stretch: 0;
+    background: root.selected || focus.has-focus ? ClinicalPalette.selected-row : touch.has-hover ? ClinicalPalette.subtle : root.alternate ? ClinicalPalette.row-alt : ClinicalPalette.surface;
+    forward-focus: focus;
+    touch := TouchArea { clicked => { focus.focus(); root.activated(); } }
+    focus := FocusScope {
+        width: 0px; height: 0px;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.activated(); return accept; }
+            return reject;
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
+    Rectangle { x: 0px; width: 3px; height: parent.height; background: root.selected || focus.has-focus ? ClinicalPalette.accent : transparent; }
+    @children
+}
+
+export component Card inherits Rectangle {
+    background: ClinicalPalette.surface;
+    border-width: 1px;
+    border-color: ClinicalPalette.divider;
+    border-radius: ClinicalPalette.panel-radius;
+    @children
+}
+
+export component KeyChip inherits Rectangle {
+    in property <string> text;
+    min-width: key-text.preferred-width + 12px;
+    height: 22px;
+    vertical-stretch: 0;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: ClinicalPalette.divider;
+    background: ClinicalPalette.surface;
+    key-text := Text { text: root.text; font-size: Type.caption; color: ClinicalPalette.muted; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component NavButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 36px;
+    vertical-stretch: 0;
+    border-radius: ClinicalPalette.control-radius;
+    border-width: nav-focus.has-focus ? 2px : 0px;
+    border-color: ClinicalPalette.accent;
+    background: root.selected ? ClinicalPalette.accent-soft : nav-touch.pressed ? ClinicalPalette.selected-row : nav-touch.has-hover ? ClinicalPalette.subtle : transparent;
+    animate background { duration: 140ms; }
+    forward-focus: nav-focus;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    Rectangle { x: 0px; y: 8px; width: 3px; height: 20px; border-radius: 2px; background: root.selected ? ClinicalPalette.accent : transparent; }
+    HorizontalLayout { padding-left: 14px; padding-right: 10px; spacing: 10px;
+        Rectangle { width: 18px; vertical-stretch: 1; background: transparent;
+            Image { source: root.icon; y: (parent.height - self.height) / 2 + 1px; width: 18px; height: 18px; colorize: root.selected ? ClinicalPalette.accent : ClinicalPalette.muted; }
+        }
+        Text { text: root.text; color: root.selected ? ClinicalPalette.accent : ClinicalPalette.ink; font-size: Type.body; font-weight: root.selected ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+    }
+    nav-touch := TouchArea { mouse-cursor: pointer; clicked => { nav-focus.focus(); root.clicked(); } }
+    nav-focus := FocusScope { width: 0px; height: 0px;
+        key-pressed(event) => { if event.text == " " || event.text == "\n" { root.clicked(); return accept; } return reject; }
+    }
+    @children
+}
+
+export component PaymentSegment inherits Rectangle {
+    in-out property <int> current-index: 0;
+    height: 36px;
+    vertical-stretch: 0;
+    background: ClinicalPalette.subtle;
+    border-radius: ClinicalPalette.control-radius;
+    forward-focus: payment-focus;
+    payment-focus := FocusScope { width: 0px; height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.DownArrow { root.current-index = mod(root.current-index + 1, 4); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.UpArrow { root.current-index = mod(root.current-index + 3, 4); return accept; }
+            return reject;
+        }
+    }
+    HorizontalLayout { padding: 3px; spacing: 2px;
+        for mode[index] in ["Cash", "UPI", "Card", "Credit"]: ActionButton {
+            text: mode; selected: index == root.current-index;
+            min-width: 0px; horizontal-stretch: 1; min-height: 30px; max-height: 30px;
+            clicked => { root.current-index = index; }
+        }
+    }
+    if payment-focus.has-focus: Rectangle { background: transparent; border-width: 2px; border-color: ClinicalPalette.accent; border-radius: ClinicalPalette.control-radius; }
+}
+
+export component GridHeader inherits Rectangle {
+    min-height: 28px;
+    max-height: 28px;
+    vertical-stretch: 0;
+    background: ClinicalPalette.grid-header;
+    Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.border-strong; }
+    @children
+}
+
+export component SummaryRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> strong: false;
+    height: 28px;
+    vertical-stretch: 0;
+    background: root.strong ? ClinicalPalette.grid-header : ClinicalPalette.surface;
+    HorizontalLayout { spacing: 0px;
+        GridCell { text: root.label; strong: root.strong; horizontal-stretch: 1; }
+        GridCell { text: root.value; numeric: true; strong: root.strong; align-right: true; width: 180px; }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
+}

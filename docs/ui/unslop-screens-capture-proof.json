@@ -1,0 +1,332 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "BC69C453835A8EDFFBDD371409A619F2F61F6764C7100194D306CBE3688174FF",
+        "fixture":  "D:\\DzyBills-temp\\step3b-fixture",
+        "data":  "Isolated synthetic fixture; no production data"
+    },
+    {
+        "file":  "unslop-screens-sign-in-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-sign-in-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-billing-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-billing-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-inventory-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-inventory-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-purchasing-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-purchasing-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-prescriptions-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-prescriptions-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-ledger-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-ledger-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-returns-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-returns-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-gst-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-gst-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-reports-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-reports-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-audit-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-audit-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-sync-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-sync-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-home-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-home-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-mobile-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-mobile-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-print-settings-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-print-settings-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-about-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-about-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-stock-audit-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-stock-audit-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-branches-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-branches-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-users-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "unslop-screens-users-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  16428,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    }
+]

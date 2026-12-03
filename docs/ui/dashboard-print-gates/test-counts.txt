@@ -1,0 +1,41 @@
+﻿     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_bridge-431db0d15afafe63.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\bridge.rs (D:\DzyBills-catalog-target\debug\deps\bridge-30ddf20d6adf072f.exe)
+running 25 tests
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_cloud-ac0a531dae6364ff.exe)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src\main.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_cloud-f91c7d45b8e14353.exe)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests\auth.rs (D:\DzyBills-catalog-target\debug\deps\auth-4bf4815d9c9dc76b.exe)
+running 3 tests
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests\http.rs (D:\DzyBills-catalog-target\debug\deps\http-192f5ba524653a1d.exe)
+running 5 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests\store.rs (D:\DzyBills-catalog-target\debug\deps\store-16060858c68be0b4.exe)
+running 9 tests
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running unittests src\main.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_desktop-d7718d98095e836a.exe)
+running 48 tests
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_domain-ccbd511bea06e4a8.exe)
+running 96 tests
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src\lib.rs (D:\DzyBills-catalog-target\debug\deps\dzybills_storage-1d92618a4678ae98.exe)
+running 113 tests
+test result: ok. 113 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.93s
+     Running tests\remote.rs (D:\DzyBills-catalog-target\debug\deps\remote-2ab4eb1fcdba0523.exe)
+running 5 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.96s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

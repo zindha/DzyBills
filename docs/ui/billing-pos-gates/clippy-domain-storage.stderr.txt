@@ -1,0 +1,2 @@
+    Checking dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+    Finished `dev` profile [unoptimized] target(s) in 9.38s

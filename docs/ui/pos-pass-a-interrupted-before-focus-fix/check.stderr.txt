@@ -1,0 +1,7 @@
+    Checking libsqlite3-sys v0.30.1
+    Checking sqlx-sqlite v0.8.6
+    Checking sqlx v0.8.6
+    Checking dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+    Checking dzybills-cloud v0.1.0 (D:\Projects\DzyBills\crates\cloud)
+    Checking dzybills-bridge v0.1.0 (D:\Projects\DzyBills\crates\bridge)
+   Compiling dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)

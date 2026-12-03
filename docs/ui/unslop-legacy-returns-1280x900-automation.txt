@@ -1,0 +1,71 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,893,164,22
+ControlType.Text | Returns | enabled=True bounds=236,37,437,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,437,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=685,37,130,44
+ControlType.Text | 2026-12-03 | enabled=True bounds=827,37,62,44
+ControlType.Button | EN | enabled=True bounds=901,37,34,44
+ControlType.Text | EN | enabled=True bounds=909,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=937,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=947,50,39,17
+ControlType.Text | Native · 173 MB | enabled=True bounds=1014,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1159,37,109,44
+ControlType.Text | Customer returns | enabled=True bounds=252,123,941,35
+ControlType.Text | Load a billed invoice, choose a line and record the return. | enabled=True bounds=252,161,941,17
+ControlType.Text | 0 lines | enabled=True bounds=1211,125,35,16
+ControlType.Edit |  | enabled=True bounds=264,199,260,32
+ControlType.Button | Load bill | enabled=True bounds=532,199,69,32
+ControlType.Text | Load bill | enabled=True bounds=542,206,49,17
+ControlType.Text | Main pharmacy | enabled=True bounds=270,241,85,16
+ControlType.Edit |  | enabled=True bounds=369,239,260,32
+ControlType.Text |  | enabled=True bounds=264,279,976,20
+ControlType.Text | Returnable lines | enabled=True bounds=268,331,814,34
+ControlType.Text | Sold · returned · returnable | enabled=True bounds=1094,331,142,34
+ControlType.Text | Medicine | enabled=True bounds=258,373,588,28
+ControlType.Text | Sold | enabled=True bounds=858,373,68,28
+ControlType.Text | Returned | enabled=True bounds=938,373,78,28
+ControlType.Text | Returnable | enabled=True bounds=1028,373,88,28
+ControlType.Text | Line total ₹ | enabled=True bounds=1128,373,118,28
+ControlType.Text | Load a bill to see its returnable lines. | enabled=True bounds=268,401,968,76
+ControlType.ComboBox |  | enabled=True bounds=264,501,220,40
+ControlType.Text |  | enabled=True bounds=275,501,178,40
+ControlType.Edit |  | enabled=True bounds=492,501,150,40
+ControlType.Edit |  | enabled=True bounds=650,501,481,40
+ControlType.Button | Record return | enabled=False bounds=1139,501,101,40
+ControlType.Text | Record return | enabled=True bounds=1149,512,81,17
+ControlType.Text | Success · Welcome back, Verification operator. | enabled=True bounds=236,901,935,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1181,901,87,22

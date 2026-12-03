@@ -1,0 +1,30 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "617D8309CAE2559F82DCCC294F25484852B448B7508F60A2E636EFEB06BD02C4",
+        "fixture":  "D:\\DzyBills-temp\\billing-pos-2502aac7847e484fbef6a95bced5dcdd",
+        "data":  "Fresh synthetic fixture; no LAN or firewall changes"
+    },
+    {
+        "file":  "billing-baseline-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  17576,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "billing-baseline-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  17576,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "check":  "Billing baseline",
+        "result":  "Three real quote lines; no crash at either client size"
+    }
+]

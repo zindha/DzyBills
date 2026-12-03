@@ -1,0 +1,26 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "6C0E658C330C56F79751E7ED80E4F8FDE877119AE49F4A1A9D483D18D23C5C53",
+        "fixture":  "D:\\DzyBills-temp\\modern-fixture",
+        "data":  "Synthetic isolated UI fixture; no production pharmacy data; no bridge/LAN/firewall operation"
+    },
+    {
+        "file":  "modern-home-1280x900.png",
+        "process":  "dzybills-desktop",
+        "pid":  13124,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1280,
+        "height":  900,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    },
+    {
+        "file":  "modern-home-1180x820.png",
+        "process":  "dzybills-desktop",
+        "pid":  13124,
+        "window":  "DzyBills · Tamil Nadu pharmacy",
+        "width":  1180,
+        "height":  820,
+        "capture":  "PrintWindow of verified DzyBills HWND, cropped to client"
+    }
+]

@@ -1,0 +1,11 @@
+﻿{
+    "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+    "sha256":  "2A222B25D71688EE1CC2402F19AAFF7686582F690E0A21F882719F2C5F92B9BA",
+    "fixture":  "D:\\DzyBills-temp\\pos-runtime-fixture",
+    "initialCatalog":  {
+                           "rows":  0,
+                           "version":  null,
+                           "masters":  3
+                       },
+    "data":  "Synthetic isolated fixture; no LAN, firewall or production data"
+}

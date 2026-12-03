@@ -1,0 +1,113 @@
+﻿ControlType.Text | DzyBills | enabled=True bounds=70,51,126,27
+ControlType.Text | Pharmacy workspace | enabled=True bounds=70,79,126,16
+ControlType.Text | Counter | enabled=True bounds=20,103,184,28
+ControlType.Button | Home | enabled=True bounds=20,133,184,36
+ControlType.Text | Home | enabled=True bounds=62,133,132,36
+ControlType.Button | Billing | enabled=True bounds=20,171,184,36
+ControlType.Text | Billing | enabled=True bounds=62,171,132,36
+ControlType.Button | Inventory | enabled=True bounds=20,209,184,36
+ControlType.Text | Inventory | enabled=True bounds=62,209,132,36
+ControlType.Button | Purchasing | enabled=True bounds=20,247,184,36
+ControlType.Text | Purchasing | enabled=True bounds=62,247,132,36
+ControlType.Text | Records | enabled=True bounds=20,285,184,28
+ControlType.Button | Prescriptions | enabled=True bounds=20,315,184,36
+ControlType.Text | Prescriptions | enabled=True bounds=62,315,132,36
+ControlType.Button | Ledger | enabled=True bounds=20,353,184,36
+ControlType.Text | Ledger | enabled=True bounds=62,353,132,36
+ControlType.Button | Returns | enabled=True bounds=20,391,184,36
+ControlType.Text | Returns | enabled=True bounds=62,391,132,36
+ControlType.Button | GST | enabled=True bounds=20,429,184,36
+ControlType.Text | GST | enabled=True bounds=62,429,132,36
+ControlType.Button | Reports | enabled=True bounds=20,467,184,36
+ControlType.Text | Reports | enabled=True bounds=62,467,132,36
+ControlType.Text | Admin | enabled=True bounds=20,505,184,28
+ControlType.Button | Masters | enabled=True bounds=20,535,184,36
+ControlType.Text | Masters | enabled=True bounds=62,535,132,36
+ControlType.Button | Audit | enabled=True bounds=20,573,184,36
+ControlType.Text | Audit | enabled=True bounds=62,573,132,36
+ControlType.Button | Print settings | enabled=True bounds=20,611,184,36
+ControlType.Text | Print settings | enabled=True bounds=62,611,132,36
+ControlType.Button | Sync | enabled=True bounds=20,649,184,36
+ControlType.Text | Sync | enabled=True bounds=62,649,132,36
+ControlType.Button | Mobile | enabled=True bounds=20,687,184,36
+ControlType.Text | Mobile | enabled=True bounds=62,687,132,36
+ControlType.Button | About | enabled=True bounds=20,725,184,36
+ControlType.Text | About | enabled=True bounds=62,725,132,36
+ControlType.Text | Local workspace | enabled=True bounds=36,893,164,22
+ControlType.Text | Print settings | enabled=True bounds=236,37,437,23
+ControlType.Text | DzyBills UI verification | enabled=True bounds=236,61,437,20
+ControlType.Text | Main pharmacy · POS 01 | enabled=True bounds=685,37,130,44
+ControlType.Text | 2026-12-03 | enabled=True bounds=827,37,62,44
+ControlType.Button | EN | enabled=True bounds=901,37,34,44
+ControlType.Text | EN | enabled=True bounds=909,50,17,17
+ControlType.Button | தமிழ் | enabled=True bounds=937,37,59,44
+ControlType.Text | தமிழ் | enabled=True bounds=947,50,39,17
+ControlType.Text | Native · 195 MB | enabled=True bounds=1014,39,85,16
+ControlType.Text | Verification operator | enabled=True bounds=1159,37,109,44
+ControlType.Text | Print settings | enabled=True bounds=236,107,844,35
+ControlType.Text | Customize local customer receipts. | enabled=True bounds=236,146,844,17
+ControlType.Button | Reload | enabled=True bounds=1088,107,60,56
+ControlType.Text | Reload | enabled=True bounds=1098,126,40,17
+ControlType.Button | Save settings | enabled=True bounds=1156,107,98,56
+ControlType.Text | Save settings | enabled=True bounds=1166,126,78,17
+ControlType.Text | Pharmacy identity | enabled=True bounds=250,189,580,19
+ControlType.Text | Blank identity fields keep the receipt's captured values. | enabled=True bounds=250,214,580,15
+ControlType.Text | Pharmacy name · max 120 characters | enabled=True bounds=250,235,580,16
+ControlType.Edit |  | enabled=True bounds=250,257,580,32
+ControlType.Text | Address · max 240 characters | enabled=True bounds=250,295,580,16
+ControlType.Edit | Address | enabled=True bounds=250,317,580,54
+ControlType.Text | GSTIN · max 15 characters | enabled=True bounds=250,377,580,16
+ControlType.Edit |  | enabled=True bounds=250,399,580,32
+ControlType.Text | Footer / terms · max 500 characters | enabled=True bounds=250,437,580,16
+ControlType.Edit | Footer / terms | enabled=True bounds=250,459,580,54
+ControlType.Text | Receipt details | enabled=True bounds=250,553,580,19
+ControlType.CheckBox | GSTIN | enabled=True bounds=250,578,190,19
+ControlType.Text | GSTIN | enabled=True bounds=280,578,160,19
+ControlType.CheckBox | Doctor | enabled=True bounds=440,578,194,19
+ControlType.Text | Doctor | enabled=True bounds=470,578,164,19
+ControlType.CheckBox | Patient | enabled=True bounds=635,578,194,19
+ControlType.Text | Patient | enabled=True bounds=665,578,164,19
+ControlType.CheckBox | Batch / expiry | enabled=True bounds=250,603,293,19
+ControlType.Text | Batch / expiry | enabled=True bounds=280,603,263,19
+ControlType.CheckBox | GST breakup | enabled=True bounds=543,603,287,19
+ControlType.Text | GST breakup | enabled=True bounds=573,603,257,19
+ControlType.Text | Width (characters) | enabled=True bounds=250,628,451,32
+ControlType.Button | 32 | enabled=True bounds=709,628,35,32
+ControlType.Text | 32 | enabled=True bounds=719,635,15,17
+ControlType.Button | 42 | enabled=True bounds=752,628,35,32
+ControlType.Text | 42 | enabled=True bounds=762,635,15,17
+ControlType.Button | 58 | enabled=True bounds=795,628,35,32
+ControlType.Text | 58 | enabled=True bounds=805,635,15,17
+ControlType.Text | Copies requested · 1–3 | enabled=True bounds=250,666,508,32
+ControlType.Edit |  | enabled=True bounds=766,666,64,32
+ControlType.CheckBox | Auto-print · open receipt after Save bill | enabled=True bounds=250,704,580,19
+ControlType.Text | Auto-print · open receipt after Save bill | enabled=True bounds=280,704,550,19
+ControlType.Text | Text-file output only. Choose printer and copies in Notepad's print dialog. No printer job is submitted automatically. | enabled=True bounds=250,729,580,15
+ControlType.Text | Live receipt preview | enabled=True bounds=872,189,368,19
+ControlType.Text | SAMPLE · not a sale or customer record | enabled=True bounds=872,216,368,16
+ControlType.Text | 42 characters · actual renderer output | enabled=True bounds=872,240,368,16
+ControlType.Text | Sample pharmacy
+Sample address · receipt demonstration
+GSTIN SAMPLE GSTIN
+------------------------------------------
+Invoice  SAMPLE / NOT A SALE
+Date     Sample date
+Customer Sample patient
+Doctor   Sample prescriber
+Payment  Cash (sample)
+------------------------------------------
+Sample medicine with a longer name for
+width preview
+  3 x 10.00 = 30.00
+  Batch SAMPLE-LOT  Exp Sample MM/YY
+------------------------------------------
+Taxable                             ₹26.78
+CGST                                 ₹1.61
+SGST                                 ₹1.61
+Round off                            ₹0.00
+TOTAL                               ₹30.00
+------------------------------------------
+Thank you. Get well soon.
+ | enabled=True bounds=872,273,368,242
+ControlType.Text | Success · Sync status refreshed. | enabled=True bounds=236,901,935,22
+ControlType.Text | Catalogue ready | enabled=True bounds=1181,901,87,22
