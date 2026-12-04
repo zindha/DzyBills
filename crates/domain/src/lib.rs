@@ -4,6 +4,7 @@ mod access;
 mod billing;
 mod branch;
 mod csv_import;
+mod customers;
 mod inventory;
 mod labels;
 mod ledger;
@@ -23,6 +24,10 @@ pub use billing::{
 };
 pub use branch::{BranchDraft, BranchError, TerminalDraft};
 pub use csv_import::{CsvError, MEDICINE_CSV_HEADER, parse_medicine_csv};
+pub use customers::{
+    CustomerDraft, CustomerError, CustomerLedgerEntry, CustomerLedgerKind, CustomerRecord,
+    CustomerStatement, unique_phones,
+};
 pub use inventory::{
     Allocation, BusinessDate, DrugSchedule, InventoryError, MedicineDraft, Money,
     PackConfiguration, StockAuditDraft, StockAuditLineDraft, StockLot, StockMovementKind,

@@ -5,6 +5,7 @@ mod audit;
 mod billing;
 mod branch;
 mod catalog;
+mod customers;
 mod dashboard;
 mod gst;
 mod inventory;
@@ -34,6 +35,7 @@ pub use catalog::{
     get_catalog_medicine, search_medicine_catalog, seed_medicine_catalog,
     seed_medicine_catalog_with_progress,
 };
+pub use customers::CustomerOutstanding;
 pub use gst::{GstHsnRow, GstRateRow, GstReport, gst_report_csv};
 pub use inventory::{
     DispensedLine, MedicineRecord, ReceivedStock, ReturnedStock, StockAuditRecord,
@@ -57,9 +59,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use dzybills_domain::{
-    AccessError, BillingError, BranchError, BusinessDate, InventoryError, OnboardingDraft,
-    OnboardingValidationError, PrintSettingsError, PurchaseBillError, PurchasingError, ReportError,
-    SyncError,
+    AccessError, BillingError, BranchError, BusinessDate, CustomerError, InventoryError,
+    OnboardingDraft, OnboardingValidationError, PrintSettingsError, PurchaseBillError,
+    PurchasingError, ReportError, SyncError,
 };
 use rand::rngs::OsRng;
 use sqlx::{Row, SqlitePool, migrate::MigrateError, sqlite::SqlitePoolOptions};
@@ -110,6 +112,9 @@ pub enum StorageError {
     /// A billing rule was violated.
     #[error("billing validation failed: {0}")]
     Billing(#[from] BillingError),
+    /// A customer rule was violated.
+    #[error("customer validation failed: {0}")]
+    Customer(#[from] CustomerError),
     /// The referenced batch does not exist or has no stock.
     #[error("batch not found for this medicine")]
     BatchNotFound,
@@ -158,6 +163,9 @@ pub enum StorageError {
     /// The referenced user does not exist.
     #[error("user not found")]
     UserNotFound,
+    /// The referenced customer does not exist in the active branch.
+    #[error("customer not found")]
+    CustomerNotFound,
     /// No roles were supplied.
     #[error("assign at least one role")]
     NoRoles,

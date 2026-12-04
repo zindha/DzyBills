@@ -1,0 +1,87 @@
+# Customers and credit (udhaar) accounts
+
+## Scope of this slice
+
+This slice adds the customer master and the credit account that pharmacy
+counters in Tamil Nadu call **udhaar**. It is storage and domain work only:
+there is no desktop screen yet, so a shop cannot enter a customer from the UI.
+The next slice adds the Masters → Customers screen and the billing-side
+customer picker.
+
+## Data model
+
+Migration `0016_customers.sql` adds:
+
+| Table | Purpose |
+|---|---|
+| `customers` | Branch-scoped customer master: name, 10-digit mobile, optional address and GSTIN, active flag. Phone is unique per branch; an empty phone is stored as `''` so walk-in accounts stay distinguishable. |
+| `customer_ledger_entries` | One row per account movement. `kind` is `credit_purchase` (adds to the balance) or `payment` (reduces it). A `credit_purchase` row must carry `invoice_id`; a `payment` must not. |
+| `invoices.customer_id` | Links a bill to the customer that carries its balance. Nullable, so every pre-existing invoice and every walk-in sale keeps working. |
+
+The running balance is **derived**, never stored:
+
+```sql
+SUM(CASE WHEN kind = 'credit_purchase' THEN  amount_paise
+         ELSE                            -amount_paise END)
+```
+
+That keeps partial statements consistent when a payment is recorded between two
+credit sales, and means no reconciliation job is needed. The alternative —
+a stored `outstanding_paise` column — would drift on any missed update.
+
+## Rules
+
+- **Credit sales post in the same transaction as the invoice.** `create_invoice`
+  inserts the invoice, then — only when `payment_mode` is `credit` **and** the
+  draft carries a `customer_id` — writes the ledger row. A failed ledger write
+  rolls back the invoice, so no bill can exist with a missing account entry.
+- **Bills without a customer id keep the old behavior.** Credit-mode invoices
+  created before this migration, or by a caller that does not pass a customer,
+  simply leave no balance. This is deliberate: making `customer_id` mandatory for
+  credit bills would have broken every existing caller and test at once.
+- **Payments are permission gated.** `record_customer_payment` requires the
+  `Bill` permission for an explicit actor; a trusted system caller passes `None`.
+- **Amounts are integer paise.** Payments are rejected at zero or below, so a
+  zero-rupee entry can never pad the history.
+
+## API surface (storage)
+
+| Method | Purpose |
+|---|---|
+| `create_customer(&CustomerDraft) -> String` | Create; validates name, phone, GSTIN, lengths. |
+| `update_customer(&str, &CustomerDraft)` | Rename, re-phone, deactivate. |
+| `customers(include_inactive)` | List for a Masters table. |
+| `customer(&str)` | One record, `None` when absent from this branch. |
+| `search_customers(query, limit)` | Name/phone substring, capped at 100. |
+| `record_customer_payment(&str, Money, note, actor)` | Append a payment row. |
+| `customer_statement(&str) -> CustomerStatement` | Balance + newest 100 entries + total count. |
+| `customer_outstandings(include_zero)` | Every customer's balance, newest activity first. |
+
+`InvoiceDraft::for_customer(id)` sets the customer on a bill without adding a
+constructor argument to existing call sites.
+
+## Validation
+
+`CustomerDraft::validate` enforces:
+
+- name is 1–200 characters after trimming;
+- phone is empty **or** a 10-digit number starting 6–9 (Indian mobile);
+- address is at most 200 characters;
+- GSTIN is 15 alphanumeric characters when supplied.
+
+## Tests
+
+Ten domain tests (`crates/domain/src/customers.rs`) cover validation, ledger
+kind round-tripping, sign direction, labels, and phone de-duplication. Eight
+storage tests (`crates/storage/src/customers.rs`) cover create/update,
+deactivation filtering, search by name and phone, credit-invoice posting,
+payment reduction, rejection of zero payments, unknown-customer statements, and
+the guarantee that a cash invoice creates no ledger entry.
+
+## Known limits
+
+- No partial-return reversal yet: refunding a credit sale does not credit the
+  customer's account. That belongs with the returns slice.
+- No opening-balance import for shops migrating from Localwell or ShopAid.
+- No ageing report (0–30 / 31–60 / 61+ days).
+- Statements are capped at 100 entries with no paging cursor.

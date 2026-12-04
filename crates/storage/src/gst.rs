@@ -1,4 +1,4 @@
-//! GST summaries over completed bills.
+﻿//! GST summaries over completed bills.
 
 use core::fmt::Write as _;
 
@@ -267,6 +267,7 @@ mod tests {
 
     fn bill(medicine_id: &str, units: i64) -> InvoiceDraft {
         InvoiceDraft {
+            customer_id: None,
             customer_name: None,
             customer_phone: None,
             patient_address: None,

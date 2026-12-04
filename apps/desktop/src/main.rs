@@ -796,6 +796,7 @@ fn main() -> Result<()> {
             }
 
             let draft = InvoiceDraft {
+                customer_id: None,
                 customer_name: optional_text(&customer_name),
                 customer_phone: optional_text(&customer_phone),
                 patient_address: optional_text(&patient_address),
@@ -5560,6 +5561,7 @@ fn medicine_choice(record: &MedicineRecord) -> String {
 
 fn cart_draft(cart: &[CartLine]) -> InvoiceDraft {
     InvoiceDraft {
+        customer_id: None,
         customer_name: None,
         customer_phone: None,
         patient_address: None,

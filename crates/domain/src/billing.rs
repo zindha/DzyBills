@@ -155,6 +155,12 @@ impl SaleLineDraft {
 /// The fields needed to issue a bill.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceDraft {
+    /// The optional customer master identity carrying the balance.
+    ///
+    /// When set together with [`PaymentMode::Credit`], the invoice total is
+    /// posted to that customer's ledger; the storage layer rejects a customer
+    /// id without the credit mode so a cash sale never reaches an account.
+    pub customer_id: Option<String>,
     /// The optional customer name.
     pub customer_name: Option<String>,
     /// The optional customer mobile number.
@@ -174,6 +180,13 @@ pub struct InvoiceDraft {
 }
 
 impl InvoiceDraft {
+    /// Sets the customer master identity carrying the balance.
+    #[must_use]
+    pub fn for_customer(mut self, customer_id: impl Into<String>) -> Self {
+        self.customer_id = Some(customer_id.into());
+        self
+    }
+
     /// Validates the bill before stock is allocated.
     ///
     /// # Errors
@@ -512,6 +525,7 @@ mod tests {
 
     fn draft() -> InvoiceDraft {
         InvoiceDraft {
+            customer_id: None,
             customer_name: Some("Meena".to_owned()),
             customer_phone: Some("9876543210".to_owned()),
             patient_address: Some("12 Anna Salai, Chennai".to_owned()),

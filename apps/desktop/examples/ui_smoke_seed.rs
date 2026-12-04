@@ -1,4 +1,4 @@
-//! Creates an isolated, explicitly named UI verification database; never overwrites one.
+﻿//! Creates an isolated, explicitly named UI verification database; never overwrites one.
 
 use std::path::PathBuf;
 
@@ -79,6 +79,7 @@ async fn seed() -> Result<()> {
     }
     db.create_invoice(
         &InvoiceDraft {
+            customer_id: None,
             customer_name: Some("Verification patient".into()),
             customer_phone: None,
             patient_address: Some("Chennai".into()),

@@ -1,4 +1,4 @@
-use dzybills_cloud::{CloudStore, serve};
+﻿use dzybills_cloud::{CloudStore, serve};
 use dzybills_domain::{
     BusinessDate, DeviceCredentials, DrugSchedule, InvoiceDraft, MedicineDraft, Money,
     OnboardingDraft, PackConfiguration, PaymentMode, Role, SaleLineDraft, StockReceipt, SyncScope,
@@ -161,6 +161,7 @@ async fn finalized_invoice(db: &Database, owner: &str) {
     .unwrap();
     db.create_invoice(
         &InvoiceDraft {
+            customer_id: None,
             customer_name: None,
             customer_phone: None,
             patient_address: None,

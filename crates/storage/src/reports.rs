@@ -442,6 +442,7 @@ mod tests {
     async fn add_bill(db: &Database, medicine_id: &str, payment: PaymentMode) {
         db.create_invoice(
             &InvoiceDraft {
+                customer_id: None,
                 customer_name: None,
                 customer_phone: None,
                 patient_address: None,

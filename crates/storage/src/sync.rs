@@ -793,6 +793,7 @@ mod tests {
     async fn finalized_invoice_outbox_is_atomic_and_loopback_retries_are_counted() {
         let (_dir, db, owner, medicine) = prepared().await;
         let invoice = InvoiceDraft {
+            customer_id: None,
             customer_name: None,
             customer_phone: None,
             patient_address: None,
@@ -1073,6 +1074,7 @@ mod tests {
             .unwrap();
         db.create_invoice(
             &InvoiceDraft {
+                customer_id: None,
                 customer_name: None,
                 customer_phone: None,
                 patient_address: None,
@@ -1162,6 +1164,7 @@ mod tests {
         let actor = sync_user(&db, &owner).await;
         db.create_invoice(
             &InvoiceDraft {
+                customer_id: None,
                 customer_name: None,
                 customer_phone: None,
                 patient_address: None,

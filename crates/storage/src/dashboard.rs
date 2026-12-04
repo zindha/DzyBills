@@ -306,6 +306,7 @@ mod tests {
     ) -> CompletedInvoice {
         db.create_invoice(
             &InvoiceDraft {
+                customer_id: None,
                 customer_name: None,
                 customer_phone: None,
                 patient_address: None,
@@ -436,6 +437,7 @@ mod tests {
         let _alpha_credit = sell(&db, &alpha, 1, PaymentMode::Credit, 0).await;
         db.create_invoice(
             &InvoiceDraft {
+                customer_id: None,
                 customer_name: None,
                 customer_phone: None,
                 patient_address: None,

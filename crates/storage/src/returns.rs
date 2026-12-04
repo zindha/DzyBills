@@ -1,4 +1,4 @@
-//! Customer returns and credit notes against completed bills.
+﻿//! Customer returns and credit notes against completed bills.
 
 use dzybills_domain::{
     BillingError, LineTotals, Money, StockMovementKind, format_credit_note_number, invoice_totals,
@@ -513,6 +513,7 @@ mod tests {
 
     fn bill(medicine_id: &str, units: i64) -> InvoiceDraft {
         InvoiceDraft {
+            customer_id: None,
             customer_name: Some("Meena".to_owned()),
             customer_phone: Some("9876543210".to_owned()),
             patient_address: Some("12 Anna Salai, Chennai".to_owned()),

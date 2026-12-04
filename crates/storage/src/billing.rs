@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use dzybills_domain::{
     BillingError, BusinessDate, DrugSchedule, InvoiceDraft, InvoiceTotals, LineTotals, Money,
-    StockLot, StockMovementKind, allocate_fefo, fiscal_year_label, fiscal_year_start,
+    PaymentMode, StockLot, StockMovementKind, allocate_fefo, fiscal_year_label, fiscal_year_start,
     format_invoice_number, invoice_totals, tax_inclusive_line, tax_inclusive_line_with_discount,
 };
 use sqlx::{Row, Sqlite};
@@ -463,8 +463,8 @@ impl Database {
                  customer_name, customer_phone, doctor_name, prescription_number,
                  payment_mode, taxable_paise, cgst_paise, sgst_paise, round_off_paise,
                  total_paise, status, created_by_user_id, created_at, discount_bp,
-                 discount_paise)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?)",
+                 discount_paise, customer_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?)",
         )
         .bind(&invoice_id)
         .bind(&context.tenant_id)
@@ -486,8 +486,26 @@ impl Database {
         .bind(now)
         .bind(i64::from(discount_bp))
         .bind(totals.discount.paise())
+        .bind(draft.customer_id.as_deref())
         .execute(&mut *transaction)
         .await?;
+
+        // A credit sale against a customer master posts the total to that
+        // account in the same transaction as the invoice. Bills without a
+        // customer id keep the pre-customer behavior and leave no balance.
+        if draft.payment_mode == PaymentMode::Credit {
+            if let Some(customer_id) = draft.customer_id.as_deref() {
+                super::customers::write_credit_purchase_entry(
+                    &mut transaction,
+                    &context,
+                    &invoice_id,
+                    customer_id,
+                    totals.grand_total,
+                    now,
+                )
+                .await?;
+            }
+        }
 
         for line in &line_records {
             sqlx::query(
@@ -983,6 +1001,7 @@ mod tests {
 
     fn bill(medicine_id: &str, units: i64) -> InvoiceDraft {
         InvoiceDraft {
+            customer_id: None,
             customer_name: Some("Meena".to_owned()),
             customer_phone: Some("9876543210".to_owned()),
             patient_address: Some("12 Anna Salai, Chennai".to_owned()),
