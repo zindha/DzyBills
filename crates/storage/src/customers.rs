@@ -433,9 +433,8 @@ pub(crate) async fn write_credit_purchase_entry(
 #[cfg(test)]
 mod tests {
     use dzybills_domain::{
-        BusinessDate, CustomerDraft, CustomerError, CustomerLedgerKind, DrugSchedule,
-        InvoiceDraft, MedicineDraft, Money, PackConfiguration, PaymentMode, SaleLineDraft,
-        StockReceipt,
+        BusinessDate, CustomerDraft, CustomerError, CustomerLedgerKind, DrugSchedule, InvoiceDraft,
+        MedicineDraft, Money, PackConfiguration, PaymentMode, SaleLineDraft, StockReceipt,
     };
 
     use super::{Database, StorageError};

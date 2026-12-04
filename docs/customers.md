@@ -2,11 +2,30 @@
 
 ## Scope of this slice
 
-This slice adds the customer master and the credit account that pharmacy
-counters in Tamil Nadu call **udhaar**. It is storage and domain work only:
-there is no desktop screen yet, so a shop cannot enter a customer from the UI.
-The next slice adds the Masters → Customers screen and the billing-side
-customer picker.
+This slice adds the customer master, the credit account that pharmacy counters in
+Tamil Nadu call **udhaar**, and the Masters screen that operates them. A shop can
+create and edit accounts, see every outstanding balance, and record payments.
+Billing still cannot attach a credit sale to a customer from the POS form; that
+is the remaining part of the set.
+
+## Desktop screen
+
+**Masters → Customers** (`screen == 17`) is visible to roles with the `Bill`
+permission, because the counter staff who take credit sales are the people who
+maintain these accounts.
+
+| Region | Content |
+|---|---|
+| Table | Name, phone, outstanding balance, status. Selecting a row loads it into the form and targets the payment card. |
+| Edit card | Name (required), mobile, address, GSTIN. **Save customer** creates when nothing is selected and updates the selected account otherwise. **Clear form** resets the selection and inputs. |
+| Payment card | Shows "‹name› owes ‹amount›", takes an amount in rupees and an optional note, and is disabled until a customer is selected. |
+
+Money is formatted from persisted paise with `money_text`; the payment amount is
+parsed by `Money::parse_rupees`, so `250` and `250.50` are exact and anything
+malformed is rejected before storage is called.
+
+The list is refreshed at startup and after every save or payment. A missing
+phone shows as `—` rather than a blank cell.
 
 ## Data model
 

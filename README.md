@@ -28,7 +28,7 @@ The current Step 3b slice provides:
 - A prescription register with patient, prescriber, batch, and quantity history.
 - Supplier returns that reduce stock and record `purchase_return` movements.
 - Customer returns with credit notes, stock restoration, and `customer_return` movements.
-- A branch-scoped customer master and a credit (**udhaar**) account ledger: credit-mode invoices post to the customer's balance in the same transaction, payments reduce it, and balances are derived by summing signed entries. Storage and domain only — no desktop screen yet. See [customers and credit](docs/customers.md).
+- A branch-scoped customer master and a credit (**udhaar**) account ledger: credit-mode invoices post to the customer's balance in the same transaction, payments reduce it, and balances are derived by summing signed entries. Masters → Customers lists every account with its outstanding balance, edits master details, and records payments. Billing does not yet attach a sale to an account. See [customers and credit](docs/customers.md).
 - A pharmacist daily ledger with payment split and fingerprinted sign-off.
 - GST summary reports by slab and HSN for any date range.
 - Printable customer receipts and prescription register sheets.

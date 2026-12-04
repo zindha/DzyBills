@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use dzybills_bridge::{BridgeConfig, BridgeHandle, MobileDevice, start_bridge};
 use dzybills_domain::{
-    BranchDraft, BusinessDate, CrossBranchReport, DrugSchedule, InvoiceDraft, Label,
+    BranchDraft, BusinessDate, CrossBranchReport, CustomerDraft, DrugSchedule, InvoiceDraft, Label,
     MEDICINE_CSV_HEADER, MedicineDraft, Money, OnboardingDraft, PackConfiguration, PaymentMode,
     Permission, PrescriptionSheet, PrintSettings, PurchaseBillDraft, PurchaseOrderDraft,
     PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt, ReceiptLine, RegisterEntry, ReportFilter,
@@ -20,11 +20,11 @@ use dzybills_domain::{
     render_prescription_sheet, render_receipt_with_options,
 };
 use dzybills_storage::{
-    ActiveBranch, AuditEntry, AuditFilter, BranchRecord, CompletedInvoice, Database, GstReport,
-    InvoiceDetail, InvoiceDetailLine, LedgerDay, MedicineRecord, MobileBillUpload,
-    MobileCartAddition, PharmacistRecord, PrescriptionRecord, PurchaseOrderRecord, Quote,
-    StockAuditRecord, StorageError, SupplierRecord, UserRecord, audit_entries_csv, gst_report_csv,
-    reports_csv,
+    ActiveBranch, AuditEntry, AuditFilter, BranchRecord, CompletedInvoice, CustomerOutstanding,
+    Database, GstReport, InvoiceDetail, InvoiceDetailLine, LedgerDay, MedicineRecord,
+    MobileBillUpload, MobileCartAddition, PharmacistRecord, PrescriptionRecord,
+    PurchaseOrderRecord, Quote, StockAuditRecord, StorageError, SupplierRecord, UserRecord,
+    audit_entries_csv, gst_report_csv, reports_csv,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
@@ -93,6 +93,7 @@ fn main() -> Result<()> {
     let purchase_orders: Rc<RefCell<Vec<PurchaseOrderRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let stock_audits: Rc<RefCell<Vec<StockAuditRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let branches: Rc<RefCell<Vec<BranchRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let customers: Rc<RefCell<Vec<CustomerOutstanding>>> = Rc::new(RefCell::new(Vec::new()));
     let sync_conflicts: Rc<RefCell<Vec<SyncConflict>>> = Rc::new(RefCell::new(Vec::new()));
     let remote_worker = remote_ui::install(&window, &database, &runtime, &session_user);
     let purchasing_worker = ui_support::install_purchasing(
@@ -138,6 +139,9 @@ fn main() -> Result<()> {
             window.set_error_message(message.into());
         }
         if let Err(message) = refresh_branches(&window, &database, &runtime, &branches) {
+            window.set_error_message(message.into());
+        }
+        if let Err(message) = refresh_customers(&window, &database, &runtime, &customers) {
             window.set_error_message(message.into());
         }
     }
@@ -1913,6 +1917,165 @@ fn main() -> Result<()> {
             }
         },
     );
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    window.on_load_customers(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if let Err(message) = refresh_customers(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &callback_customers,
+        ) {
+            window.set_error_message(message.into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    window.on_select_customer(move |index| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(index) = usize::try_from(index).ok() else {
+            window.set_customer_selection(-1);
+            return;
+        };
+        let Some(record) = callback_customers.borrow().get(index).cloned() else {
+            window.set_customer_selection(-1);
+            return;
+        };
+        window.set_customer_selection(i32::try_from(index).unwrap_or(-1));
+        window.set_customer_name_input(record.name.clone().into());
+        window.set_customer_phone_input(record.phone.clone().into());
+        window.set_customer_address_input("".into());
+        window.set_customer_gstin_input("".into());
+        window.set_customer_notice("".into());
+        // The outstanding list carries only what the table shows; the address
+        // and GSTIN come from the full master record for editing.
+        if let Ok(Some(full)) =
+            callback_runtime.block_on(callback_database.customer(&record.customer_id))
+        {
+            window.set_customer_address_input(full.address.unwrap_or_default().into());
+            window.set_customer_gstin_input(full.gstin.unwrap_or_default().into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    window.on_save_customer(move |name, phone, address, gstin| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let draft = CustomerDraft {
+            name: name.to_string(),
+            phone: phone.to_string(),
+            address: optional_text(&address),
+            gstin: optional_text(&gstin),
+            is_active: true,
+        };
+        let selected = usize::try_from(window.get_customer_selection())
+            .ok()
+            .and_then(|index| callback_customers.borrow().get(index).cloned());
+
+        let result = if let Some(existing) = selected {
+            // Preserve the account's current active flag; this form does not
+            // manage deactivation.
+            let is_active = callback_runtime
+                .block_on(callback_database.customer(&existing.customer_id))
+                .ok()
+                .flatten()
+                .is_none_or(|record| record.is_active);
+            callback_runtime.block_on(
+                callback_database
+                    .update_customer(&existing.customer_id, &CustomerDraft { is_active, ..draft }),
+            )
+        } else {
+            callback_runtime
+                .block_on(callback_database.create_customer(&draft))
+                .map(|_| ())
+        };
+
+        match result {
+            Ok(()) => {
+                window.set_error_message("".into());
+                window.set_customer_notice("Customer saved.".into());
+                window.set_customer_selection(-1);
+                window.set_customer_name_input("".into());
+                window.set_customer_phone_input("".into());
+                window.set_customer_address_input("".into());
+                window.set_customer_gstin_input("".into());
+                if let Err(message) = refresh_customers(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_customers,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    let callback_user = Rc::clone(&session_user);
+    window.on_record_customer_payment(move |amount, note| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(customer) = usize::try_from(window.get_customer_selection())
+            .ok()
+            .and_then(|index| callback_customers.borrow().get(index).cloned())
+        else {
+            window.set_error_message("Select a customer before recording a payment.".into());
+            return;
+        };
+        let Ok(amount) = Money::parse_rupees(amount.trim()) else {
+            window.set_error_message(
+                "Enter the payment as rupees, for example 250 or 250.50.".into(),
+            );
+            return;
+        };
+        let note = optional_text(&note);
+        let actor = callback_user.borrow().clone();
+        match callback_runtime.block_on(callback_database.record_customer_payment(
+            &customer.customer_id,
+            amount,
+            note.as_deref(),
+            actor.as_deref(),
+        )) {
+            Ok(()) => {
+                window.set_error_message("".into());
+                window.set_customer_notice(
+                    format!("Recorded {} for {}.", money_text(amount), customer.name).into(),
+                );
+                window.set_customer_payment_amount("".into());
+                window.set_customer_payment_note("".into());
+                if let Err(message) = refresh_customers(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_customers,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
 
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
@@ -4575,6 +4738,35 @@ fn branch_view(branch: &BranchRecord, active: &ActiveBranch) -> BranchView {
         terminal: branch.code.clone().into(),
         active: branch.id == active.branch_id,
     }
+}
+fn refresh_customers(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    customers: &RefCell<Vec<CustomerOutstanding>>,
+) -> Result<(), String> {
+    let records = runtime
+        .block_on(database.customer_outstandings(true))
+        .map_err(|error| error.to_string())?;
+    let views = records
+        .iter()
+        .map(|record| CustomerView {
+            id: record.customer_id.clone().into(),
+            name: record.name.clone().into(),
+            phone: if record.phone.is_empty() {
+                "—".to_owned()
+            } else {
+                record.phone.clone()
+            }
+            .into(),
+            outstanding: money_text(record.outstanding).into(),
+            status: "Active".into(),
+            active: true,
+        })
+        .collect::<Vec<_>>();
+    *customers.borrow_mut() = records;
+    window.set_customers(ModelRc::new(VecModel::from(views)));
+    Ok(())
 }
 
 fn refresh_after_branch_switch(
