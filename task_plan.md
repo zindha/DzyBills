@@ -10,7 +10,7 @@ the next starts.
 
 | # | Set | Status |
 |---|-----|--------|
-| 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Backend done** (`bf6c67f`). Desktop screen + billing customer pick still pending. |
+| 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Screen done** (`bf6c67f` backend, `b0ab72d` Masters page). Billing customer pick still pending. |
 | 2 | Thermal receipt printing (ESC/POS) + label printing | Pending |
 | 3 | Offers / schemes / free quantity / loyalty | Pending |
 | 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | Pending |
@@ -36,11 +36,14 @@ Landed in `bf6c67f`:
 - Tests: domain 96 → 106, storage 113 → 121.
 
 Remaining for Set 1:
-1. Masters → Customers desktop screen: table with outstanding, create/edit form,
-   record-payment action.
-2. Billing: pick a customer and choose the `credit` payment mode so the sale
+1. Billing: pick a customer and choose the `credit` payment mode so the sale
    posts to their account.
-3. Native capture + doc refresh.
+2. Native capture of screen 17 + doc refresh.
+
+Set 1b landed in `b0ab72d`: screen 17 (Masters → Customers) behind the `Bill`
+permission, customer table with outstanding and status, edit card, payment card,
+startup refresh, and per-action notices. Verified by a clean desktop build and
+the 51-test desktop suite; it has not been captured natively yet.
 
 ## Decisions
 - Outstanding is derived by summing signed ledger entries, never stored, so
@@ -60,5 +63,6 @@ Remaining for Set 1:
 | Bulk-edit script re-encoded `₹`, `—`, `…`, `·` in `main.rs` (CP1252 round-trip) | 1 | Restored `main.rs` from the baseline commit with `git checkout --` and re-applied the two `customer_id` lines with the edit tool. Lesson: never bulk-rewrite non-ASCII files through shell string APIs. |
 
 ## Next Step
-Finish Set 1's desktop surface (Customers screen + billing customer pick), then
-start Set 2 (thermal ESC/POS printing).
+Set 1c: add a customer picker to the Billing payment card so a `credit` sale
+posts to the selected account, then capture screen 17 natively and start Set 2
+(thermal ESC/POS printing).

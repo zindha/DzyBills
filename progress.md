@@ -1,5 +1,17 @@
 # Progress log
 
+## 2026-12-05
+- Set 1b landed in `b0ab72d`: screen 17 **Masters → Customers**, gated by the
+  `Bill` permission. Customer table (name, phone, outstanding, status), edit card
+  (name/phone/address/GSTIN), payment card disabled until a row is selected, list
+  refreshed at startup and after each save or payment.
+  Desktop builds clean; 51 desktop tests and 328 workspace tests pass; fmt and
+  all three clippy gates exit 0.
+- Fixed a line-ending inconsistency: `apps/desktop/ui/main.slint` was CRLF in the
+  working copy while the index stored LF, so it was rewritten from the index to
+  keep the tree uniform.
+- Not yet done: billing customer pick (Set 1c) and native capture of screen 17.
+
 ## 2026-12-04
 - Established a Git baseline (`9e4c805`) after finding the project had no
   repository at all; added `.gitattributes` (`* text=auto eol=lf`) because
