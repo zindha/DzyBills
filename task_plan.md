@@ -1,31 +1,64 @@
-# Billing core implementation plan
+# Parity plan: DzyBills vs Localwell / ShopAid / Marg
 
 ## Goal
-Implement branch-scoped POS medicine search, FEFO-backed quote details, real line discounts, persistence, and net-aware returns without editing `apps/desktop`, `crates/bridge`, or changing cloud behavior.
+Reach feature parity with TN pharmacy POS incumbents in ten sequential sets while
+preserving the low-memory native architecture (single Rust process, Slint UI,
+embedded SQLite, no browser engine). Each set lands green gates plus docs before
+the next starts.
 
-## Phases
-- [done] 1. Add red domain/storage tests and record current API constraints.
-- [done] 2. Implement domain discount validation and discounted tax arithmetic.
-- [done] 3. Implement medicine search, FEFO quote details, invoice persistence, and returns.
-- [done] 4. Add migration and POS billing documentation; update permitted call sites.
-- [done] 5. Format, update graph, and run requested verification with isolated Cargo target.
-  - `cargo fmt --all -- --check`: clean.
-  - `cargo test --workspace --offline` (`CARGO_TARGET_DIR=F:\dzybills-verify-target`):
-    310 passed, 0 failed, exit 0.
-  - clippy `-D warnings`: domain+storage 0, cloud 0, bridge 0.
-  - `cargo build -p dzybills-desktop --offline`: exit 0 (8m52s).
-  - `graphify update .`: exit 0, 5,687 nodes / 9,913 edges / 493 communities.
+## Sets
+
+| # | Set | Status |
+|---|-----|--------|
+| 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Backend done** (`bf6c67f`). Desktop screen + billing customer pick still pending. |
+| 2 | Thermal receipt printing (ESC/POS) + label printing | Pending |
+| 3 | Offers / schemes / free quantity / loyalty | Pending |
+| 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | Pending |
+| 5 | Backup / restore | Pending |
+| 6 | Day book, expenses, cash reconciliation | Pending |
+| 7 | Doctor master + referral commission | Pending |
+| 8 | Inter-branch stock transfer, rack/bin, MRP history | Pending |
+| 9 | GSTR-1/3B exports, e-invoice/IRN | Pending |
+| 10 | Wholesale / distributor mode | Pending |
+
+## Set 1 detail
+
+Landed in `bf6c67f`:
+- `crates/storage/migrations/0016_customers.sql` — `customers`,
+  `customer_ledger_entries`, `invoices.customer_id`.
+- `crates/domain/src/customers.rs` — `CustomerDraft`, `CustomerLedgerKind`,
+  `CustomerRecord`, `CustomerStatement`, `CustomerError`.
+- `crates/storage/src/customers.rs` — CRUD, search, payment, statement,
+  outstanding list, plus the shared credit-purchase ledger writer.
+- `InvoiceDraft::customer_id` + `for_customer()`; credit invoices post to the
+  ledger inside the invoice transaction.
+- `docs/customers.md`; README bullet.
+- Tests: domain 96 → 106, storage 113 → 121.
+
+Remaining for Set 1:
+1. Masters → Customers desktop screen: table with outstanding, create/edit form,
+   record-payment action.
+2. Billing: pick a customer and choose the `credit` payment mode so the sale
+   posts to their account.
+3. Native capture + doc refresh.
 
 ## Decisions
-- Keep `tax_inclusive_line(units, price, gst)` unchanged for existing cloud/legacy semantics; add a separate discount-aware helper.
-- Calculate discounts independently for each FEFO allocation, then aggregate quote/invoice totals; never invent one batch detail for mixed allocations.
-- Search accepts an optional actor ID and permits `Bill` or `ManageInventory`; `None` remains trusted internal context.
+- Outstanding is derived by summing signed ledger entries, never stored, so
+  partial statements stay consistent and no reconciliation job is needed.
+- `customer_id` is optional on `InvoiceDraft`; a credit bill without one keeps
+  the legacy behavior instead of failing, which would have broken every existing
+  caller at once.
+- Credit ledger writes share the invoice transaction; a failed write rolls back
+  the bill.
 
 ## Errors Encountered
 | Error | Attempt | Resolution |
 |---|---:|---|
-| None yet | 0 | — |
+| Double-`WHERE` in the customer list query | 1 | Moved the active filter to `AND is_active = 1`. |
+| `StorageError` lacks `PartialEq` for test assertions | 1 | Used `matches!` / `is_ok()` instead. |
+| `PaymentMode` unused in `customers.rs`, missing in `billing.rs` | 1 | Removed from one, imported in the other. |
+| Bulk-edit script re-encoded `₹`, `—`, `…`, `·` in `main.rs` (CP1252 round-trip) | 1 | Restored `main.rs` from the baseline commit with `git checkout --` and re-applied the two `customer_id` lines with the edit tool. Lesson: never bulk-rewrite non-ASCII files through shell string APIs. |
 
 ## Next Step
-None outstanding for the billing-core scope. Re-run the seven gates with
-`docs\ui\verify-billing-pos.ps1` only if `apps\desktop` or the Slint UI changes again.
+Finish Set 1's desktop surface (Customers screen + billing customer pick), then
+start Set 2 (thermal ESC/POS printing).
