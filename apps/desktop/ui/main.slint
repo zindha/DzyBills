@@ -1026,6 +1026,9 @@ export component MainWindow inherits Window {
     in-out property <string> bill-registration: "";
     in-out property <string> bill-prescription: "";
     in-out property <int> bill-payment: 0;
+    in-out property <string> billing-customer-query: "";
+    in-out property <[string]> billing-customer-choices: [];
+    in-out property <int> billing-customer-index: -1;
     in-out property <string> bill-taxable: "₹0.00";
     in-out property <string> bill-cgst: "₹0.00";
     in-out property <string> bill-sgst: "₹0.00";
@@ -1251,6 +1254,7 @@ export component MainWindow inherits Window {
     callback apply-bill-discount(int, string);
     callback clear-bill();
     callback complete-bill(string, string, string, string, string, string, int);
+    callback search-billing-customers(string);
     callback load-register(string, string);
     callback load-ledger(string);
     callback sign-ledger(string, int, int);
@@ -2325,6 +2329,18 @@ export component MainWindow inherits Window {
                                 }
                             }
                             payment-mode := PaymentSegment { current-index <=> bill-payment; }
+                            if bill-payment == 3: VerticalBox { padding: 0px; spacing: 4px;
+                                Text { text: "Credit account · name, mobile or balance"; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
+                                Entry {
+                                    text <=> billing-customer-query;
+                                    placeholder-text: "Search customer";
+                                    edited => { search-billing-customers(self.text); }
+                                }
+                                Choice {
+                                    model: billing-customer-choices;
+                                    current-index <=> billing-customer-index;
+                                }
+                            }
                             VerticalBox { padding: 0px; spacing: 4px;
                                 Entry { text <=> root.cash-tendered; enabled: bill-payment == 0; placeholder-text: "Cash received (₹)"; edited => { calculate-change(self.text); } }
                                 Text { text: bill-payment == 0 ? cash-change : "Non-cash payment · exact bill total"; color: cash-warning && bill-payment == 0 ? ClinicalPalette.warning : ClinicalPalette.accent; font-family: Type.numeric; font-size: Type.caption; wrap: word-wrap; }

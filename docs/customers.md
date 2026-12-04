@@ -3,10 +3,24 @@
 ## Scope of this slice
 
 This slice adds the customer master, the credit account that pharmacy counters in
-Tamil Nadu call **udhaar**, and the Masters screen that operates them. A shop can
-create and edit accounts, see every outstanding balance, and record payments.
-Billing still cannot attach a credit sale to a customer from the POS form; that
-is the remaining part of the set.
+Tamil Nadu call **udhaar**, the Masters screen that operates them, and the
+billing-side picker that posts a credit sale to an account. Set 1 is complete.
+
+## Billing a credit sale
+
+On the Billing payment card, choosing **Credit** reveals a customer search:
+
+1. Type a name, mobile number, or nothing to list every account (up to eight).
+2. Each choice reads `Name · mobile · owes ₹X`.
+3. **Save · F8** posts the invoice and the ledger entry together.
+
+The desktop refuses a credit bill without a selected account with *"Search and
+select a credit customer before saving this bill."* Storage stays permissive for
+that combination so older callers and fixtures keep their behavior — a credit
+invoice with no `customer_id` simply leaves no balance.
+
+After the sale the picker clears and the Masters → Customers list is refreshed,
+so the new balance is visible immediately.
 
 ## Desktop screen
 

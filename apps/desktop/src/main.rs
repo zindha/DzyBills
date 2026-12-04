@@ -94,6 +94,8 @@ fn main() -> Result<()> {
     let stock_audits: Rc<RefCell<Vec<StockAuditRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let branches: Rc<RefCell<Vec<BranchRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let customers: Rc<RefCell<Vec<CustomerOutstanding>>> = Rc::new(RefCell::new(Vec::new()));
+    let billing_customers: Rc<RefCell<Vec<CustomerOutstanding>>> =
+        Rc::new(RefCell::new(Vec::new()));
     let sync_conflicts: Rc<RefCell<Vec<SyncConflict>>> = Rc::new(RefCell::new(Vec::new()));
     let remote_worker = remote_ui::install(&window, &database, &runtime, &session_user);
     let purchasing_worker = ui_support::install_purchasing(
@@ -781,6 +783,8 @@ fn main() -> Result<()> {
     let callback_bill = Rc::clone(&bill_lines);
     let callback_user = Rc::clone(&session_user);
     let callback_last_invoice = Rc::clone(&last_invoice);
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    let callback_customers = Rc::clone(&customers);
     window.on_complete_bill(
         move |customer_name,
               customer_phone,
@@ -799,15 +803,38 @@ fn main() -> Result<()> {
                 return;
             }
 
+            let payment_mode = payment_mode_from_index(payment_index);
+            // A credit sale must name the account it lands on; otherwise the
+            // bill would post with no balance and silently lose the udhaar.
+            let customer_id = if payment_mode == PaymentMode::Credit {
+                let selected = usize::try_from(window.get_billing_customer_index())
+                    .ok()
+                    .and_then(|index| {
+                        callback_billing_customers
+                            .borrow()
+                            .get(index)
+                            .map(|customer| customer.customer_id.clone())
+                    });
+                let Some(customer_id) = selected else {
+                    window.set_status_message("".into());
+                    window.set_error_message(
+                        "Search and select a credit customer before saving this bill.".into(),
+                    );
+                    return;
+                };
+                Some(customer_id)
+            } else {
+                None
+            };
             let draft = InvoiceDraft {
-                customer_id: None,
+                customer_id,
                 customer_name: optional_text(&customer_name),
                 customer_phone: optional_text(&customer_phone),
                 patient_address: optional_text(&patient_address),
                 doctor_name: optional_text(&doctor_name),
                 prescriber_registration_number: optional_text(&prescriber_registration),
                 prescription_number: optional_text(&prescription_number),
-                payment_mode: payment_mode_from_index(payment_index),
+                payment_mode,
                 lines: cart
                     .iter()
                     .map(|line| SaleLineDraft {
@@ -842,6 +869,24 @@ fn main() -> Result<()> {
                     );
                     callback_bill.borrow_mut().clear();
                     clear_bill_display(&window);
+                    window.set_billing_customer_query("".into());
+                    window.set_billing_customer_index(-1);
+                    window.set_billing_customer_choices(ModelRc::new(VecModel::from(Vec::<
+                        slint::SharedString,
+                    >::new(
+                    ))));
+                    if payment_mode == PaymentMode::Credit {
+                        // The account balance just changed; keep the Masters
+                        // list truthful without waiting for its own refresh.
+                        if let Err(message) = refresh_customers(
+                            &window,
+                            &callback_database,
+                            &callback_runtime,
+                            &callback_customers,
+                        ) {
+                            window.set_error_message(message.into());
+                        }
+                    }
                     if let Err(message) = refresh_inventory(
                         &window,
                         &callback_database,
@@ -1934,6 +1979,51 @@ fn main() -> Result<()> {
         ) {
             window.set_error_message(message.into());
         }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    window.on_search_billing_customers(move |query| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Ok(records) = callback_runtime.block_on(callback_database.customer_outstandings(true))
+        else {
+            window.set_error_message("Could not load customer accounts.".into());
+            return;
+        };
+        let needle = query.trim().to_lowercase();
+        let mut matches: Vec<CustomerOutstanding> = records
+            .into_iter()
+            .filter(|customer| {
+                needle.is_empty()
+                    || customer.name.to_lowercase().contains(&needle)
+                    || customer.phone.contains(&needle)
+            })
+            .collect();
+        matches.truncate(8);
+        let choices = matches
+            .iter()
+            .map(|customer| {
+                let phone = if customer.phone.is_empty() {
+                    "no mobile"
+                } else {
+                    customer.phone.as_str()
+                };
+                format!(
+                    "{} · {} · owes {}",
+                    customer.name,
+                    phone,
+                    money_text(customer.outstanding)
+                )
+                .into()
+            })
+            .collect::<Vec<slint::SharedString>>();
+        window.set_billing_customer_choices(ModelRc::new(VecModel::from(choices)));
+        window.set_billing_customer_index(if matches.is_empty() { -1 } else { 0 });
+        *callback_billing_customers.borrow_mut() = matches;
     });
 
     let weak_window = window.as_weak();

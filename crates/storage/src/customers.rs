@@ -716,4 +716,20 @@ mod tests {
         assert_eq!(statement.entries.len(), 0);
         assert_eq!(statement.outstanding, Money::ZERO);
     }
+
+    #[tokio::test]
+    async fn credit_invoice_without_a_customer_posts_no_ledger_entry() {
+        let (_directory, database, medicine_id, customer_id) = configured_database().await;
+
+        // Legacy behavior: a credit bill with no customer keeps working but
+        // creates no account balance. The desktop blocks this case; storage
+        // stays permissive so older callers and fixtures keep their result.
+        let mut bill = credit_bill(&medicine_id, 1, &customer_id);
+        bill.customer_id = None;
+        database.create_invoice(&bill, None).await.unwrap();
+
+        let statement = database.customer_statement(&customer_id).await.unwrap();
+        assert_eq!(statement.entries.len(), 0);
+        assert_eq!(statement.outstanding, Money::ZERO);
+    }
 }
