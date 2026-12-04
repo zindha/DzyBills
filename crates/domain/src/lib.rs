@@ -36,8 +36,9 @@ pub use inventory::{
 pub use labels::{Label, LabelError, render_label_svg};
 pub use ledger::{DailyLedgerSummary, SignatureMethod};
 pub use printing::{
-    PrescriptionSheet, PrintSettings, PrintSettingsError, Receipt, ReceiptLine, RegisterEntry,
-    render_prescription_sheet, render_receipt, render_receipt_with_options,
+    PrescriptionSheet, PrintOutput, PrintSettings, PrintSettingsError, Receipt, ReceiptLine,
+    RegisterEntry, encode_receipt_escpos_text, render_prescription_sheet, render_receipt,
+    render_receipt_escpos, render_receipt_with_options,
 };
 pub use purchase_bills::{PurchaseBillDraft, PurchaseBillError, PurchaseBillLineDraft};
 pub use purchasing::{

@@ -12,12 +12,13 @@ use dzybills_bridge::{BridgeConfig, BridgeHandle, MobileDevice, start_bridge};
 use dzybills_domain::{
     BranchDraft, BusinessDate, CrossBranchReport, CustomerDraft, DrugSchedule, InvoiceDraft, Label,
     MEDICINE_CSV_HEADER, MedicineDraft, Money, OnboardingDraft, PackConfiguration, PaymentMode,
-    Permission, PrescriptionSheet, PrintSettings, PurchaseBillDraft, PurchaseOrderDraft,
-    PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt, ReceiptLine, RegisterEntry, ReportFilter,
-    Role, SaleLineDraft, SignatureMethod, StockAuditDraft, StockAuditLineDraft, StockReceipt,
-    SupplierDraft, SupplierPaymentDraft, SupplierPaymentMode, SyncConflict, SyncConflictResolution,
-    TerminalDraft, UserDraft, parse_medicine_csv, permits_any, render_label_svg,
-    render_prescription_sheet, render_receipt_with_options,
+    Permission, PrescriptionSheet, PrintOutput, PrintSettings, PurchaseBillDraft,
+    PurchaseOrderDraft, PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt, ReceiptLine,
+    RegisterEntry, ReportFilter, Role, SaleLineDraft, SignatureMethod, StockAuditDraft,
+    StockAuditLineDraft, StockReceipt, SupplierDraft, SupplierPaymentDraft, SupplierPaymentMode,
+    SyncConflict, SyncConflictResolution, TerminalDraft, UserDraft, parse_medicine_csv,
+    permits_any, render_label_svg, render_prescription_sheet, render_receipt_escpos,
+    render_receipt_with_options,
 };
 use dzybills_storage::{
     ActiveBranch, AuditEntry, AuditFilter, BranchRecord, CompletedInvoice, CustomerOutstanding,
@@ -29,6 +30,7 @@ use dzybills_storage::{
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
 
+mod printer;
 mod remote_ui;
 mod ui_support;
 
@@ -5527,6 +5529,40 @@ fn install_print_settings(
             Err(message) => ui.set_error(message.into()),
         }
     });
+    let weak = window.as_weak();
+    window.global::<PrintUi>().on_test_print(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let ui = window.global::<PrintUi>();
+        ui.set_success("".into());
+        let settings = match print_settings_from_form(&window) {
+            Ok(settings) => settings,
+            Err(message) => {
+                ui.set_error(message.into());
+                return;
+            }
+        };
+        if settings.output == PrintOutput::TextFile {
+            ui.set_error("Choose Windows printer or Network printer before testing.".into());
+            return;
+        }
+        let bytes = render_receipt_escpos(&ui_support::sample_receipt(), &settings);
+        match printer::print_raw(&settings, &bytes) {
+            Ok(target) => ui.set_success(
+                format!(
+                    "Test receipt sent to {} ({} {}).",
+                    target.label(),
+                    settings.copies,
+                    if settings.copies == 1 {
+                        "copy"
+                    } else {
+                        "copies"
+                    }
+                )
+                .into(),
+            ),
+            Err(message) => ui.set_error(format!("Test print failed: {message}").into()),
+        }
+    });
 }
 
 fn apply_print_settings(window: &MainWindow, settings: &PrintSettings) {
@@ -5543,11 +5579,29 @@ fn apply_print_settings(window: &MainWindow, settings: &PrintSettings) {
     ui.set_paper_width(settings.paper_width_chars.to_string().into());
     ui.set_copies(settings.copies.to_string().into());
     ui.set_auto_print(settings.auto_print);
+    ui.set_output_mode(settings.output.code().into());
+    ui.set_printer_name(settings.printer_name.clone().into());
+    ui.set_network_host(settings.network_host.clone().into());
+    ui.set_network_port(settings.network_port.to_string().into());
+    ui.set_cut_paper(settings.cut_paper);
+    ui.set_open_cash_drawer(settings.open_cash_drawer);
     ui.set_loaded(true);
 }
 
 fn print_settings_from_form(window: &MainWindow) -> Result<PrintSettings, String> {
     let ui = window.global::<PrintUi>();
+    let output = PrintOutput::from_code(&ui.get_output_mode())
+        .ok_or_else(|| "Choose a receipt destination.".to_owned())?;
+    let network_port = match output {
+        PrintOutput::NetworkPrinter => ui
+            .get_network_port()
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| "Network port must be a whole number from 1 to 65535.".to_owned())?,
+        PrintOutput::TextFile | PrintOutput::WindowsPrinter => {
+            ui.get_network_port().trim().parse::<u16>().unwrap_or(9100)
+        }
+    };
     ui_support::parse_print_settings(
         PrintSettings {
             pharmacy_name: ui.get_pharmacy_name().to_string(),
@@ -5562,6 +5616,12 @@ fn print_settings_from_form(window: &MainWindow) -> Result<PrintSettings, String
             paper_width_chars: 42,
             copies: 1,
             auto_print: ui.get_auto_print(),
+            output,
+            printer_name: ui.get_printer_name().to_string(),
+            network_host: ui.get_network_host().to_string(),
+            network_port,
+            cut_paper: ui.get_cut_paper(),
+            open_cash_drawer: ui.get_open_cash_drawer(),
         },
         &ui.get_paper_width(),
         &ui.get_copies(),
@@ -5594,13 +5654,36 @@ enum ReceiptTrigger {
 }
 
 struct ReceiptOutput {
-    path: PathBuf,
+    delivery: ReceiptDelivery,
     copies: u8,
+}
+
+enum ReceiptDelivery {
+    TextFile(PathBuf),
+    Printer(String),
 }
 
 impl ReceiptOutput {
     fn message(&self, automatic: bool) -> String {
-        ui_support::receipt_output_message(&self.path.display().to_string(), self.copies, automatic)
+        match &self.delivery {
+            ReceiptDelivery::TextFile(path) => ui_support::receipt_output_message(
+                &path.display().to_string(),
+                self.copies,
+                automatic,
+            ),
+            ReceiptDelivery::Printer(target) => {
+                let action = if automatic {
+                    "automatically sent"
+                } else {
+                    "sent"
+                };
+                let copies = if self.copies == 1 { "copy" } else { "copies" };
+                format!(
+                    "Receipt {action} to {target} as raw ESC/POS. {} {copies} submitted; no Notepad window opened.",
+                    self.copies
+                )
+            }
+        }
     }
 }
 
@@ -5655,6 +5738,15 @@ fn print_receipt(
             })
             .collect(),
     };
+    if settings.output != PrintOutput::TextFile {
+        let bytes = render_receipt_escpos(&receipt, &settings);
+        let target = printer::print_raw(&settings, &bytes)
+            .map_err(|error| format!("Receipt printing failed: {error}"))?;
+        return Ok(Some(ReceiptOutput {
+            delivery: ReceiptDelivery::Printer(target.label()),
+            copies: settings.copies,
+        }));
+    }
     let file_name = format!("{}.txt", safe_file_name(&completed.invoice.invoice_number));
     let path = write_and_open(
         "receipts",
@@ -5662,7 +5754,7 @@ fn print_receipt(
         &render_receipt_with_options(&receipt, &settings),
     )?;
     Ok(Some(ReceiptOutput {
-        path,
+        delivery: ReceiptDelivery::TextFile(path),
         copies: settings.copies,
     }))
 }

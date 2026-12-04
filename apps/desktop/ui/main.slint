@@ -264,6 +264,12 @@ export global PrintUi {
     in-out property <string> paper-width: "42";
     in-out property <string> copies: "1";
     in-out property <bool> auto-print: false;
+    in-out property <string> output-mode: "text_file";
+    in-out property <string> printer-name;
+    in-out property <string> network-host;
+    in-out property <string> network-port: "9100";
+    in-out property <bool> cut-paper: true;
+    in-out property <bool> open-cash-drawer: false;
     in-out property <bool> loaded: false;
     in-out property <bool> editable: false;
     in-out property <string> error;
@@ -272,6 +278,7 @@ export global PrintUi {
     callback load();
     callback preview();
     callback save();
+    callback test-print();
 }
 
 component PrintMultiline inherits Rectangle {
@@ -324,7 +331,7 @@ component PrintOptions inherits Card {
             CheckBox { text: "GST breakup"; checked <=> PrintUi.show-gst-breakup; enabled: PrintUi.loaded && PrintUi.editable; toggled => { PrintUi.preview(); } }
         }
         HorizontalLayout { spacing: 8px;
-            Text { text: "Width (characters)"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: "Text wrap · 32 ≈ 58 mm, 42 ≈ 80 mm"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
             for width in ["32", "42", "58"]: ActionButton { text: width; selected: PrintUi.paper-width == width; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.paper-width = width; PrintUi.preview(); } }
         }
         HorizontalLayout { spacing: 8px;
@@ -333,6 +340,35 @@ component PrintOptions inherits Card {
         }
         CheckBox { text: "Auto-print · open receipt after Save bill"; checked <=> PrintUi.auto-print; enabled: PrintUi.loaded && PrintUi.editable; toggled => { PrintUi.preview(); } }
         Text { text: "Text-file output only. Choose printer and copies in Notepad's print dialog. No printer job is submitted automatically."; color: ClinicalPalette.muted; font-size: 11px; wrap: word-wrap; }
+    }
+}
+
+component PrintDelivery inherits Card {
+    min-width: 0px;
+    VerticalLayout { padding: 14px; spacing: 6px;
+        Text { text: "Delivery"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+        Text { text: "Text file keeps the operator print dialog. Windows and network modes submit raw ESC/POS bytes directly."; color: ClinicalPalette.muted; font-size: 11px; wrap: word-wrap; }
+        HorizontalLayout { spacing: 8px;
+            ActionButton { text: "Text file"; selected: PrintUi.output-mode == "text_file"; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.output-mode = "text_file"; PrintUi.preview(); } }
+            ActionButton { text: "Windows printer"; selected: PrintUi.output-mode == "windows_printer"; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.output-mode = "windows_printer"; PrintUi.preview(); } }
+            ActionButton { text: "Network printer"; selected: PrintUi.output-mode == "network_printer"; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.output-mode = "network_printer"; PrintUi.preview(); } }
+        }
+        if PrintUi.output-mode == "windows_printer": VerticalLayout { padding: 0px; spacing: 4px;
+            Text { text: "Printer queue name · blank uses the Windows default"; color: ClinicalPalette.muted; font-size: Type.caption; }
+            Entry { text <=> PrintUi.printer-name; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
+        }
+        if PrintUi.output-mode == "network_printer": VerticalLayout { padding: 0px; spacing: 4px;
+            Text { text: "Printer host or IPv4 and raw port · normally 9100"; color: ClinicalPalette.muted; font-size: Type.caption; }
+            HorizontalLayout { spacing: 8px;
+                Entry { text <=> PrintUi.network-host; horizontal-stretch: 1; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
+                Entry { width: 90px; text <=> PrintUi.network-port; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
+            }
+        }
+        if PrintUi.output-mode != "text_file": HorizontalLayout { spacing: 12px;
+            CheckBox { text: "Cut paper"; checked <=> PrintUi.cut-paper; enabled: PrintUi.loaded && PrintUi.editable; toggled => { PrintUi.preview(); } }
+            CheckBox { text: "Kick cash drawer"; checked <=> PrintUi.open-cash-drawer; enabled: PrintUi.loaded && PrintUi.editable; toggled => { PrintUi.preview(); } }
+        }
+        Text { text: "Direct modes print English ASCII; ₹ becomes Rs. and unsupported Tamil glyphs become ?. Test print uses the sample receipt."; color: ClinicalPalette.muted; font-size: 11px; wrap: word-wrap; }
     }
 }
 
@@ -354,6 +390,7 @@ component PrintSettingsPage inherits VerticalBox {
             Text { text: "Print settings"; color: ClinicalPalette.ink; font-size: Type.page; font-weight: 600; }
             Text { text: PrintUi.editable ? "Customize local customer receipts." : "Read only · an administrator can save changes."; color: ClinicalPalette.muted; font-size: Type.body; }
         }
+        ActionButton { text: "Test print"; enabled: PrintUi.loaded && PrintUi.output-mode != "text_file"; clicked => { PrintUi.test-print(); } }
         ActionButton { text: "Reload"; clicked => { PrintUi.load(); } }
         ActionButton { text: "Save settings"; primary: true; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.save(); } }
     }
@@ -363,6 +400,7 @@ component PrintSettingsPage inherits VerticalBox {
         VerticalBox { padding: 0px; spacing: 12px; min-width: 0px; horizontal-stretch: 1;
             if PrintUi.loaded: PrintIdentity { }
             if PrintUi.loaded: PrintOptions { }
+            if PrintUi.loaded: PrintDelivery { }
         }
         // 58 columns at 11px Consolas need a real minimum reading width.
         if PrintUi.loaded: PrintPreview { width: 396px; horizontal-stretch: 0; }

@@ -14,6 +14,54 @@ const MAX_PHARMACY_NAME_LENGTH: usize = 120;
 const MAX_ADDRESS_LENGTH: usize = 240;
 const MAX_GSTIN_LENGTH: usize = 15;
 const MAX_FOOTER_LENGTH: usize = 500;
+const MAX_PRINTER_NAME_LENGTH: usize = 120;
+const MAX_PRINTER_HOST_LENGTH: usize = 253;
+
+/// A physical destination for a rendered receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintOutput {
+    /// Write a text file and open it in Notepad, as earlier builds did.
+    #[default]
+    TextFile,
+    /// Submit raw ESC/POS bytes to a Windows printer queue.
+    WindowsPrinter,
+    /// Send raw ESC/POS bytes to a network printer on TCP port 9100 by default.
+    NetworkPrinter,
+}
+
+impl PrintOutput {
+    /// Returns the stable settings/UI code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::TextFile => "text_file",
+            Self::WindowsPrinter => "windows_printer",
+            Self::NetworkPrinter => "network_printer",
+        }
+    }
+
+    /// Returns a human-readable destination label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::TextFile => "Text file",
+            Self::WindowsPrinter => "Windows printer",
+            Self::NetworkPrinter => "Network printer",
+        }
+    }
+
+    /// Parses a stable settings/UI code.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "text_file" => Some(Self::TextFile),
+            "windows_printer" => Some(Self::WindowsPrinter),
+            "network_printer" => Some(Self::NetworkPrinter),
+            _ => None,
+        }
+    }
+}
 
 /// A validation failure for persisted receipt customization.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -32,6 +80,12 @@ pub enum PrintSettingsError {
     /// The requested copy count is outside the supported range.
     #[error("copies must be between 1 and 3")]
     InvalidCopies,
+    /// Network output was selected without a host.
+    #[error("a network printer host is required")]
+    MissingPrinterHost,
+    /// The network port cannot be used.
+    #[error("network printer port must be between 1 and 65535")]
+    InvalidPrinterPort,
 }
 
 /// Persisted options controlling customer receipt presentation and print behavior.
@@ -66,6 +120,18 @@ pub struct PrintSettings {
     pub copies: u8,
     /// Whether a print client should start printing automatically.
     pub auto_print: bool,
+    /// Where rendered receipts are delivered.
+    pub output: PrintOutput,
+    /// Windows printer queue name; empty selects the default printer.
+    pub printer_name: String,
+    /// Network printer host name or IPv4 address.
+    pub network_host: String,
+    /// Network printer raw-print port, normally 9100.
+    pub network_port: u16,
+    /// Whether ESC/POS output cuts the paper after the receipt.
+    pub cut_paper: bool,
+    /// Whether ESC/POS output kicks the cash drawer after the receipt.
+    pub open_cash_drawer: bool,
 }
 
 impl Default for PrintSettings {
@@ -83,6 +149,12 @@ impl Default for PrintSettings {
             paper_width_chars: 42,
             copies: 1,
             auto_print: false,
+            output: PrintOutput::TextFile,
+            printer_name: String::new(),
+            network_host: String::new(),
+            network_port: 9100,
+            cut_paper: true,
+            open_cash_drawer: false,
         }
     }
 }
@@ -127,6 +199,26 @@ impl PrintSettings {
         }
         if !(1..=3).contains(&self.copies) {
             return Err(PrintSettingsError::InvalidCopies);
+        }
+        if self.printer_name.chars().count() > MAX_PRINTER_NAME_LENGTH {
+            return Err(PrintSettingsError::FieldTooLong {
+                field: "printer name",
+                max: MAX_PRINTER_NAME_LENGTH,
+            });
+        }
+        if self.network_host.chars().count() > MAX_PRINTER_HOST_LENGTH {
+            return Err(PrintSettingsError::FieldTooLong {
+                field: "network host",
+                max: MAX_PRINTER_HOST_LENGTH,
+            });
+        }
+        if self.output == PrintOutput::NetworkPrinter {
+            if self.network_host.trim().is_empty() {
+                return Err(PrintSettingsError::MissingPrinterHost);
+            }
+            if self.network_port == 0 {
+                return Err(PrintSettingsError::InvalidPrinterPort);
+            }
         }
         Ok(())
     }
@@ -331,6 +423,66 @@ pub fn render_receipt_with_options(receipt: &Receipt, settings: &PrintSettings) 
     out
 }
 
+/// Encodes a receipt as ESC/POS bytes for a thermal printer.
+///
+/// The text layout is exactly [`render_receipt_with_options`], with unsupported
+/// glyphs transliterated to ASCII because common thermal printers do not carry a
+/// Tamil or rupee font. The `TOTAL` line is bold and, when enabled, the ticket is
+/// cut and the cash drawer kicked.
+#[must_use]
+pub fn render_receipt_escpos(receipt: &Receipt, settings: &PrintSettings) -> Vec<u8> {
+    let settings = if settings.validate().is_ok() {
+        settings
+    } else {
+        &PrintSettings::default()
+    };
+    encode_receipt_escpos_text(&render_receipt_with_options(receipt, settings), settings)
+}
+
+/// Encodes already rendered receipt text as ESC/POS commands.
+#[must_use]
+pub fn encode_receipt_escpos_text(text: &str, settings: &PrintSettings) -> Vec<u8> {
+    const ESC: u8 = 0x1B;
+    const GS: u8 = 0x1D;
+    let mut out = Vec::with_capacity(text.len() + 64);
+    // Initialize and select PC437, the most widely available thermal code page.
+    out.extend_from_slice(&[ESC, b'@']);
+    out.extend_from_slice(&[ESC, b't', 0]);
+    for line in text.lines() {
+        if line.starts_with("TOTAL") {
+            out.extend_from_slice(&[ESC, b'E', 1]);
+            push_escpos_line(&mut out, line);
+            out.extend_from_slice(&[ESC, b'E', 0]);
+        } else {
+            push_escpos_line(&mut out, line);
+        }
+    }
+    // Feed clear of the print head before optional hardware actions.
+    out.extend_from_slice(&[ESC, b'd', 3]);
+    if settings.open_cash_drawer {
+        out.extend_from_slice(&[ESC, b'p', 0, 25, 250]);
+    }
+    if settings.cut_paper {
+        out.extend_from_slice(&[GS, b'V', 1]);
+    }
+    out
+}
+
+fn push_escpos_line(out: &mut Vec<u8>, line: &str) {
+    for ch in line.chars() {
+        match ch {
+            '₹' => out.extend_from_slice(b"Rs."),
+            '—' | '–' => out.push(b'-'),
+            '·' => out.push(b'.'),
+            '…' => out.extend_from_slice(b"..."),
+            '\t' => out.push(b' '),
+            ch if ch.is_ascii() && !ch.is_ascii_control() => out.push(ch as u8),
+            _ => out.push(b'?'),
+        }
+    }
+    out.push(b'\n');
+}
+
 /// Renders a printable prescription register sheet.
 #[must_use]
 pub fn render_prescription_sheet(sheet: &PrescriptionSheet) -> String {
@@ -423,8 +575,9 @@ mod tests {
     use crate::Money;
 
     use super::{
-        PrescriptionSheet, PrintSettings, Receipt, ReceiptLine, RegisterEntry,
-        render_prescription_sheet, render_receipt, render_receipt_with_options,
+        PrescriptionSheet, PrintOutput, PrintSettings, PrintSettingsError, Receipt, ReceiptLine,
+        RegisterEntry, encode_receipt_escpos_text, render_prescription_sheet, render_receipt,
+        render_receipt_escpos, render_receipt_with_options,
     };
 
     fn receipt() -> Receipt {
@@ -580,5 +733,82 @@ mod tests {
         assert!(text.contains("Patient   Meena"));
         assert!(text.contains("Reg. no.  TN-MC-1234"));
         assert!(text.contains("Medicine  Amoxicillin 500 [H1]"));
+    }
+
+    #[test]
+    fn escpos_output_initializes_bolds_totals_and_cuts() {
+        let bytes = render_receipt_escpos(&receipt(), &PrintSettings::default());
+        let text = String::from_utf8_lossy(&bytes);
+
+        assert!(bytes.starts_with(&[0x1B, b'@']));
+        assert!(text.contains("Dzy Pharmacy"));
+        // ₹ becomes Rs. because common thermal printers have no rupee glyph.
+        assert!(text.contains("Rs.600.00"));
+        assert!(!text.contains('₹'));
+        // Bold-on, TOTAL, bold-off.
+        assert!(text.contains("\u{1b}E\u{1}TOTAL"));
+        // Partial cut at the end.
+        assert!(bytes.ends_with(&[0x1D, b'V', 1]));
+    }
+
+    #[test]
+    fn escpos_hardware_actions_are_opt_in() {
+        let settings = PrintSettings {
+            cut_paper: false,
+            open_cash_drawer: true,
+            ..PrintSettings::default()
+        };
+        let bytes = encode_receipt_escpos_text("TOTAL    Rs.1.00\n", &settings);
+        let drawer = [0x1B, b'p', 0, 25, 250];
+
+        assert!(bytes.windows(drawer.len()).any(|window| window == drawer));
+        assert!(!bytes.ends_with(&[0x1D, b'V', 1]));
+    }
+
+    #[test]
+    fn print_output_codes_round_trip() {
+        for output in [
+            PrintOutput::TextFile,
+            PrintOutput::WindowsPrinter,
+            PrintOutput::NetworkPrinter,
+        ] {
+            assert_eq!(PrintOutput::from_code(output.code()), Some(output));
+        }
+        assert_eq!(PrintOutput::from_code("unknown"), None);
+    }
+
+    #[test]
+    fn network_output_requires_host_and_port() {
+        let mut settings = PrintSettings {
+            output: PrintOutput::NetworkPrinter,
+            network_host: "  ".to_owned(),
+            ..PrintSettings::default()
+        };
+        assert_eq!(
+            settings.validate(),
+            Err(PrintSettingsError::MissingPrinterHost)
+        );
+        settings.network_host = "192.168.1.50".to_owned();
+        settings.network_port = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(PrintSettingsError::InvalidPrinterPort)
+        );
+        settings.network_port = 9100;
+        assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn stored_settings_without_printer_fields_keep_old_defaults() {
+        let settings: PrintSettings = serde_json::from_str(
+            r#"{"paper_width_chars":58,"copies":2,"auto_print":true,"footer_terms":"Old terms"}"#,
+        )
+        .unwrap();
+
+        assert_eq!(settings.output, PrintOutput::TextFile);
+        assert_eq!(settings.network_port, 9100);
+        assert!(settings.cut_paper);
+        assert!(!settings.open_cash_drawer);
+        assert_eq!(settings.footer_terms, "Old terms");
     }
 }

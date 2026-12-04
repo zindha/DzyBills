@@ -70,6 +70,8 @@ pub(super) fn parse_print_settings(
     settings.address = settings.address.trim().to_owned();
     settings.gstin = settings.gstin.as_deref().and_then(crate::optional_text);
     settings.footer_terms = settings.footer_terms.trim().to_owned();
+    settings.printer_name = settings.printer_name.trim().to_owned();
+    settings.network_host = settings.network_host.trim().to_owned();
     settings.validate().map_err(|error| error.to_string())?;
     Ok(settings)
 }
@@ -135,7 +137,42 @@ pub(super) fn audit_entity_label(entity_type: &str, entity_id: &str) -> String {
 #[cfg(test)]
 mod dashboard_print_tests {
     use super::*;
-    use dzybills_domain::{DashboardMedicine, PaymentSplit, PrintSettings};
+    use dzybills_domain::{DashboardMedicine, PaymentSplit, PrintOutput, PrintSettings};
+
+    #[test]
+    fn printer_form_fields_round_trip_and_require_a_network_target() {
+        let settings = parse_print_settings(
+            PrintSettings {
+                output: PrintOutput::NetworkPrinter,
+                printer_name: "  ".to_owned(),
+                network_host: "  192.168.1.50 ".to_owned(),
+                network_port: 9100,
+                cut_paper: false,
+                open_cash_drawer: true,
+                ..PrintSettings::default()
+            },
+            "42",
+            "2",
+        )
+        .unwrap();
+        assert_eq!(settings.network_host, "192.168.1.50");
+        assert_eq!(settings.printer_name, "");
+        assert!(!settings.cut_paper && settings.open_cash_drawer);
+
+        let missing_host = PrintSettings {
+            output: PrintOutput::NetworkPrinter,
+            ..PrintSettings::default()
+        };
+        assert!(parse_print_settings(missing_host, "42", "1").is_err());
+
+        let zero_port = PrintSettings {
+            output: PrintOutput::NetworkPrinter,
+            network_host: "192.168.1.50".to_owned(),
+            network_port: 0,
+            ..PrintSettings::default()
+        };
+        assert!(parse_print_settings(zero_port, "42", "1").is_err());
+    }
 
     #[test]
     fn text_output_reports_requested_copies_without_claiming_a_printer_job() {

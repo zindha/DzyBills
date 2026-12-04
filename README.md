@@ -8,7 +8,7 @@ The current Step 3b slice provides:
 
 - A Windows desktop shell built with Rust and Slint.
 - A real-data Home dashboard with today's sales/bills/units/average, discounts/GST, payment split, returns and purchases, top five medicines, current stock valuation and separate expiry/out-of-stock counters. See [dashboard point-outs](docs/dashboard.md).
-- Admin → Print settings with a permission-aware form and live sample receipt preview, 32/42/58-character wrapping, visibility/footer options and saved copy/automatic-opening preferences. Receipts are text files opened in Notepad; printer and physical copies are chosen manually. See [print customization](docs/print-customization.md).
+- Admin → Print settings with a permission-aware form, live sample receipt preview, 32/42/58-character wrapping, visibility/footer options, print copies and automatic printing. Delivery can stay a text file opened in Notepad, submit raw ESC/POS to a named Windows printer queue, or stream raw ESC/POS to a network printer on port 9100, with optional paper cut and cash-drawer pulse; a test print uses the sample. See [print customization](docs/print-customization.md).
 - Desktop Mobile purchase review: inspect local page/OCR evidence, explicitly map and correct receipt lines, then approve a purchase post or discard with a reason, with duplicate and stale-status recovery. See [mobile review](docs/mobile-bridge.md#desktop-evidence-review-and-approved-posting-phase-2).
 - First-run pharmacy onboarding and local sign-in.
 - Tenant → branch → terminal identity creation.
@@ -66,7 +66,7 @@ The workspace requires Rust 1.85 or newer.
 cargo run -p dzybills-desktop
 ```
 
-The local database is created under `%LOCALAPPDATA%\DzyBills\dzybills.sqlite` on Windows. Printable receipts, register sheets, GST exports, and barcode labels are written under `%LOCALAPPDATA%\DzyBills\receipts`, `\registers`, `\exports`, and `\labels`, then opened for printing. Medicine imports read `%LOCALAPPDATA%\DzyBills\import\medicines.csv`; the app creates a template there when the file is missing.
+The local database is created under `%LOCALAPPDATA%\DzyBills\dzybills.sqlite` on Windows. Text-file receipts, register sheets, GST exports, and barcode label SVGs are written under `%LOCALAPPDATA%\DzyBills\receipts`, `\registers`, `\exports`, and `\labels`, then opened for printing. Direct Windows/network printer modes send raw ESC/POS instead of writing a text file. Medicine imports read `%LOCALAPPDATA%\DzyBills\import\medicines.csv`; the app creates a template there when the file is missing.
 
 ## Verification
 
@@ -80,7 +80,7 @@ cargo clippy -p dzybills-bridge --all-targets --offline -- -D warnings
 cargo build -p dzybills-desktop --offline
 ```
 
-All seven commands exit 0 with `-j1`; the workspace suite reports **307 passed,
+All seven commands exit 0 with `-j1`; the workspace suite reports **338 passed,
 0 failed, 0 ignored**. STEP 3a gate logs are in `docs/ui/step3a-gates/`; see the
 [STEP 3a verification record](docs/ui/step3a-verification.md).
 

@@ -10,8 +10,8 @@ the next starts.
 
 | # | Set | Status |
 |---|-----|--------|
-| 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Complete** — `bf6c67f` backend, `b0ab72d` Masters page, this commit adds the Billing picker. |
-| 2 | Thermal receipt printing (ESC/POS) + label printing | Pending |
+| 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Functional** — backend/UI landed; native capture of screen 17 and the Billing credit block still pending. |
+| 2 | Thermal receipt printing (ESC/POS) + label printing | **Functional** — ESC/POS over Windows spooler/network 9100; hardware verification and direct label languages pending. |
 | 3 | Offers / schemes / free quantity / loyalty | Pending |
 | 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | Pending |
 | 5 | Backup / restore | Pending |
@@ -45,6 +45,35 @@ the Masters list. Verified by the new
 `credit_invoice_without_a_customer_posts_no_ledger_entry` storage test and the
 full suite.
 
+## Set 2 detail
+
+Landed:
+- `PrintOutput` (`text_file`, `windows_printer`, `network_printer`) plus
+  `printer_name`, `network_host`, `network_port`, `cut_paper` and
+  `open_cash_drawer` in `PrintSettings`; missing fields keep old defaults.
+- `render_receipt_escpos` and `encode_receipt_escpos_text` in
+  `crates/domain/src/printing.rs`: init, PC437, wrapped text, bold `TOTAL`,
+  feed, optional drawer pulse and partial cut. `₹` becomes `Rs.`; unsupported
+  glyphs become `?`.
+- Windows raw spooler transport (`winspool` via `windows-sys`) and TCP 9100
+  network transport; copies share one job/connection.
+- Print settings **Delivery** card, printer/host/port fields, cut/drawer
+  switches and a sample **Test print**.
+- Billing print and auto-print follow the selected destination; text-file mode
+  keeps the prior Notepad flow.
+
+Label printing remains the existing Code 39 SVG rendered into
+`%LOCALAPPDATA%\DzyBills\labels` and opened through the OS print dialog. Direct
+TSPL/ZPL label-printer commands are not implemented.
+
+Verification boundary: no physical thermal printer was attached. The Windows
+spooler path compiles and uses `winspool` raw jobs but has not printed on
+hardware. The network path was exercised only against a loopback TCP listener
+(two copies on one connection), not a real printer. Network connect and write
+timeouts are 2 seconds so a dead printer does not hold the billing counter for
+the OS default. `paper_width_chars` is a text wrap width, not millimetres: use
+32 on 58 mm paper and 42 on 80 mm paper.
+
 ## Decisions
 - Outstanding is derived by summing signed ledger entries, never stored, so
   partial statements stay consistent and no reconciliation job is needed.
@@ -61,7 +90,10 @@ full suite.
 | `StorageError` lacks `PartialEq` for test assertions | 1 | Used `matches!` / `is_ok()` instead. |
 | `PaymentMode` unused in `customers.rs`, missing in `billing.rs` | 1 | Removed from one, imported in the other. |
 | Bulk-edit script re-encoded `₹`, `—`, `…`, `·` in `main.rs` (CP1252 round-trip) | 1 | Restored `main.rs` from the baseline commit with `git checkout --` and re-applied the two `customer_id` lines with the edit tool. Lesson: never bulk-rewrite non-ASCII files through shell string APIs. |
+| `OpenPrinterW` unresolved under `Win32_Graphics_Printing` | 1 | `windows-sys` gates it behind `Win32_Graphics_Gdi`; enabled that feature. |
+| Network test refused the second copy | 1 | The test accepted one connection; the transport now writes all copies on one connection. |
+| Drawer-pulse assertion failed through `from_utf8_lossy` | 1 | `0xFA` is not UTF-8; assert on the raw byte window instead. |
 
 ## Next Step
-Capture screen 17 and the Billing credit block natively, then start Set 2
-(thermal ESC/POS receipt printing and label printing).
+Set 3: offers, schemes, free quantity, and loyalty. Set 1 still needs native
+capture of screen 17 and the Billing credit block.

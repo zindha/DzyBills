@@ -1,6 +1,13 @@
 # Progress log
 
 ## 2026-12-05
+- Set 2 landed: direct ESC/POS receipts over the Windows spooler or TCP 9100,
+  with destination settings, cut/cash-drawer controls, test print, and
+  auto-print integration. Text-file mode remains the default and keeps Notepad.
+  Labels remain Code 39 SVG. Gates: fmt clean, workspace **338 passed**, clippy
+  domain+storage exit 0. Verification boundary: no physical printer attached;
+  Windows spooler is compile-only and network raw printing was tested against a
+  loopback TCP listener only.
 - Set 1c landed in `2039a67`, completing Set 1: Billing's **Credit** mode shows a
   customer search (`Name · mobile · owes ₹X`, at most eight), refuses to save
   without a selection, posts invoice + ledger atomically, then clears the picker

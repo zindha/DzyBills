@@ -9,10 +9,11 @@ lack **Administer**. **Save settings** validates and writes through
 error. **Reload** discards unsaved form edits and loads the persisted values.
 
 The form exposes pharmacy name, multiline address, GSTIN, multiline footer/terms,
-five visibility switches, 32/42/58-character width, 1–3 requested copies and
-auto-print. Blank identity fields retain the receipt's values. Text lengths,
-whole-number copies and supported widths use the domain validation limits.
-Invalid edits clear the live preview and cannot be saved.
+five visibility switches, 32/42/58-character width, 1–3 requested copies,
+auto-print, and a **Delivery** card for text-file, Windows-printer, or
+network-printer output. Blank identity fields retain the receipt's values. Text
+lengths, whole-number copies and supported widths use the domain validation
+limits. Invalid edits clear the live preview and cannot be saved.
 
 The adjacent **Live receipt preview** uses `render_receipt_with_options` on an
 explicitly marked synthetic sample. “Sample patient”, “Sample prescriber”,
@@ -22,27 +23,51 @@ change actual line wrapping, and the visibility switches and footer alter that
 same output. The page uses the shell scroll, including for long sample terms.
 
 Native fixture views: [1280×900 settings](ui/print-settings-1280x900.png) and
-[1180×820 settings](ui/print-settings-1180x820.png). The live form shows a labelled
-sample, and its widths can differ from the last saved value until **Save settings**.
+[1180×820 settings](ui/print-settings-1180x820.png). These captures predate the
+**Delivery** card but still show the identity, visibility, width, copies and
+preview controls. The live form shows a labelled sample, and its widths can
+differ from the last saved value until **Save settings**.
 
-## Text-file delivery and auto-print
+## Delivery, ESC/POS, and auto-print
 
-**Billing → Print last bill** reloads settings using the signed-in actor, renders
-the last saved bill, writes one `.txt` under
-`%LOCALAPPDATA%\DzyBills\receipts`, and opens it in Notepad. Width, pharmacy identity,
-visibility and footer are applied to that actual file. A denied settings read
-is reported rather than bypassed; the storage read requires **ViewReports**.
+**Delivery** selects one of three destinations:
 
-With **Auto-print · open receipt after Save bill** enabled, a successful sale by
-a user with Reports permission automatically creates and opens that text file.
-The default `false` retains the existing explicit **Print last bill** action.
-Saving a sale without Reports permission does not attempt automatic output.
+- **Text file** preserves the earlier behavior: one `.txt` under
+  `%LOCALAPPDATA%\DzyBills\receipts`, opened in Notepad, with printer and copies
+  chosen in the print dialog.
+- **Windows printer** submits raw ESC/POS bytes to a named Windows spooler queue.
+  A blank queue name resolves the current Windows default printer.
+- **Network printer** sends raw ESC/POS bytes over TCP to a host and port,
+  normally port `9100`.
 
-This client does **not** submit a physical printer job or duplicate physical
-copies. It writes and opens one receipt file. The saved `copies` value is reported
-as a requested count in the output status; the operator chooses the printer and
-copy count in Notepad's print dialog. The screen and success message state this
-limit explicitly. No real printer or print-spooler integration is claimed.
+The raw modes initialize the printer, select PC437, print the same wrapped text
+as the preview, bold the `TOTAL` line, feed, optionally kick the cash drawer, and
+optionally cut the ticket. The configured `copies` value is submitted as real
+copies in one job. **Test print** sends the sample receipt through the current
+form values without saving them. Common thermal printers have no rupee or Tamil
+font, so `₹` is transliterated to `Rs.` and unsupported glyphs become `?`; the
+text preview remains Unicode.
+
+**Billing → Print last bill** reloads settings using the signed-in actor and
+uses the selected destination. With **Auto-print · print receipt after Save
+bill** enabled, a successful sale by a user with Reports permission prints or
+opens the receipt automatically. Saving a sale without Reports permission does
+not attempt automatic output. A denied settings read is reported rather than
+bypassed; the storage read requires **ViewReports**.
+
+Text-file mode still does not submit a printer job; the operator chooses the
+printer and copy count in Notepad. The success message names the actual
+destination, and no physical output is claimed when the operating system
+rejects the job.
+
+**Verification boundary.** No physical thermal printer was attached. The
+Windows spooler transport compiles and submits a `RAW` job but has not printed
+on hardware. The network transport was exercised only against a loopback TCP
+listener (two copies over one connection), not against a real printer. Network
+connect and write timeouts are 2 seconds. `paper_width_chars` is a text wrap
+width, not millimetres: 32 characters suits 58 mm paper and 42 suits 80 mm
+paper. Verify alignment, cut, drawer pulse, and the printer's code page on the
+actual device before relying on them at the counter.
 
 Receipt customization is stored as JSON under the `app_settings` key
 `print_settings`. The domain type is `PrintSettings` and the storage methods
@@ -74,11 +99,18 @@ return `PrintSettings::default()` without crashing or rewriting the raw value.
 | `paper_width_chars` | `42`; only `32`, `42`, and `58` are accepted |
 | `copies` | `1`; only `1..=3` are accepted |
 | `auto_print` | `false` |
+| `output` | `text_file`; also `windows_printer` and `network_printer` |
+| `printer_name` | Empty selects the Windows default printer; max 120 characters |
+| `network_host` | Required for `network_printer`; max 253 characters |
+| `network_port` | `9100`; required and non-zero for `network_printer` |
+| `cut_paper` | `true` for raw ESC/POS output |
+| `open_cash_drawer` | `false`; sends the ESC/POS drawer pulse |
 
 `copies` and `auto_print` are print-behavior values. They are intentionally not
 used to duplicate text in `render_receipt_with_options`. The compatibility
 wrapper `render_receipt(&receipt)` uses these defaults and retains the existing
-receipt fields.
+receipt fields. Older stored settings without the printer fields load with
+`text_file`, port `9100`, cutting enabled, and no drawer pulse.
 
 ## Rendering
 
