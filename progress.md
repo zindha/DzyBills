@@ -1,6 +1,16 @@
 # Progress log
 
 ## 2026-12-05
+- Set 1c landed in `2039a67`, completing Set 1: Billing's **Credit** mode shows a
+  customer search (`Name · mobile · owes ₹X`, at most eight), refuses to save
+  without a selection, posts invoice + ledger atomically, then clears the picker
+  and refreshes the Masters list.
+- Added `credit_invoice_without_a_customer_posts_no_ledger_entry` to pin the
+  storage-layer permissive behavior that keeps older callers working.
+- Gates: fmt clean, workspace **329 passed**, clippy (domain+storage, cloud,
+  bridge) exit 0, graph 5,9xx nodes refreshed.
+- Still outstanding for Set 1: native capture of screen 17 and the Billing credit
+  block — no visual proof yet.
 - Set 1b landed in `b0ab72d`: screen 17 **Masters → Customers**, gated by the
   `Bill` permission. Customer table (name, phone, outstanding, status), edit card
   (name/phone/address/GSTIN), payment card disabled until a row is selected, list
@@ -10,7 +20,7 @@
 - Fixed a line-ending inconsistency: `apps/desktop/ui/main.slint` was CRLF in the
   working copy while the index stored LF, so it was rewritten from the index to
   keep the tree uniform.
-- Not yet done: billing customer pick (Set 1c) and native capture of screen 17.
+- Not yet done: native capture of screen 17.
 
 ## 2026-12-04
 - Established a Git baseline (`9e4c805`) after finding the project had no
