@@ -1117,6 +1117,12 @@ export component MainWindow inherits Window {
     in-out property <string> bill-loyalty: "₹0.00";
     in-out property <string> loyalty-balance: "—";
     in-out property <string> loyalty-redeem: "";
+    in-out property <string> backup-status: "";
+    in-out property <string> backup-error: "";
+    in-out property <string> backup-last-path: "";
+    in-out property <string> backup-input: "";
+    in-out property <bool> backup-pending: false;
+    in-out property <string> backup-pending-detail: "";
     in-out property <[RegisterLine]> register-lines: [];
     in-out property <string> ledger-invoices: "0";
     in-out property <string> ledger-sales: "₹0.00";
@@ -1411,6 +1417,11 @@ export component MainWindow inherits Window {
     callback refresh-sync();
     callback remote-sync(int, string, string, string);
     callback resolve-sync-conflict(int, int, string);
+    callback backup-load();
+    callback backup-now();
+    callback backup-restore();
+    callback backup-cancel-restore();
+    callback backup-restart();
     callback set-language(bool);
     callback refresh-home();
     callback calculate-change(string);
@@ -1657,6 +1668,7 @@ export component MainWindow inherits Window {
                 }
                 if can-audit: NavButton { text: I18n.tr("Audit", "தணிக்கை"); icon: @image-url("icons/shield-check.svg"); selected: screen == 11; clicked => { screen = 11; } }
                 if can-reports: NavButton { text: I18n.tr("Print settings", "அச்சு அமைப்புகள்"); icon: @image-url("icons/receipt.svg"); selected: screen == 16; clicked => { screen = 16; PrintUi.load(); } }
+                if can-administer: NavButton { text: I18n.tr("Backup", "காப்பு"); icon: @image-url("icons/refresh-cw.svg"); selected: screen == 19; clicked => { screen = 19; backup-load(); } }
                 if can-audit || can-sync: NavButton { text: I18n.tr("Sync", "ஒத்திசைவு"); icon: @image-url("icons/refresh-cw.svg"); selected: screen == 12; clicked => { screen = 12; refresh-sync(); } }
                 if can-administer || can-bill || can-purchase: NavButton { text: I18n.tr("Mobile", "கைப்பேசி"); icon: @image-url("icons/smartphone.svg"); selected: screen == 15; clicked => { screen = 15; mobile-refresh(); } }
                 NavButton { text: I18n.tr("About", "பற்றி"); icon: @image-url("icons/info.svg"); selected: screen == 14; clicked => { screen = 14; } }
@@ -1673,7 +1685,7 @@ export component MainWindow inherits Window {
             Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
             HorizontalBox { padding: 20px; padding-top: 6px; padding-bottom: 6px; spacing: 12px;
                 VerticalBox { padding: 0px; spacing: 1px; min-width: 100px; horizontal-stretch: 1;
-                    Text { text: screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : screen == 18 ? "Offers" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
+                    Text { text: screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : screen == 18 ? "Offers" : screen == 19 ? "Backup" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
                     Text { text: screen == 0 ? I18n.tr("Counter sale", "விற்பனைப் பதிவு") : pharmacy-display-name; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
                 }
                 Text { text: active-branch-name + " · " + terminal-label; color: ClinicalPalette.muted; font-size: Type.caption; max-width: 180px; vertical-alignment: center; overflow: elide; }
@@ -2161,6 +2173,62 @@ export component MainWindow inherits Window {
                         pharmacists: home-pharmacists; register: home-register;
                         gstin-warning: home-gstin-warning; license-warning: home-license-warning;
                         signed: home-signed; allowed: can-reports;
+                    }
+                }
+            }
+        }
+
+        if screen == 19: VerticalBox {
+            padding: 0px;
+            spacing: 12px;
+            vertical-stretch: 1;
+
+            AdminPageHead {
+                title: I18n.tr("Backup and restore", "காப்பு மற்றும் மீட்பு");
+                caption: "Consistent local database snapshots and a staged restore that applies on restart.";
+                meta: backup-pending ? "Restart required" : "Administrator";
+                warning: backup-pending;
+            }
+            if backup-error != "": InlineNotice { text: "Error · " + backup-error; error: true; }
+            if backup-status != "": InlineNotice { text: backup-status; }
+
+            HorizontalBox {
+                padding: 0px;
+                spacing: 12px;
+                vertical-stretch: 0;
+
+                Card {
+                    horizontal-stretch: 1;
+                    VerticalLayout { padding: 16px; spacing: 10px; alignment: start;
+                        Text { text: "Back up this computer"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                        Text { text: "Creates a consistent SQLite snapshot while the app is running, plus a manifest with schema and row counts. Backups stay under the local DzyBills data folder."; color: ClinicalPalette.muted; font-size: Type.body; wrap: word-wrap; }
+                        Text { text: "Database only. Phone bill evidence images, receipts and exported files are not included; keep those separately if needed."; color: ClinicalPalette.warning; font-size: Type.caption; wrap: word-wrap; }
+                        ActionButton { text: I18n.tr("Back up now", "இப்போது காப்பு"); primary: true; horizontal-stretch: 1; clicked => { backup-now(); } }
+                        if backup-last-path != "": Text { text: "Latest backup · " + backup-last-path; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                    }
+                }
+
+                Card {
+                    width: 430px;
+                    horizontal-stretch: 0;
+                    VerticalLayout { padding: 16px; spacing: 10px; alignment: start;
+                        Text { text: "Restore a backup"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                        Text { text: "Paste a backup folder or dzybills.sqlite path. The file is validated and staged; nothing changes until DzyBills restarts. The current database is renamed aside, not deleted."; color: ClinicalPalette.muted; font-size: Type.body; wrap: word-wrap; }
+                        Text { text: "Backup folder or database file"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                        Entry { text <=> backup-input; placeholder-text: "C:/.../backups/2026..."; }
+                        ActionButton { text: I18n.tr("Validate and stage restore", "மீட்பைத் தயார் செய்"); horizontal-stretch: 1; clicked => { backup-restore(); } }
+                        if backup-pending: Rectangle {
+                            background: ClinicalPalette.warning-surface;
+                            border-radius: ClinicalPalette.control-radius;
+                            VerticalLayout { padding: 12px; spacing: 8px;
+                                Text { text: "A restore is staged. Restart DzyBills to apply it."; color: ClinicalPalette.warning; font-size: Type.body; font-weight: 600; wrap: word-wrap; }
+                                if backup-pending-detail != "": Text { text: backup-pending-detail; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                                HorizontalBox { spacing: 8px;
+                                    ActionButton { text: I18n.tr("Restart now", "மறுதொடக்கம்"); primary: true; horizontal-stretch: 1; clicked => { backup-restart(); } }
+                                    ActionButton { text: I18n.tr("Cancel restore", "ரத்து"); horizontal-stretch: 1; clicked => { backup-cancel-restore(); } }
+                                }
+                            }
+                        }
                     }
                 }
             }

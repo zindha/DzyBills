@@ -14,7 +14,7 @@ the next starts.
 | 2 | Thermal receipt printing (ESC/POS) + label printing | **Functional** — ESC/POS over Windows spooler/network 9100; hardware verification and direct label languages pending. |
 | 3 | Offers / schemes / free quantity / loyalty | **Functional** — percent/buy-get offers, free stock units, loyalty earn/redeem, receipt/cloud fields; native visual capture pending. |
 | 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | **Functional** — Android cart/quote/payment/receipt and idempotent desktop sale posting; device runtime validation pending. |
-| 5 | Backup / restore | Pending |
+| 5 | Backup / restore | **Functional** — consistent snapshot, validated staging, restart apply, rollback, and admin screen; manual paths only. |
 | 6 | Day book, expenses, cash reconciliation | Pending |
 | 7 | Doctor master + referral commission | Pending |
 | 8 | Inter-branch stock transfer, rack/bin, MRP history | Pending |
@@ -126,6 +126,24 @@ Known limits: no phone-side returns/cancellation, no Bluetooth/thermal printer
 integration, no offline queue, and no physical device/emulator validation of the
 new checkout layout or real LAN sale. Purchase uploads still lack idempotency.
 
+
+## Set 5 detail
+
+Landed:
+- Storage `backup_to` (`VACUUM INTO`) and read-only `inspect_backup` with
+  integrity check, core-table check, schema version and row counts.
+- Desktop timestamped backup folders with `backup.json`; latest-backup discovery.
+- Restore validation and staging under the app data root. Restart applies the
+  staged database before opening it; the live database and WAL/SHM sidecars are
+  renamed to a retained pre-restore copy, with rollback on rename failure.
+- Admin **Backup** screen (19) with backup-now, path entry, staged summary,
+  cancel and restart actions.
+- Docs: `docs/backup-restore.md`.
+
+Known limits: no schedule/retention/encryption/off-site copy, no phone evidence or
+generated-output files in the snapshot, no native file picker, and no native
+screenshot of screen 19.
+
 ## Decisions
 - Outstanding is derived by summing signed ledger entries, never stored, so
   partial statements stay consistent and no reconciliation job is needed.
@@ -152,6 +170,6 @@ new checkout layout or real LAN sale. Purchase uploads still lack idempotency.
 | Drawer-pulse assertion failed through `from_utf8_lossy` | 1 | `0xFA` is not UTF-8; assert on the raw byte window instead. |
 
 ## Next Step
-Set 5: backup and restore. Set 1 still needs native capture of screen 17 and the
-Billing credit block; Set 3 needs native screen 18 captures; Set 4 needs a real
-device/emulator pass for the Android checkout.
+Set 6: day book, expenses, and cash reconciliation. Set 1 still needs native
+capture of screen 17 and the Billing credit block; Set 3 needs native screen 18
+captures; Set 4 needs a real device/emulator pass for the Android checkout.

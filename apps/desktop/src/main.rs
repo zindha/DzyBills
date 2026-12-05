@@ -30,6 +30,7 @@ use dzybills_storage::{
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
 
+mod backup;
 mod printer;
 mod remote_ui;
 mod ui_support;
@@ -67,6 +68,9 @@ fn main() -> Result<()> {
     let runtime =
         Arc::new(Runtime::new().context("failed to create the application async runtime")?);
     let database_path = database_path()?;
+    if let Err(message) = backup::apply_staged_restore(&database_path, &runtime) {
+        eprintln!("staged restore could not be applied: {message}");
+    }
     let database = Arc::new(
         runtime
             .block_on(Database::connect(&database_path))
@@ -88,6 +92,7 @@ fn main() -> Result<()> {
     let last_invoice: Rc<RefCell<Option<CompletedInvoice>>> = Rc::new(RefCell::new(None));
     install_home_metrics(&window, &database, &runtime, &session_user);
     install_print_settings(&window, &database, &runtime, &session_user);
+    install_backup(&window, &database, &runtime, &database_path, &session_user);
     let loaded_invoice: Rc<RefCell<Option<InvoiceDetail>>> = Rc::new(RefCell::new(None));
     let register_state: Rc<RefCell<Option<RegisterState>>> = Rc::new(RefCell::new(None));
     let po_lines: Rc<RefCell<Vec<PoLineState>>> = Rc::new(RefCell::new(Vec::new()));
@@ -5794,6 +5799,166 @@ fn sync_error_message(error: &StorageError) -> String {
         StorageError::RemoteConfiguration(message) => message.clone(),
         _ => "Could not load or update sync status. Please try again.".to_owned(),
     }
+}
+
+fn install_backup(
+    window: &MainWindow,
+    database: &Arc<Database>,
+    runtime: &Arc<Runtime>,
+    database_path: &std::path::Path,
+    session_user: &Rc<RefCell<Option<String>>>,
+) {
+    let data_root = database_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf();
+    let weak = window.as_weak();
+    let root = data_root.clone();
+    window.on_backup_load(move || {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            window
+                .set_backup_error("Administrator permission is required to manage backups.".into());
+            return;
+        }
+        window.set_backup_error("".into());
+        let latest = backup::latest_backup(&root);
+        if let Some(path) = latest.as_ref() {
+            window.set_backup_last_path(path.display().to_string().into());
+            if window.get_backup_input().trim().is_empty() {
+                window.set_backup_input(path.display().to_string().into());
+            }
+        } else {
+            window.set_backup_last_path("".into());
+        }
+        match backup::pending_restore(&root) {
+            Some(marker) => {
+                window.set_backup_pending(true);
+                window.set_backup_pending_detail(
+                    format!(
+                        "{} · {} · {} invoice(s), {} customer(s), {} medicine(s)",
+                        marker
+                            .tenant_name
+                            .unwrap_or_else(|| "Unknown pharmacy".to_owned()),
+                        marker
+                            .branch_name
+                            .unwrap_or_else(|| "Unknown branch".to_owned()),
+                        marker.invoices,
+                        marker.customers,
+                        marker.medicines
+                    )
+                    .into(),
+                );
+            }
+            None => {
+                window.set_backup_pending(false);
+                window.set_backup_pending_detail("".into());
+            }
+        }
+    });
+
+    let weak = window.as_weak();
+    let db = Arc::clone(database);
+    let rt = Arc::clone(runtime);
+    let root = data_root.clone();
+    window.on_backup_now(move || {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            window.set_backup_error("Administrator permission is required.".into());
+            return;
+        }
+        window.set_backup_error("".into());
+        window.set_backup_status("Writing a consistent database snapshot…".into());
+        match backup::create_backup(&db, &rt, &root) {
+            Ok(folder) => {
+                window.set_backup_last_path(folder.display().to_string().into());
+                window.set_backup_input(folder.display().to_string().into());
+                window.set_backup_status(format!("Backup saved to {}.", folder.display()).into());
+            }
+            Err(message) => {
+                window.set_backup_status("".into());
+                window.set_backup_error(format!("Backup failed: {message}").into());
+            }
+        }
+    });
+
+    let weak = window.as_weak();
+    let db = Arc::clone(database);
+    let rt = Arc::clone(runtime);
+    let root = data_root.clone();
+    let user = Rc::clone(session_user);
+    window.on_backup_restore(move || {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            window.set_backup_error("Administrator permission is required.".into());
+            return;
+        }
+        if user.borrow().is_none() {
+            window.set_backup_error("Sign in again before restoring a backup.".into());
+            return;
+        }
+        window.set_backup_error("".into());
+        window.set_backup_status("Validating and staging the backup…".into());
+        let schema = match rt.block_on(db.schema_version()) {
+            Ok(version) => version,
+            Err(error) => {
+                window.set_backup_status("".into());
+                window
+                    .set_backup_error(format!("Could not read the current schema: {error}").into());
+                return;
+            }
+        };
+        match backup::stage_restore(&rt, &window.get_backup_input(), &root, schema) {
+            Ok(marker) => {
+                window.set_backup_pending(true);
+                window.set_backup_pending_detail(
+                    format!(
+                        "Source {} · {} invoice(s), {} customer(s), {} medicine(s)",
+                        marker.source, marker.invoices, marker.customers, marker.medicines
+                    )
+                    .into(),
+                );
+                window.set_backup_status(
+                    "Backup validated and staged. Restart DzyBills to apply it.".into(),
+                );
+            }
+            Err(message) => {
+                window.set_backup_status("".into());
+                window.set_backup_error(message.into());
+            }
+        }
+    });
+
+    let weak = window.as_weak();
+    let root = data_root.clone();
+    window.on_backup_cancel_restore(move || {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            return;
+        }
+        match backup::cancel_pending_restore(&root) {
+            Ok(()) => {
+                window.set_backup_pending(false);
+                window.set_backup_pending_detail("".into());
+                window.set_backup_error("".into());
+                window.set_backup_status(
+                    "Staged restore cancelled; the live database is unchanged.".into(),
+                );
+            }
+            Err(message) => window.set_backup_error(message.into()),
+        }
+    });
+
+    let weak = window.as_weak();
+    window.on_backup_restart(move || {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            return;
+        }
+        if let Err(message) = backup::restart_app() {
+            window.set_backup_error(message.into());
+        }
+    });
 }
 
 fn install_print_settings(

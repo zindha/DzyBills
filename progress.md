@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-05 (Set 5)
+- Set 5 landed: `VACUUM INTO` snapshots with manifests, read-only validation,
+  staged restore, restart application with pre-restore retention and WAL/SHM
+  rollback, and the admin Backup screen. Gates: workspace **359 passed**,
+  desktop **56 passed**, storage **129 + 5 integration**.
+- Boundary: database-only backup; no phone evidence/images or generated files,
+  no schedule/encryption/off-site copy, no native file picker.
+
 ## 2026-12-05 (Set 4)
 - Set 4 landed: idempotent phone sale posting (`POST /v1/sales`) and quote,
   customer search with points, cashier-capable bridge permissions, and an Android

@@ -48,6 +48,7 @@ The current Step 3b slice provides:
 - Local user accounts with hashed passwords, role assignment, activation control, and password resets.
 - Administrator-gated screens: branches, users, and branch switching require the administer permission; ledger sign-off requires the pharmacist duty.
 - Tenant-scoped consolidated and per-branch sales, payment, GST/HSN, and stock/expiry reports with CSV export, in a modern filter/tabbed-card layout with right-aligned money and centred empty/loading/error states.
+- Administrator **Backup** screen: consistent `VACUUM INTO` database snapshots with a manifest, latest-backup path, staged restore validation (integrity, core tables, schema version), restart-to-apply, sidecar-aware rollback and a retained pre-restore database. Database only; phone evidence and generated files are not included. See [backup and restore](docs/backup-restore.md).
 - A local sync outbox for finalized invoices, customer and supplier returns, and stock audits; loopback and authenticated remote transports, event retries, cursors, idempotent receipt, local conflict review, and explicit local resolution.
 - A SQLite reference cloud service with scoped opaque bearer authentication, transactional materialization of invoice headers/items/payments, returns and stock-audit adjustments, tenant-scoped pull, and durable cloud conflicts.
 - A Sync-permission-gated desktop screen for endpoint/device settings, connection testing, background push/pull, last cursor, and remote errors. Device secrets are plaintext in the reference local settings database; see the documented limitation.
@@ -81,7 +82,7 @@ cargo clippy -p dzybills-bridge --all-targets --offline -- -D warnings
 cargo build -p dzybills-desktop --offline
 ```
 
-All seven commands exit 0 with `-j1`; the workspace suite reports **356 passed,
+All seven commands exit 0 with `-j1`; the workspace suite reports **359 passed,
 0 failed, 0 ignored**. STEP 3a gate logs are in `docs/ui/step3a-gates/`; see the
 [STEP 3a verification record](docs/ui/step3a-verification.md).
 

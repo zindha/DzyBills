@@ -2,6 +2,7 @@
 
 mod access;
 mod audit;
+mod backup;
 mod billing;
 mod branch;
 mod catalog;
@@ -27,6 +28,7 @@ mod ui_settings;
 
 pub use access::UserRecord;
 pub use audit::{AuditEntry, AuditFilter, audit_entries_csv};
+pub use backup::{BackupInspection, inspect_backup};
 pub use billing::{
     CompletedInvoice, InvoiceLineRecord, InvoiceRecord, PrescriptionItemRecord, PrescriptionRecord,
     Quote, QuoteLine,
@@ -177,6 +179,9 @@ pub enum StorageError {
     /// A loyalty rule was violated.
     #[error("loyalty validation failed: {0}")]
     Loyalty(#[from] LoyaltyError),
+    /// A backup snapshot is missing, invalid, or incompatible.
+    #[error("backup validation failed: {0}")]
+    Backup(String),
     /// No roles were supplied.
     #[error("assign at least one role")]
     NoRoles,
