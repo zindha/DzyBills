@@ -37,7 +37,7 @@ fun HomeScreen(state: CompanionState, model: CompanionViewModel) {
     Text("Camera companion", style = MaterialTheme.typography.headlineMedium)
     ConnectionCard(state)
     SecondaryAction(if (state.connected == false) "Retry connection" else "Check connection", enabled, model::checkConnection)
-    HomeAction("Scan sale", "விற்பனை · Send a barcode to the current cart", enabled) { model.navigate(Screen.SALE) }
+    HomeAction("Start phone sale", "விற்பனை · Build a bill and post it from this phone", enabled) { model.navigate(Screen.SALE) }
     HomeAction("Add stock", "இருப்பு · Barcode, batch, expiry and cost", enabled) { model.navigate(Screen.STOCK) }
     HomeAction("Scan purchase bill", "பில் · Photograph pages and read text on phone", enabled) { model.navigate(Screen.BILL) }
     if (state.pages.isNotEmpty()) Text("${state.pages.size} bill page(s) saved on this phone. Open Bill to continue.", style = MaterialTheme.typography.bodyMedium)

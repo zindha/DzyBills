@@ -25,7 +25,7 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
     val title = when (state.screen) {
         Screen.PAIR -> "Pair phone"
         Screen.HOME -> "DzyBills"
-        Screen.SALE -> "Scan sale · விற்பனை"
+        Screen.SALE -> "Phone sale · விற்பனை"
         Screen.STOCK -> "Add stock · இருப்பு"
         Screen.BILL -> "Scan bill · பில்"
         Screen.SETTINGS -> "Settings"

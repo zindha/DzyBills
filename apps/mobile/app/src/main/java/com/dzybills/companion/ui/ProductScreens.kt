@@ -17,13 +17,30 @@ import java.time.LocalDate
 @Composable
 fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Unit, photo: () -> Unit) {
     val enabled = state.busy == null
-    Text("Add to the desktop cart", style = MaterialTheme.typography.headlineSmall)
-    Text("Scan a product. Repeating the same barcode adds one to its pending quantity. Tap Send when ready.", style = MaterialTheme.typography.bodyMedium)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Keep scanning", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Switch(checked = state.continuous, onCheckedChange = model::setContinuous, enabled = enabled)
+    val receipt = state.saleReceipt
+    var prescriptionOpen by rememberSaveable { mutableStateOf(false) }
+    var patientName by rememberSaveable(state.saleCustomer?.id) { mutableStateOf(state.saleCustomer?.name ?: "") }
+    var patientPhone by rememberSaveable(state.saleCustomer?.id) { mutableStateOf(state.saleCustomer?.phone ?: "") }
+    var patientAddress by rememberSaveable { mutableStateOf("") }
+    var doctorName by rememberSaveable { mutableStateOf("") }
+    var prescriberRegistration by rememberSaveable { mutableStateOf("") }
+    var prescriptionNumber by rememberSaveable { mutableStateOf("") }
+    if (receipt != null) {
+        Text("Sale posted", style = MaterialTheme.typography.headlineSmall)
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(receipt.invoiceNumber, style = MaterialTheme.typography.titleLarge)
+                Text("Paid ${Money.display(receipt.totalPaise)} · ${receipt.loyaltyPointsEarned} point(s) earned", style = MaterialTheme.typography.bodyMedium)
+                if (receipt.loyaltyPointsRedeemed > 0) Text("${receipt.loyaltyPointsRedeemed} point(s) redeemed · ${Money.display(receipt.loyaltyDiscountPaise)}", style = MaterialTheme.typography.bodyMedium)
+                HorizontalDivider()
+                Text(receipt.receiptText, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
+        }
+        PrimaryAction("Start a new sale", enabled) { model.newSale() }
+        return
     }
-    Text("With Keep scanning on, the Google scanner opens again after each match. Cancel the scanner to review quantity and send.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Phone sale", style = MaterialTheme.typography.headlineSmall)
+    Text("Scan or type each medicine, add it to this phone's bill, then post the sale to the desktop.", style = MaterialTheme.typography.bodyMedium)
     BarcodeEntry(state, scan, photo) { model.acceptBarcode(it, "sale") }
     MedicineMatch(state)
     if (state.selection.barcode.isNotBlank()) {
@@ -32,10 +49,117 @@ fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
             Text("Qty ${state.selection.qty}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = { model.changeQty(1) }, enabled = enabled && state.selection.qty < 9999, modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 52.dp)) { Text("+", style = MaterialTheme.typography.titleLarge) }
         }
-        PrimaryAction("Send ${state.selection.qty} to sale cart", enabled && state.lookup?.found == true && state.lookup.needsBatch == false, model::sendSale)
-        SecondaryAction("Check selected barcode again", enabled) { model.acceptBarcode(state.selection.barcode, "sale", incrementQuantity = false) }
+        PrimaryAction("Add to phone bill", enabled && state.lookup?.found == true && state.lookup.needsBatch == false, model::addSaleLine)
     }
-    Text("A sale is only added after the desktop accepts it. Complete payment and batch decisions at the counter.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    HorizontalDivider()
+    Text("Bill lines", style = MaterialTheme.typography.titleLarge)
+    if (state.saleLines.isEmpty()) {
+        Text("No medicines on this phone bill yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        state.saleLines.forEach { line ->
+            val quoted = state.saleQuote?.lines?.firstOrNull { it.medicineId == line.medicineId }
+            SaleLineRow(line, quoted, enabled, model)
+        }
+        state.saleQuote?.let { QuoteSummary(it) }
+    }
+    CustomerSection(state, model, enabled)
+    PaymentSection(state, model, enabled)
+    TextButton(onClick = { prescriptionOpen = !prescriptionOpen }) {
+        Text(if (prescriptionOpen) "Hide patient / prescriber details" else "Add patient / prescriber details")
+    }
+    if (prescriptionOpen) {
+        OutlinedTextField(value = patientName, onValueChange = { patientName = it.take(200) }, enabled = enabled, label = { Text("Patient name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = patientPhone, onValueChange = { patientPhone = it.take(20) }, enabled = enabled, label = { Text("Patient mobile") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+        OutlinedTextField(value = patientAddress, onValueChange = { patientAddress = it.take(200) }, enabled = enabled, label = { Text("Patient address") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = doctorName, onValueChange = { doctorName = it.take(200) }, enabled = enabled, label = { Text("Prescriber name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = prescriberRegistration, onValueChange = { prescriberRegistration = it.take(200) }, enabled = enabled, label = { Text("Prescriber registration") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = prescriptionNumber, onValueChange = { prescriptionNumber = it.take(200) }, enabled = enabled, label = { Text("Prescription number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+    }
+    val total = state.saleQuote?.payablePaise
+    PrimaryAction(if (total == null) "Complete sale" else "Complete sale · ${Money.display(total)}",
+        enabled && total != null && state.saleLines.isNotEmpty()) {
+        model.submitSale(patientName, patientPhone, patientAddress, doctorName, prescriberRegistration, prescriptionNumber)
+    }
+    SecondaryAction("Clear phone bill", enabled && (state.saleLines.isNotEmpty() || state.saleCustomer != null)) { model.clearSale() }
+    Text("The quote and stock check come from the desktop. A sale is posted only after the desktop confirms an invoice number.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SaleLineRow(line: com.dzybills.companion.core.SaleCartLine, quoted: com.dzybills.companion.core.SaleQuoteLine?, enabled: Boolean, model: CompanionViewModel) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(line.name, style = MaterialTheme.typography.titleMedium)
+            Text("MRP ${Money.display(line.mrpPaise)} · ${quoted?.let { if (it.freeUnits > 0) "${it.units}+${it.freeUnits} free" else "${it.units}" } ?: line.qty} unit(s)" + (quoted?.offerName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { model.changeSaleLineQty(line.medicineId, -1) }, enabled = enabled && line.qty > 1) { Text("−") }
+                Text("${line.qty}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { model.changeSaleLineQty(line.medicineId, 1) }, enabled = enabled && line.qty < 9999) { Text("+") }
+                Text(quoted?.let { Money.display(it.totalPaise) } ?: Money.display(line.mrpPaise * line.qty), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { model.removeSaleLine(line.medicineId) }, enabled = enabled) { Text("Remove") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuoteSummary(quote: com.dzybills.companion.core.SaleQuote) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Quote from desktop", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Taxable", style = MaterialTheme.typography.bodyMedium); Text(Money.display(quote.taxablePaise)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("CGST + SGST", style = MaterialTheme.typography.bodyMedium); Text(Money.display(quote.cgstPaise + quote.sgstPaise)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Round-off", style = MaterialTheme.typography.bodyMedium); Text(Money.display(quote.roundOffPaise)) }
+            if (quote.loyaltyDiscountPaise > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Loyalty", style = MaterialTheme.typography.bodyMedium); Text("-${Money.display(quote.loyaltyDiscountPaise)}") }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Payable", style = MaterialTheme.typography.titleLarge); Text(Money.display(quote.payablePaise), style = MaterialTheme.typography.titleLarge) }
+        }
+    }
+}
+
+@Composable
+private fun CustomerSection(state: CompanionState, model: CompanionViewModel, enabled: Boolean) {
+    HorizontalDivider()
+    Text("Customer · optional except Credit", style = MaterialTheme.typography.titleLarge)
+    var query by rememberSaveable(state.saleReceipt?.clientSaleId) { mutableStateOf("") }
+    OutlinedTextField(value = query, onValueChange = { query = it.take(100) }, enabled = enabled, label = { Text("Search name or mobile") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+    SecondaryAction("Search customers", enabled && query.isNotBlank()) { model.searchSaleCustomers(query) }
+    state.saleCustomers.forEach { customer ->
+        OutlinedCard(onClick = { model.selectSaleCustomer(customer) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text(customer.name, style = MaterialTheme.typography.titleMedium)
+                Text("${customer.phone.ifBlank { "no mobile" }} · owes ${Money.display(customer.outstandingPaise)} · ${customer.points} points", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    state.saleCustomer?.let { customer ->
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(customer.name, style = MaterialTheme.typography.titleMedium)
+                Text("${customer.phone.ifBlank { "no mobile" }} · ${customer.points} points", style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { model.selectSaleCustomer(null) }, enabled = enabled) { Text("Remove customer") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentSection(state: CompanionState, model: CompanionViewModel, enabled: Boolean) {
+    Text("Payment", style = MaterialTheme.typography.titleLarge)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("cash" to "Cash", "upi" to "UPI", "card" to "Card", "credit" to "Credit").forEach { (code, label) ->
+            FilterChip(selected = state.paymentMode == code, onClick = { model.setPaymentMode(code) }, enabled = enabled, label = { Text(label) })
+        }
+    }
+    if (state.paymentMode == "credit" && state.saleCustomer == null) {
+        Text("Credit requires a selected customer account.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+    if (state.saleCustomer != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = state.loyaltyPoints, onValueChange = model::setLoyaltyPoints, enabled = enabled,
+                label = { Text("Redeem points") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            OutlinedButton(onClick = model::applyLoyaltyPoints, enabled = enabled) { Text("Apply") }
+        }
+    }
 }
 
 @Composable

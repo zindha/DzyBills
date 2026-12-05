@@ -1,6 +1,6 @@
 # DzyBills Companion for Android
 
-Camera companion for a pharmacy desktop: pair over trusted Wi-Fi, scan sale or stock barcodes, and upload purchase-bill photos plus on-device Latin OCR for desktop review. The app has no cloud backend and does not post purchase stock automatically.
+Camera and phone-sales companion for a pharmacy desktop: pair over trusted Wi-Fi, build and post a sale from the phone, scan stock barcodes, and upload purchase-bill photos plus on-device Latin OCR for desktop review. The app has no cloud backend and does not post purchase stock automatically.
 
 Android 8.0+ (API 26), Google Play services, JDK 17 and Android SDK 35 are required. The camera scanner may need an initial Google module download. Bill OCR is bundled and works offline.
 

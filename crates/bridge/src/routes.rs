@@ -68,6 +68,16 @@ pub(crate) async fn route(
         ("POST", "/v1/sales/scan") if query.is_empty() => {
             sale(state, &device, decode(request)?).await
         }
+        ("POST", "/v1/sales/quote") if query.is_empty() => {
+            crate::sales::quote(state, decode(request)?).await
+        }
+        ("POST", "/v1/sales") if query.is_empty() => {
+            crate::sales::create(state, &device, decode(request)?).await
+        }
+        ("GET", "/v1/customers/search") => {
+            let query = crate::sales::customer_query(query)?;
+            crate::sales::customers(state, &query).await
+        }
         ("POST", "/v1/stock/scan") if query.is_empty() => stock(state, decode(request)?).await,
         ("POST", "/v1/bills") if query.is_empty() => {
             state
@@ -204,7 +214,7 @@ pub(crate) fn map_storage(error: StorageError) -> BridgeError {
     }
 }
 
-fn search_query(query: &str) -> Result<String, BridgeError> {
+pub(crate) fn search_query(query: &str) -> Result<String, BridgeError> {
     let bytes = query.as_bytes();
     for (i, b) in bytes.iter().enumerate() {
         if *b == b'%'

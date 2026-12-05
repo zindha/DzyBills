@@ -18,6 +18,67 @@ data class ScanLookup(val found: Boolean, val medicine: Medicine?, val needsBatc
 data class SaleResult(val ok: Boolean, val lineName: String, val qty: Int, val message: String)
 data class StockResult(val ok: Boolean, val medicineName: String, val message: String)
 
+
+data class SaleCartLine(val medicineId: String, val name: String, val qty: Int, val mrpPaise: Long)
+data class SaleQuoteLine(
+    val medicineId: String, val medicineName: String, val units: Int, val freeUnits: Int,
+    val offerName: String?, val discountBp: Int, val unitPricePaise: Long?, val discountPaise: Long,
+    val totalPaise: Long,
+)
+data class SaleQuote(
+    val lines: List<SaleQuoteLine>, val taxablePaise: Long, val cgstPaise: Long,
+    val sgstPaise: Long, val roundOffPaise: Long, val subtotalPaise: Long,
+    val loyaltyDiscountPaise: Long, val payablePaise: Long,
+) {
+    companion object {
+        fun parse(json: JSONObject): SaleQuote {
+            val lines = json.getJSONArray("lines")
+            return SaleQuote(
+                lines = (0 until lines.length()).map { index ->
+                    val line = lines.getJSONObject(index)
+                    SaleQuoteLine(
+                        line.getString("medicine_id"), line.getString("medicine_name"),
+                        line.getInt("units"), line.optInt("free_units", 0),
+                        line.opt("offer_name")?.takeUnless { it == JSONObject.NULL || it == "" }?.toString(),
+                        line.optInt("discount_bp", 0),
+                        if (line.isNull("unit_price_paise")) null else line.optLong("unit_price_paise"),
+                        line.optLong("discount_paise"), line.getLong("total_paise"),
+                    )
+                },
+                json.getLong("taxable_paise"), json.getLong("cgst_paise"),
+                json.getLong("sgst_paise"), json.getLong("round_off_paise"),
+                json.getLong("subtotal_paise"), json.getLong("loyalty_discount_paise"),
+                json.getLong("payable_paise"),
+            )
+        }
+    }
+}
+data class SaleCustomer(val id: String, val name: String, val phone: String, val outstandingPaise: Long, val points: Long) {
+    companion object {
+        fun parse(json: JSONObject) = SaleCustomer(json.getString("id"), json.getString("name"),
+            json.optString("phone"), json.optLong("outstanding_paise"), json.optLong("points"))
+    }
+}
+data class SaleReceipt(
+    val clientSaleId: String, val invoiceId: String, val invoiceNumber: String,
+    val totalPaise: Long, val loyaltyPointsEarned: Long, val loyaltyPointsRedeemed: Long,
+    val loyaltyDiscountPaise: Long, val receiptText: String,
+) {
+    companion object {
+        fun parse(json: JSONObject): SaleReceipt {
+            require(json.optBoolean("ok")) { "Desktop did not confirm the sale." }
+            val number = json.getString("invoice_number")
+            require(number.isNotBlank()) { "Desktop returned an invalid invoice number." }
+            return SaleReceipt(
+                json.getString("client_sale_id"), json.getString("invoice_id"), number,
+                json.getLong("total_paise"), json.optLong("loyalty_points_earned"),
+                json.optLong("loyalty_points_redeemed"), json.optLong("loyalty_discount_paise"),
+                json.optString("receipt_text"),
+            )
+        }
+    }
+}
+
 data class UploadReceipt(val uploadId: String, val status: String, val message: String = "", val draftLines: String? = null) {
     val lineCount: Int? get() = runCatching { draftLines?.let { JSONArray(it).length() } }.getOrNull()
     fun json() = JSONObject().put("upload_id", uploadId).put("status", status).put("message", message)

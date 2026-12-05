@@ -39,6 +39,19 @@ class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
         val json = JSONObject(call("POST", url("sales", "scan"), Requests.sale(barcode, qty)))
         return SaleResult(json.getBoolean("ok"), json.optString("line_name"), json.optInt("qty", qty), json.optString("message"))
     }
+
+    fun quoteSale(payload: JSONObject): SaleQuote =
+        SaleQuote.parse(JSONObject(call("POST", url("sales", "quote"), payload)))
+
+    fun createSale(payload: JSONObject): SaleReceipt =
+        SaleReceipt.parse(JSONObject(call("POST", url("sales"), payload)))
+
+    fun customers(query: String): List<SaleCustomer> {
+        val url = url("customers", "search").newBuilder().addQueryParameter("q", query).build()
+        val json = JSONArray(call("GET", url))
+        return (0 until json.length()).map { SaleCustomer.parse(json.getJSONObject(it)) }
+    }
+
     fun stock(barcode: String, input: StockInput): StockResult {
         val json = JSONObject(call("POST", url("stock", "scan"), Requests.stock(barcode, input)))
         return StockResult(json.getBoolean("ok"), json.optString("medicine_name"), json.optString("message"))

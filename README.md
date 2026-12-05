@@ -40,7 +40,7 @@ The current Step 3b slice provides:
 - Medicine master CSV import with a generated import template.
 - A bundled 244,579-product medicine reference catalogue with explicit background loading/progress and debounced name/composition/manufacturer selection in Purchasing; see [catalogue flow](docs/medicine-catalog.md).
 - A modern Purchasing workspace with a segmented Purchase bill / Purchase orders & suppliers switch, bordered inputs, one catalogue + landed-cost bill card, a sixteen-pixel totals footer and a bill-history card; the single shell scroll owner is unchanged. See [purchase bills](docs/purchase-bills.md) and [native UI design](docs/ui-design.md).
-- A permission-aware native Mobile screen with background LAN bridge start/stop, pinned scope, editable private IPv4/port, native QR/manual pairing with expiry, confirmed device revocation, and validated phone scans added to the billing cart before acknowledgement. Pending phone bills open a desktop evidence/review panel: original pages and OCR, supplier/invoice capture, line mapping/correction, approve-and-post, status retry and reasoned discard; see [mobile bridge](docs/mobile-bridge.md).
+- A permission-aware native Mobile screen with background LAN bridge start/stop, pinned scope, editable private IPv4/port, native QR/manual pairing with expiry and confirmed device revocation. The Android app can now build a phone cart, request a desktop quote (offers, free units, loyalty, GST), post an idempotent sale, and display the returned receipt; scan-to-desktop-cart remains available for counter-assisted billing. Pending phone purchase bills open a desktop evidence/review panel with approve-and-post, status retry and reasoned discard; see [mobile bridge](docs/mobile-bridge.md) and [phone sales](docs/mobile-companion.md).
 
 - Multi-branch administration: create branches with terminals, register additional terminals, and switch the active branch.
 - All billing, inventory, ledger, and purchasing operations follow the active branch.
@@ -81,7 +81,7 @@ cargo clippy -p dzybills-bridge --all-targets --offline -- -D warnings
 cargo build -p dzybills-desktop --offline
 ```
 
-All seven commands exit 0 with `-j1`; the workspace suite reports **353 passed,
+All seven commands exit 0 with `-j1`; the workspace suite reports **356 passed,
 0 failed, 0 ignored**. STEP 3a gate logs are in `docs/ui/step3a-gates/`; see the
 [STEP 3a verification record](docs/ui/step3a-verification.md).
 

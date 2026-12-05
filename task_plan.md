@@ -13,7 +13,7 @@ the next starts.
 | 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Functional** — backend/UI landed; native capture of screen 17 and the Billing credit block still pending. |
 | 2 | Thermal receipt printing (ESC/POS) + label printing | **Functional** — ESC/POS over Windows spooler/network 9100; hardware verification and direct label languages pending. |
 | 3 | Offers / schemes / free quantity / loyalty | **Functional** — percent/buy-get offers, free stock units, loyalty earn/redeem, receipt/cloud fields; native visual capture pending. |
-| 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | Pending |
+| 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | **Functional** — Android cart/quote/payment/receipt and idempotent desktop sale posting; device runtime validation pending. |
 | 5 | Backup / restore | Pending |
 | 6 | Day book, expenses, cash reconciliation | Pending |
 | 7 | Doctor master + referral commission | Pending |
@@ -99,6 +99,33 @@ Known limits: offers have no bill-threshold/coupon/category scope; loyalty has a
 fixed earn/redeem rate and no tiering or expiry; free units are not refundable;
 native screenshots of screen 18 and the loyalty panel were not captured.
 
+
+## Set 4 detail
+
+Landed:
+- Migration `0018_mobile_sales.sql`: device/client-sale idempotency row with
+  request hash, pending/posted state, invoice identity and stored response.
+- Bridge `POST /v1/sales/quote`, `POST /v1/sales`, and
+  `GET /v1/customers/search?q=`. Sale creation uses the existing
+  `create_invoice_with_loyalty` checkout, so offers, free units, loyalty, GST,
+  stock and prescription rules match the desktop.
+- Replaying an identical `client_sale_id` returns the stored invoice response;
+  a changed payload or still-pending reservation is 409. Invoice failures release
+  the pending row; a crash after invoice commit leaves it pending rather than
+  double-posting.
+- Pairing/device management now requires Bill, and the bridge accepts an actor
+  with Bill, Purchase or ManageInventory. Stock and purchase endpoints keep
+  their stronger permissions.
+- Android sale screen builds a local cart, requests a quote, searches customers
+  with points/outstanding, selects cash/UPI/card/credit, redeems points, captures
+  patient/prescriber details, posts the sale and renders the receipt text.
+- Docs: `docs/mobile-companion.md`, `docs/mobile-bridge.md`, and Android
+  verification.
+
+Known limits: no phone-side returns/cancellation, no Bluetooth/thermal printer
+integration, no offline queue, and no physical device/emulator validation of the
+new checkout layout or real LAN sale. Purchase uploads still lack idempotency.
+
 ## Decisions
 - Outstanding is derived by summing signed ledger entries, never stored, so
   partial statements stay consistent and no reconciliation job is needed.
@@ -125,5 +152,6 @@ native screenshots of screen 18 and the loyalty panel were not captured.
 | Drawer-pulse assertion failed through `from_utf8_lossy` | 1 | `0xFA` is not UTF-8; assert on the raw byte window instead. |
 
 ## Next Step
-Set 4: complete the phone sales terminal. Set 1 still needs native capture of
-screen 17 and the Billing credit block; Set 3 needs native screen 18 captures.
+Set 5: backup and restore. Set 1 still needs native capture of screen 17 and the
+Billing credit block; Set 3 needs native screen 18 captures; Set 4 needs a real
+device/emulator pass for the Android checkout.

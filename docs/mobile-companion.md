@@ -1,4 +1,4 @@
-# DzyBills Android camera companion
+# DzyBills Android companion: camera and phone sales
 
 The Android project is self-contained in `apps/mobile`. It pairs with a desktop on the same trusted LAN; it does not implement the desktop bridge. Android 8.0/API 26 or newer and Google Play services are required for the scanner UI. Latin OCR is bundled for offline recognition. Version 0.1.0 uses Compose Material 3 in a light theme.
 
@@ -35,6 +35,26 @@ POST /v1/sales/scan
 {barcode, qty}
 -> {ok, line_name, qty, message}
 
+POST /v1/sales/quote
+{payment_mode, lines:[{medicine_id, units, discount_bp?}],
+ customer_id?, loyalty_points?}
+-> {lines:[{medicine_id, medicine_name, units, free_units, offer_name,
+           discount_bp, unit_price_paise, discount_paise, total_paise}],
+    taxable_paise, cgst_paise, sgst_paise, round_off_paise,
+    subtotal_paise, loyalty_discount_paise, payable_paise}
+
+POST /v1/sales
+{client_sale_id, payment_mode, lines, customer_id?, loyalty_points?,
+ customer_name?, customer_phone?, patient_address?,
+ doctor_name?, prescriber_registration?, prescription_number?}
+-> {ok, client_sale_id, invoice_id, invoice_number, payment_mode,
+    total_paise, taxable_paise, cgst_paise, sgst_paise, round_off_paise,
+    loyalty_points_earned, loyalty_points_redeemed,
+    loyalty_discount_paise, receipt_text, lines}
+
+GET /v1/customers/search?q=<text>
+-> [{id, name, phone, outstanding_paise, points}]
+
 POST /v1/stock/scan
 {barcode, qty, batch_no, expiry, mrp_paise, cost_paise}
 -> {ok, medicine_name, message}
@@ -53,7 +73,7 @@ Errors: JSON {error, message}, HTTP 400/401/409/413/422/500.
 
 `medicine` has the same shape as a search result. The phone preserves optional `draft_lines` as JSON and shows a count if it is an array; the exact server schema is documented in [mobile bridge](mobile-bridge.md#concrete-draft_lines-schema). Authoritative review happens on the desktop. OCR block coordinates are integer pixels relative to the uploaded, rotated JPEG, with origin at its top left. `image_b64` is standard Base64 without line wrapping, `mime` is `image/jpeg`, and omitted hints are absent rather than JSON null.
 
-401 invalidates the saved device credential and requests pairing again. 413 explains that the image payload is too large and asks the operator to remove pages or recapture them. Other JSON errors show the desktop's message. HTML/proxy errors get a readable generic message. Redirects and automatic network retries are disabled so credentials cannot follow another host and writes are not silently replayed. A timeout on a write may mean the desktop accepted it; check the cart/stock or pending bills before retrying. The v1 contract has no idempotency key or query for an upload whose initial response was lost.
+401 invalidates the saved device credential and requests pairing again. 413 explains that the image payload is too large and asks the operator to remove pages or recapture them. Other JSON errors show the desktop's message. HTML/proxy errors get a readable generic message. Redirects and automatic network retries are disabled so credentials cannot follow another host and writes are not silently replayed. A timeout on a write may mean the desktop accepted it; check the cart/stock or pending bills before retrying. Phone sales use a device-generated `client_sale_id`: retry the same sale unchanged and the desktop returns the original invoice instead of posting a duplicate. A changed payload with the same id is a 409, and a still-processing id is also 409. Purchase uploads still have no idempotency key or query for an upload whose initial response was lost.
 
 ## Pairing and security
 
@@ -97,4 +117,4 @@ On macOS/Linux, use `./gradlew` with the same task names and a JDK 17 installati
 
 No emulator or physical device is attached in this environment. Camera intents, Google scanner/ML Kit runtime behavior, permission/Play-services flows, visual layout, and real LAN upload are not runtime-tested here. JVM tests verify pairing, request serialization, error mapping, OCR normalization, duplicate handling and HTTP contract behavior against a local test server.
 
-The included wrapper built the debug APK successfully: **21,946,930 bytes (20.93 MiB)**. JVM tests: **36 passed, 0 failed, 0 errors, 0 skipped**. Android lint: **0 errors, 11 warnings**. Full commands, suite counts, APK checksum and verification limits are in [`apps/mobile/VERIFICATION.md`](../apps/mobile/VERIFICATION.md).
+The included wrapper built the debug APK successfully. JVM tests: **39 passed, 0 failed, 0 errors, 0 skipped**. Android lint: **0 errors, 11 warnings**; see the verification file for details. Full commands, suite counts, APK checksum and verification limits are in [`apps/mobile/VERIFICATION.md`](../apps/mobile/VERIFICATION.md).

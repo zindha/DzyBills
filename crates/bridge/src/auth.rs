@@ -141,7 +141,8 @@ impl State {
         let roles = self.database.user_roles(&self.actor).await?;
         if !valid
             || !(permits_any(&roles, Permission::Purchase)
-                || permits_any(&roles, Permission::ManageInventory))
+                || permits_any(&roles, Permission::ManageInventory)
+                || permits_any(&roles, Permission::Bill))
             || permission.is_some_and(|p| !permits_any(&roles, p))
         {
             return Err(BridgeError::Unauthorized);
@@ -150,7 +151,7 @@ impl State {
     }
 
     pub(crate) async fn create_pairing_token(&self) -> Result<PairingToken, BridgeError> {
-        self.authorize_actor(Some(Permission::Administer)).await?;
+        self.authorize_actor(Some(Permission::Bill)).await?;
         let token = new_token()?;
         let created = now()?;
         let expires_at = created + 300;
@@ -218,7 +219,7 @@ impl State {
     }
 
     pub(crate) async fn devices(&self) -> Result<Vec<MobileDevice>, BridgeError> {
-        self.authorize_actor(Some(Permission::Administer)).await?;
+        self.authorize_actor(Some(Permission::Bill)).await?;
         let c = &self.scope;
         let rows=sqlx::query("SELECT id,name,tenant_id,branch_id,terminal_id,created_at,last_seen_at,revoked_at,expires_at FROM mobile_devices WHERE tenant_id = ? AND branch_id = ? AND terminal_id = ? ORDER BY created_at,id LIMIT 1000")
             .bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).fetch_all(self.database.pool()).await?;
@@ -240,7 +241,7 @@ impl State {
     }
 
     pub(crate) async fn revoke_device(&self, id: &str) -> Result<bool, BridgeError> {
-        self.authorize_actor(Some(Permission::Administer)).await?;
+        self.authorize_actor(Some(Permission::Bill)).await?;
         let c = &self.scope;
         Ok(sqlx::query("UPDATE mobile_devices SET revoked_at = ? WHERE id = ? AND tenant_id = ? AND branch_id = ? AND terminal_id = ? AND revoked_at IS NULL")
             .bind(now()?).bind(id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).execute(self.database.pool()).await?.rows_affected()==1)

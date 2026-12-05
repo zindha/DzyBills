@@ -49,6 +49,11 @@ class CompanionStore(context: Context) {
     var deviceName: String
         get() = prefs.getString("device_name", "${Build.MANUFACTURER} ${Build.MODEL}") ?: "Pharmacy phone"
         set(value) { prefs.edit().putString("device_name", value.trim().take(80)).apply() }
+    val saleAttemptId: String? get() = prefs.getString("sale_attempt_id", null)
+    fun saveSaleAttemptId(value: String) {
+        check(prefs.edit().putString("sale_attempt_id", value).commit()) { "Could not save the sale attempt on this phone." }
+    }
+    fun clearSaleAttemptId() { prefs.edit().remove("sale_attempt_id").apply() }
     val lastBaseUrl: String get() = prefs.getString("base_url", "") ?: ""
     val lastTenantName: String get() = prefs.getString("tenant", "") ?: ""
     val lastBranchName: String get() = prefs.getString("branch", "") ?: ""
@@ -114,7 +119,7 @@ class CompanionStore(context: Context) {
         savePages(emptyList())
         // These are dedicated private app directories, never picker/source-photo directories.
         listOf(pagesDir, capturesDir).forEach { dir -> dir.listFiles()?.filter { it.isFile }?.forEach { it.delete() } }
-        prefs.edit().remove("accepted_bill").commit()
+        prefs.edit().remove("accepted_bill").remove("sale_attempt_id").commit()
     }
 
     fun markBillAccepted(receipt: UploadReceipt, pages: List<BillPage>) {

@@ -1720,7 +1720,7 @@ export component MainWindow inherits Window {
                 spacing: 12px;
                 VerticalBox { padding: 0px; spacing: 3px; horizontal-stretch: 1;
                     Text { text: I18n.tr("Mobile companion", "கைப்பேசி இணைப்பு"); color: ClinicalPalette.ink; font-size: Type.page; font-weight: 600; overflow: elide; }
-                    Text { text: I18n.tr("Phone scans, uploaded supplier bills and the private LAN bridge.", "கைப்பேசி ஸ்கேன், பில் பதிவேற்றம் மற்றும் LAN இணைப்பு."); color: ClinicalPalette.muted; font-size: Type.body; overflow: elide; }
+                    Text { text: I18n.tr("Phone sales, stock scans, uploaded supplier bills and the private LAN bridge.", "கைப்பேசி ஸ்கேன், பில் பதிவேற்றம் மற்றும் LAN இணைப்பு."); color: ClinicalPalette.muted; font-size: Type.body; overflow: elide; }
                 }
                 StatusBadge { text: mobile-status; warning: !mobile-running; }
                 ActionButton { text: I18n.tr("Refresh", "புதுப்பி"); enabled: !mobile-busy && !mobile-cart-busy; clicked => { mobile-refresh(); } }
@@ -1986,16 +1986,16 @@ export component MainWindow inherits Window {
                                     Text { text: "Attention · HTTP is unencrypted. Use a trusted private LAN. Allow this port only on the Private firewall profile with remote addresses restricted to LocalSubnet. Do not expose it to the Internet."; color: ClinicalPalette.warning; wrap: word-wrap; font-size: Type.body; }
                                 }
                             }
-                            if !can-administer: Text { text: "A local administrator starts the bridge and pairs or revokes phones."; color: ClinicalPalette.muted; wrap: word-wrap; font-size: Type.caption; }
+                            if !(can-administer || can-bill): Text { text: "An administrator or billing user starts the bridge and pairs or revokes phones."; color: ClinicalPalette.muted; wrap: word-wrap; font-size: Type.caption; }
                         }
                     }
 
-                    if can-administer: Card {
+                    if can-administer || can-bill: Card {
                         VerticalLayout {
                             padding: 16px;
                             spacing: 12px;
                             alignment: start;
-                            Text { text: "LAN bridge · administrator"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                            Text { text: "LAN bridge · counter"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
                             HorizontalBox { spacing: 12px;
                                 VerticalBox { padding: 0px; spacing: 4px; horizontal-stretch: 1; preferred-width: 0px;
                                     Text { text: "Desktop private IPv4 / HTTP base URL"; color: ClinicalPalette.muted; font-size: Type.caption; }
@@ -2097,7 +2097,7 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    if can-administer: MobileDeviceTableCard {
+                    if can-administer || can-bill: MobileDeviceTableCard {
                         rows: mobile-devices;
                         running: mobile-running;
                         busy: mobile-busy;

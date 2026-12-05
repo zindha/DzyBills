@@ -3690,7 +3690,7 @@ fn install_mobile(
     window.on_mobile_start(move || {
         let Some(window) = weak.upgrade() else { return };
         if !window.get_authenticated()
-            || !window.get_can_administer()
+            || !(window.get_can_administer() || window.get_can_bill())
             || window.get_mobile_busy()
             || window.get_mobile_running()
         {
@@ -3732,7 +3732,9 @@ fn install_mobile(
     let sender = commands.clone();
     window.on_mobile_stop(move || {
         let Some(window) = weak.upgrade() else { return };
-        if !window.get_can_administer() || window.get_mobile_busy() || window.get_mobile_cart_busy()
+        if !(window.get_can_administer() || window.get_can_bill())
+            || window.get_mobile_busy()
+            || window.get_mobile_cart_busy()
         {
             return;
         }
@@ -3749,7 +3751,9 @@ fn install_mobile(
     let sender = commands.clone();
     window.on_mobile_pair(move || {
         let Some(window) = weak.upgrade() else { return };
-        if !window.get_can_administer() || !window.get_mobile_running() || window.get_mobile_busy()
+        if !(window.get_can_administer() || window.get_can_bill())
+            || !window.get_mobile_running()
+            || window.get_mobile_busy()
         {
             return;
         }
@@ -3792,7 +3796,9 @@ fn install_mobile(
     let sender = commands.clone();
     window.on_mobile_revoke(move |id| {
         let Some(window) = weak.upgrade() else { return };
-        if !window.get_can_administer() || !window.get_mobile_running() || window.get_mobile_busy()
+        if !(window.get_can_administer() || window.get_can_bill())
+            || !window.get_mobile_running()
+            || window.get_mobile_busy()
         {
             return;
         }

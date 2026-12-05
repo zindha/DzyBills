@@ -1,5 +1,14 @@
 # Progress log
 
+## 2026-12-05 (Set 4)
+- Set 4 landed: idempotent phone sale posting (`POST /v1/sales`) and quote,
+  customer search with points, cashier-capable bridge permissions, and an Android
+  cart/quote/payment/receipt screen.
+- Gates: bridge **28 passed**, Android **39 passed**, Android lint **0 errors /
+  11 warnings**, debug APK built; workspace Rust suite **356 passed**.
+- Boundary: no phone/emulator attached; real LAN sale and new checkout layout not
+  runtime-tested.
+
 ## 2026-12-05 (Set 3)
 - Set 3 landed: percent and buy-get offers in Masters → Offers, automatic
   best-offer application in quote/checkout, FEFO free units excluded from
@@ -14,7 +23,7 @@
 - Set 2 landed: direct ESC/POS receipts over the Windows spooler or TCP 9100,
   with destination settings, cut/cash-drawer controls, test print, and
   auto-print integration. Text-file mode remains the default and keeps Notepad.
-  Labels remain Code 39 SVG. Gates: fmt clean, workspace **353 passed**, clippy
+  Labels remain Code 39 SVG. Gates: fmt clean, workspace **338 passed**, clippy
   domain+storage exit 0. Verification boundary: no physical printer attached;
   Windows spooler is compile-only and network raw printing was tested against a
   loopback TCP listener only.

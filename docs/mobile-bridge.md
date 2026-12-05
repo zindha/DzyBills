@@ -61,10 +61,11 @@ moved to another scope by pairing. Use a new phone installation identity or an
 explicit future local administration migration rather than transferring data.
 
 The configured desktop actor must be active in that tenant and branch and have
-Purchase or ManageInventory. Every operational request rechecks those conditions.
-Stock intake also requires ManageInventory, sale enqueue requires Bill, and bill
-upload/status requires Purchase. Local pairing creation, device listing and
-revocation additionally require Administer. There is no anonymous/system actor
+Bill, Purchase or ManageInventory. Every operational request rechecks those
+conditions. Stock intake also requires ManageInventory, sale quote/create and
+sale enqueue require Bill, and bill upload/status requires Purchase. Local pairing
+creation, device listing and revocation require Bill, so a cashier can pair and
+manage the phone that bills for the counter. There is no anonymous/system actor
 fallback. Actor/device scope or permission failures return 401.
 
 ## LAN and firewall
@@ -143,6 +144,21 @@ Codes map to 400 (`bad_request`), 401 (`unauthorized` or `pairing_rate_limited`)
   current stock is 409. **No sale, stock reservation, dispensing, or invoice is
   posted.** The desktop revalidates availability and prescription/schedule rules
   when consuming/posting its cart. Pending rows do not reserve stock.
+- `POST /v1/sales/quote`: same cart fields as create without
+  `client_sale_id`. Runs the existing quote transaction, so offers, free units,
+  loyalty redemption, GST and rounding match checkout. Returns line benefits,
+  subtotal, loyalty deduction and payable.
+- `POST /v1/sales`: creates a real invoice through
+  `create_invoice_with_loyalty`. Required `client_sale_id` is 8–128 ASCII
+  letters/digits/hyphens/underscores; it is reserved in `mobile_sales` before the
+  invoice and marked posted afterward. Replaying an identical request returns the
+  stored response. Reusing the id with a different payload, or retrying while a
+  reservation is still pending, is 409. Returns the invoice identity, amounts,
+  loyalty result, line summary and rendered receipt text. A credit sale requires
+  `customer_id`; a phone bill is subject to the same stock, prescription, offer
+  and loyalty rules as the desktop.
+- `GET /v1/customers/search?q=...`: name/mobile prefix search capped at 8, with
+  derived outstanding paise and loyalty points. Only active branch customers.
 - `POST /v1/stock/scan`: `{barcode,qty,batch_no,expiry,mrp_paise,cost_paise}` calls
   existing `Database::receive_stock` with a `StockReceipt` and the desktop actor.
   Expiry must be exactly `YYYY-MM-DD`; existing rules reject expired lots and
@@ -224,13 +240,15 @@ means fields were found, not that a purchase is safe to post.
   and rolls back rows. A crash or forced runtime cancellation between file flush
   and DB commit can leave an orphan image directory. There is no cross-resource
   atomic transaction or automatic orphan deletion; inspect/reconcile locally.
-- There is no automatic retention/quota policy, retry or mutation idempotency key
-  in v1. Repeated accepted stock/sale/upload POSTs repeat their effects. A lost
-  response may follow a successful mutation; check desktop state before retrying.
-  The phone cannot find an upload when its initial returned ID was lost.
+- There is no automatic retention/quota policy or retry in v1. Phone sales have a
+  durable `client_sale_id` idempotency row; stock posts and purchase uploads do
+  not. A lost stock/upload response may follow a successful mutation; check
+  desktop state before retrying. The phone cannot find an upload when its initial
+  returned ID was lost.
 
 Migration tables include tenant/branch/terminal ownership, foreign keys, status and
-numeric checks, credential uniqueness and scoped pending/device/upload indexes.
+numeric checks, credential uniqueness, scoped pending/device/upload indexes, and
+the `mobile_sales` idempotency row.
 Pair/device hashes and OCR are local records and are not enqueued to cloud sync.
 
 ## Desktop review and cart integration
@@ -275,10 +293,10 @@ The desktop **Mobile** navigation entry is visible to actors with Administer, Bi
 or Purchase. It uses the existing native Slint 1.9.2 controls, rows and palette.
 The whole screen scrolls at the minimum 1180 × 820 window size.
 
-- **Administer** exposes bridge start/stop, pairing and device administration.
-  Startup still enforces the bridge's existing actor requirement (Purchase or
-  ManageInventory); the desktop displays an authorization failure rather than
-  inventing a privileged actor or weakening bridge permissions.
+- **Administer or Bill** exposes bridge start/stop, pairing and device
+  administration. Startup accepts an actor with Bill, Purchase or
+  ManageInventory; bill-only cashiers can pair a phone that posts sales, while
+  stock and purchase endpoints still enforce their stronger permissions.
 - The default port is **7345**. A dedicated desktop worker detects a private LAN
   IPv4 address using a UDP route lookup without sending a datagram. Verify or
   correct it before starting; either a private IPv4 address or an HTTP base URL

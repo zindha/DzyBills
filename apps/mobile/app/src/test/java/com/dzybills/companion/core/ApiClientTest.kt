@@ -60,6 +60,38 @@ class ApiClientTest {
         assertEquals("/v1/stock/scan", request.path)
         assertEquals(1900, JSONObject(request.body.readUtf8()).getInt("cost_paise"))
     }
+
+    @Test fun quoteSaleUsesDedicatedRouteAndParsesOfferLines() {
+        server.enqueue(MockResponse().setBody("""{"lines":[{"medicine_id":"m1","medicine_name":"Dolo","units":2,"free_units":1,"offer_name":"Buy 2 get 1","discount_bp":0,"unit_price_paise":2500,"discount_paise":0,"total_paise":5000}],"taxable_paise":4464,"cgst_paise":267,"sgst_paise":269,"round_off_paise":0,"subtotal_paise":5000,"loyalty_discount_paise":0,"payable_paise":5000}"""))
+        val quote = api.quoteSale(Requests.saleQuote("cash", listOf(SaleCartLine("m1", "Dolo", 2, 2500)), null, 0))
+        assertEquals(1, quote.lines.single().freeUnits)
+        assertEquals("Buy 2 get 1", quote.lines.single().offerName)
+        assertEquals(5000, quote.payablePaise)
+        val request = server.takeRequest()
+        assertEquals("/v1/sales/quote", request.path)
+        assertTrue(request.body.readUtf8().contains("\"units\":2"))
+    }
+
+    @Test fun createSaleUsesClientKeyAndParsesReceipt() {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"client_sale_id":"phone-sale-0001","invoice_id":"i1","invoice_number":"B1/26-27/0001","payment_mode":"cash","total_paise":5000,"taxable_paise":4464,"cgst_paise":267,"sgst_paise":269,"round_off_paise":0,"loyalty_points_earned":0,"loyalty_points_redeemed":0,"loyalty_discount_paise":0,"receipt_text":"Dzy\nTOTAL 50.00","lines":[]}"""))
+        val receipt = api.createSale(Requests.createSale("phone-sale-0001", "cash",
+            listOf(SaleCartLine("m1", "Dolo", 2, 2500)), null, 0, "", "", "", "", "", ""))
+        assertEquals("B1/26-27/0001", receipt.invoiceNumber)
+        assertEquals(5000, receipt.totalPaise)
+        val request = server.takeRequest()
+        assertEquals("/v1/sales", request.path)
+        assertEquals("phone-sale-0001", JSONObject(request.body.readUtf8()).getString("client_sale_id"))
+    }
+
+    @Test fun customerSearchEncodesQueryAndReadsPoints() {
+        server.enqueue(MockResponse().setBody("""[{"id":"c1","name":"Meena","phone":"9876543210","outstanding_paise":1500,"points":4}]"""))
+        val customers = api.customers("Mee na")
+        assertEquals(4, customers.single().points)
+        val request = server.takeRequest()
+        assertEquals("/v1/customers/search", request.requestUrl!!.encodedPath)
+        assertEquals("Mee na", request.requestUrl!!.queryParameter("q"))
+    }
+
     @Test fun uploadReportsBytesAndReadsStatusWithoutClaimingDraftReady() {
         server.enqueue(MockResponse().setBody("""{"upload_id":"u1","status":"queued"}"""))
         var bytes = 0L

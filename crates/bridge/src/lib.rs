@@ -5,6 +5,7 @@ mod bills;
 mod http;
 mod parser;
 mod routes;
+mod sales;
 
 use std::{
     net::{Ipv4Addr, SocketAddr},

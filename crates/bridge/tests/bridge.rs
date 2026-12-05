@@ -18,7 +18,10 @@ INSERT INTO users VALUES('owner','tenant','branch','owner','Owner','unused',1,0,
 INSERT INTO roles VALUES('owner-role','tenant','OWNER','Owner',0);
 INSERT INTO roles VALUES('auditor-role','tenant','AUDITOR','Auditor',0);
 INSERT INTO roles VALUES('pharmacist-role','tenant','PHARMACIST','Pharmacist',0);
+INSERT INTO roles VALUES('cashier-role','tenant','CASHIER','Cashier',0);
+INSERT INTO users VALUES('cashier','tenant','branch','cashier','Cashier','unused',1,0,0);
 INSERT INTO user_roles VALUES('owner','owner-role',0);
+INSERT INTO user_roles VALUES('cashier','cashier-role',0);
 INSERT INTO medicines(id,tenant_id,branch_id,name,generic_name,manufacturer,dosage_form,schedule,hsn_code,gst_rate,units_per_strip,strips_per_box,reorder_level_units,created_at,updated_at) VALUES('medicine','tenant','branch','Dolo 650','Paracetamol (650mg)','Micro Labs','Tablet','general','3004',12,10,1,10,0,0);
 INSERT INTO medicine_barcodes VALUES('branch','001234567890','medicine',0);
 INSERT INTO medicine_catalog(name,normalized_name,mrp_paise,manufacturer,pack,composition,catalog_version) VALUES('Dolo 650','dolo 650',2500,'Micro Labs','10 tablets','Paracetamol (650mg)',1);
@@ -31,11 +34,14 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::new_as("owner").await
+    }
+    async fn new_as(actor: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("business.sqlite");
         let database = Database::connect(&path).await.unwrap();
         sqlx::raw_sql(SEED).execute(database.pool()).await.unwrap();
-        let mut config = BridgeConfig::new(&path, "owner");
+        let mut config = BridgeConfig::new(&path, actor);
         config.port = 0;
         config.data_root = Some(directory.path().join("mobile"));
         let handle = start_bridge(config).await.unwrap();
@@ -146,6 +152,7 @@ async fn mobile_migration_keeps_tenant_scope_on_every_row() {
         "mobile_bill_uploads",
         "mobile_bill_pages",
         "mobile_bill_draft_lines",
+        "mobile_sales",
     ] {
         let columns = sqlx::query(&format!("PRAGMA table_info({table})"))
             .fetch_all(&pool)
@@ -175,6 +182,9 @@ async fn health_is_public_and_all_operational_routes_require_bearer() {
         ("GET", "/v1/medicines/search?q=dolo"),
         ("POST", "/v1/scan"),
         ("POST", "/v1/sales/scan"),
+        ("POST", "/v1/sales/quote"),
+        ("POST", "/v1/sales"),
+        ("GET", "/v1/customers/search?q=meena"),
         ("POST", "/v1/stock/scan"),
         ("POST", "/v1/bills"),
         ("GET", "/v1/bills/00000000-0000-0000-0000-000000000000"),
@@ -999,5 +1009,155 @@ async fn wrong_terminal_pairing_token_remains_unused_and_cannot_pair() {
         .await
         .unwrap();
     assert!(unused);
+    f.close().await;
+}
+
+fn sale_payload(client_sale_id: Option<&str>, units: i64) -> Value {
+    let mut value = json!({
+        "payment_mode": "cash",
+        "lines": [{"medicine_id": "medicine", "units": units}]
+    });
+    if let Some(id) = client_sale_id {
+        value["client_sale_id"] = id.into();
+    }
+    value
+}
+
+#[tokio::test]
+async fn phone_quote_and_sale_post_once_with_idempotent_retry() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone-sale").await;
+    assert_eq!(f.stock(&token, 10).await.0, 200);
+
+    let quote = f
+        .request(
+            "POST",
+            "/v1/sales/quote",
+            Some(&token),
+            sale_payload(None, 2),
+        )
+        .await;
+    assert_eq!(quote.0, 200, "{}", quote.1);
+    assert_eq!(quote.1["payable_paise"], 500);
+    assert_eq!(quote.1["lines"][0]["medicine_name"], "Dolo 650");
+
+    let first = f
+        .request(
+            "POST",
+            "/v1/sales",
+            Some(&token),
+            sale_payload(Some("phone-sale-0001"), 2),
+        )
+        .await;
+    assert_eq!(first.0, 200, "{}", first.1);
+    let number = first.1["invoice_number"].as_str().unwrap().to_owned();
+    assert_eq!(first.1["total_paise"], 500);
+    assert!(first.1["receipt_text"].as_str().unwrap().contains(&number));
+    assert_eq!(f.count("invoices").await, 1);
+    assert_eq!(f.count("mobile_sales").await, 1);
+    let on_hand: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches")
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(on_hand, 8);
+
+    let replay = f
+        .request(
+            "POST",
+            "/v1/sales",
+            Some(&token),
+            sale_payload(Some("phone-sale-0001"), 2),
+        )
+        .await;
+    assert_eq!(replay.0, 200, "{}", replay.1);
+    assert_eq!(replay.1["invoice_number"], number);
+    assert_eq!(f.count("invoices").await, 1);
+    let on_hand: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches")
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(on_hand, 8);
+
+    let mut changed = sale_payload(Some("phone-sale-0001"), 3);
+    changed["payment_mode"] = "upi".into();
+    assert_error(
+        &f.request("POST", "/v1/sales", Some(&token), changed).await,
+        409,
+        "conflict",
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn billing_only_cashier_can_post_a_phone_sale() {
+    let f = Fixture::new_as("cashier").await;
+    let token = f.pair("cashier-phone").await;
+    sqlx::query(
+        "INSERT INTO batches
+            (id, branch_id, medicine_id, batch_number, expiry_date, received_on,
+             units_received, units_on_hand, cost_per_unit_paise, mrp_per_unit_paise,
+             created_at, updated_at)
+         VALUES ('batch-1', 'branch', 'medicine', 'B-01', '2999-12-31', '2026-01-01',
+                 10, 10, 125, 250, 0, 0)",
+    )
+    .execute(f.database.pool())
+    .await
+    .unwrap();
+    let sale = f
+        .request(
+            "POST",
+            "/v1/sales",
+            Some(&token),
+            sale_payload(Some("cashier-sale-01"), 1),
+        )
+        .await;
+    assert_eq!(sale.0, 200, "{}", sale.1);
+    assert_eq!(sale.1["total_paise"], 300);
+    assert_error(
+        &f.request(
+            "POST",
+            "/v1/stock/scan",
+            Some(&token),
+            json!({"barcode":"001234567890","qty":1,"batch_no":"B-02",
+                   "expiry":"2999-12-31","mrp_paise":250,"cost_paise":125}),
+        )
+        .await,
+        401,
+        "unauthorized",
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn credit_sale_requires_a_customer_and_customer_search_returns_points() {
+    let f = Fixture::new().await;
+    let token = f.pair("credit-phone").await;
+    let mut credit = sale_payload(Some("credit-sale-001"), 1);
+    credit["payment_mode"] = "credit".into();
+    assert_error(
+        &f.request("POST", "/v1/sales", Some(&token), credit).await,
+        422,
+        "validation_error",
+    );
+
+    sqlx::query(
+        "INSERT INTO customers
+            (id, tenant_id, branch_id, name, phone, address, gstin, is_active, created_at, updated_at)
+         VALUES ('customer-1', 'tenant', 'branch', 'Meena', '9876543210', NULL, NULL, 1, 0, 0)",
+    )
+    .execute(f.database.pool())
+    .await
+    .unwrap();
+    let found = f
+        .request(
+            "GET",
+            "/v1/customers/search?q=meena",
+            Some(&token),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(found.0, 200, "{}", found.1);
+    assert_eq!(found.1[0]["name"], "Meena");
+    assert_eq!(found.1[0]["points"], 0);
     f.close().await;
 }

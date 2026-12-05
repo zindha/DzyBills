@@ -16,6 +16,47 @@ object Requests {
         require(qty in 1..9999) { "Quantity must be between 1 and 9999." }
         return JSONObject().put("barcode", validBarcode(barcode)).put("qty", qty)
     }
+
+    fun saleQuote(
+        paymentMode: String, lines: List<SaleCartLine>, customerId: String?,
+        loyaltyPoints: Long,
+    ): JSONObject = saleBody(paymentMode, lines, customerId, loyaltyPoints)
+
+    fun createSale(
+        clientSaleId: String, paymentMode: String, lines: List<SaleCartLine>,
+        customerId: String?, loyaltyPoints: Long, customerName: String, customerPhone: String,
+        patientAddress: String, doctorName: String, prescriberRegistration: String,
+        prescriptionNumber: String,
+    ): JSONObject {
+        require(clientSaleId.length in 8..128 && clientSaleId.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+            "Invalid sale identity."
+        }
+        return saleBody(paymentMode, lines, customerId, loyaltyPoints)
+            .put("client_sale_id", clientSaleId)
+            .put("customer_name", customerName.trim())
+            .put("customer_phone", customerPhone.trim())
+            .put("patient_address", patientAddress.trim())
+            .put("doctor_name", doctorName.trim())
+            .put("prescriber_registration", prescriberRegistration.trim())
+            .put("prescription_number", prescriptionNumber.trim())
+    }
+
+    private fun saleBody(paymentMode: String, lines: List<SaleCartLine>, customerId: String?, loyaltyPoints: Long): JSONObject {
+        require(paymentMode in setOf("cash", "upi", "card", "credit")) { "Choose a payment mode." }
+        require(lines.isNotEmpty() && lines.size <= 100) { "Add between 1 and 100 medicines." }
+        require(lines.all { it.qty in 1..9999 }) { "Each quantity must be between 1 and 9999." }
+        require(customerId == null || customerId.length <= 200) { "Invalid customer." }
+        require(loyaltyPoints in 0..1_000_000) { "Enter a valid loyalty point count." }
+        return JSONObject().put("payment_mode", paymentMode)
+            .put("lines", JSONArray(lines.map { line ->
+                JSONObject().put("medicine_id", line.medicineId).put("units", line.qty).put("discount_bp", 0)
+            }))
+            .apply {
+                if (customerId != null) put("customer_id", customerId)
+                if (loyaltyPoints > 0) put("loyalty_points", loyaltyPoints)
+            }
+    }
+
     fun stock(barcode: String, stock: StockInput): JSONObject = JSONObject()
         .put("barcode", validBarcode(barcode)).put("qty", stock.qty).put("batch_no", stock.batchNo)
         .put("expiry", stock.expiry).put("mrp_paise", stock.mrpPaise).put("cost_paise", stock.costPaise)

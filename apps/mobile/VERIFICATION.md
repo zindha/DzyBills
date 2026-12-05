@@ -1,5 +1,22 @@
 # Android companion verification — 2026-11-29
 
+## Phone sales update — 2026-12-05
+
+The sale screen now builds a local cart, requests a desktop quote, selects a
+payment mode/customer/loyalty, and posts an idempotent phone sale. It renders the
+desktop receipt text. New JVM coverage verifies the quote, create and customer
+search routes and JSON.
+
+- `:app:testDebugUnitTest`: **39 tests, 0 failures, 0 errors, 0 skipped**.
+- `:app:lintDebug`: **0 errors, 11 warnings**.
+- `:app:assembleDebug`: BUILD SUCCESSFUL, exit 0.
+- APK: 21,946,930 bytes (20.93 MiB), SHA-256
+  `2447334890CFDF660E74E65787D6E15A0E5D55CC49CD15A7BFCDFB99D0BD29EE`.
+- Limit: no physical phone or emulator was attached. The checkout layout, camera
+  scanner, real LAN sale and receipt display were not runtime-tested; only JVM
+  protocol tests and a compile/APK build are claimed.
+
+
 Built on Windows using the included Gradle 8.11.1 wrapper, JDK 17, Android SDK/build tools 35, AGP 8.7.3 and Kotlin 2.0.0.
 
 ## Debug APK

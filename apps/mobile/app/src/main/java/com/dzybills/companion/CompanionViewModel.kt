@@ -43,6 +43,13 @@ data class CompanionState(
     val supplierHint: String = "",
     val invoiceHint: String = "",
     val acceptedBillId: String? = null,
+    val saleLines: List<SaleCartLine> = emptyList(),
+    val saleQuote: SaleQuote? = null,
+    val saleReceipt: SaleReceipt? = null,
+    val paymentMode: String = "cash",
+    val saleCustomers: List<SaleCustomer> = emptyList(),
+    val saleCustomer: SaleCustomer? = null,
+    val loyaltyPoints: String = "",
 )
 
 class CompanionViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
@@ -144,13 +151,123 @@ class CompanionViewModel(application: Application, private val saved: SavedState
 
     fun changeQty(delta: Int) { state = state.copy(selection = state.selection.copy(qty = (state.selection.qty + delta).coerceIn(1, 9999))) }
 
-    fun sendSale() = operation("Sending to sale cart…", write = true) {
+    fun addSaleLine() = operation("Adding to the phone bill…") {
         val selection = state.selection
-        require(state.lookup?.found == true && state.lookup?.needsBatch == false) { "Scan and match a medicine with an available batch first." }
-        val result = io { api().sale(selection.barcode, selection.qty) }
-        if (!result.ok) throw ApiFailure(422, "sale_rejected", result.message.ifBlank { "Desktop did not add this item." })
-        state = state.copy(selection = ScanSelection(), lookup = null, continuous = false, connected = true,
-            notice = "${result.lineName} × ${result.qty}: ${result.message.ifBlank { "Added to desktop cart" }}")
+        val lookup = state.lookup
+        val medicine = lookup?.medicine
+        require(lookup?.found == true && lookup.needsBatch == false && medicine != null) {
+            "Scan and match a medicine with an available batch first."
+        }
+        require(selection.qty in 1..9999) { "Quantity must be between 1 and 9999." }
+        invalidateSaleAttempt()
+        val existing = state.saleLines.firstOrNull { it.medicineId == medicine.id }
+        val lines = if (existing == null) {
+            state.saleLines + SaleCartLine(medicine.id, medicine.name, selection.qty, medicine.mrpPaise)
+        } else {
+            state.saleLines.map { if (it.medicineId == medicine.id) it.copy(qty = (it.qty + selection.qty).coerceAtMost(9999)) else it }
+        }
+        state = state.copy(saleLines = lines,
+            selection = ScanSelection(), lookup = null, continuous = false, connected = true)
+        quoteSaleNow()
+    }
+
+    fun removeSaleLine(medicineId: String) = operation("Updating the phone bill…") {
+        invalidateSaleAttempt()
+        state = state.copy(saleLines = state.saleLines.filterNot { it.medicineId == medicineId })
+        quoteSaleNow()
+    }
+
+    fun changeSaleLineQty(medicineId: String, delta: Int) = operation("Updating the phone bill…") {
+        invalidateSaleAttempt()
+        state = state.copy(saleLines = state.saleLines.map {
+            if (it.medicineId == medicineId) it.copy(qty = (it.qty + delta).coerceIn(1, 9999)) else it
+        })
+        quoteSaleNow()
+    }
+
+    fun clearSale() {
+        if (state.busy != null) return
+        invalidateSaleAttempt()
+        state = state.copy(saleLines = emptyList(), saleQuote = null, saleReceipt = null,
+            saleCustomers = emptyList(), saleCustomer = null, loyaltyPoints = "", paymentMode = "cash",
+            selection = ScanSelection(), lookup = null)
+    }
+
+    fun newSale() {
+        if (state.busy != null) return
+        invalidateSaleAttempt()
+        state = state.copy(saleLines = emptyList(), saleQuote = null, saleReceipt = null,
+            saleCustomers = emptyList(), saleCustomer = null, loyaltyPoints = "", paymentMode = "cash",
+            selection = ScanSelection(), lookup = null, notice = null, error = null)
+    }
+
+    fun setPaymentMode(mode: String) = operation("Updating payment…") {
+        require(mode in setOf("cash", "upi", "card", "credit")) { "Choose a payment mode." }
+        invalidateSaleAttempt()
+        state = state.copy(paymentMode = mode)
+        quoteSaleNow()
+    }
+
+    fun setLoyaltyPoints(value: String) {
+        invalidateSaleAttempt()
+        state = state.copy(loyaltyPoints = value.filter(Char::isDigit).take(7), saleQuote = null)
+    }
+
+    fun applyLoyaltyPoints() = operation("Applying loyalty points…") {
+        invalidateSaleAttempt()
+        quoteSaleNow()
+    }
+
+    fun searchSaleCustomers(query: String) = operation("Searching customers…") {
+        val found = io { api().customers(query) }
+        state = state.copy(saleCustomers = found, connected = true)
+    }
+
+    fun selectSaleCustomer(customer: SaleCustomer?) = operation("Selecting customer…") {
+        invalidateSaleAttempt()
+        state = state.copy(saleCustomer = customer, saleCustomers = emptyList(), loyaltyPoints = "")
+        quoteSaleNow()
+    }
+
+    fun submitSale(patientName: String, patientPhone: String, address: String, doctor: String, registration: String, prescription: String) =
+        operation("Posting the sale…", write = true, saleWrite = true) {
+            require(state.saleLines.isNotEmpty()) { "Add at least one medicine to the phone bill." }
+            require(state.saleQuote != null) { "Wait for the desktop quote before posting this sale." }
+            val customer = state.saleCustomer
+            if (state.paymentMode == "credit" && customer == null) {
+                throw IllegalArgumentException("Search and select a credit customer before posting this sale.")
+            }
+            val clientSaleId = store.saleAttemptId ?: UUID.randomUUID().toString().also { store.saveSaleAttemptId(it) }
+            val loyalty = state.loyaltyPoints.toLongOrNull() ?: 0L
+            val name = patientName.ifBlank { customer?.name ?: "" }
+            val phone = patientPhone.ifBlank { customer?.phone ?: "" }
+            val receipt = io { api().createSale(Requests.createSale(
+                clientSaleId, state.paymentMode, state.saleLines, customer?.id, loyalty,
+                name, phone, address, doctor, registration, prescription,
+            )) }
+            store.clearSaleAttemptId()
+            state = state.copy(saleReceipt = receipt, saleLines = emptyList(), saleQuote = null,
+                saleCustomers = emptyList(), saleCustomer = null, loyaltyPoints = "", paymentMode = "cash",
+                connected = true, notice = "Invoice ${receipt.invoiceNumber} posted · ${Money.display(receipt.totalPaise)}",
+                selection = ScanSelection(), lookup = null)
+        }
+
+    private fun invalidateSaleAttempt() { store.clearSaleAttemptId() }
+
+    private suspend fun quoteSaleNow() {
+        val lines = state.saleLines
+        if (lines.isEmpty()) {
+            state = state.copy(saleQuote = null)
+            return
+        }
+        if (state.paymentMode == "credit" && state.saleCustomer == null) {
+            state = state.copy(saleQuote = null)
+            return
+        }
+        val quote = io { api().quoteSale(Requests.saleQuote(
+            state.paymentMode, lines, state.saleCustomer?.id, state.loyaltyPoints.toLongOrNull() ?: 0L,
+        )) }
+        state = state.copy(saleQuote = quote, connected = true)
     }
 
     fun sendStock(qty: String, batch: String, expiry: String, mrp: String, cost: String) = operation("Sending stock…", write = true) {
@@ -270,7 +387,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    private fun operation(label: String, write: Boolean = false, block: suspend () -> Unit) {
+    private fun operation(label: String, write: Boolean = false, saleWrite: Boolean = false, block: suspend () -> Unit) {
         if (state.busy != null) return
         state = state.copy(busy = label, error = null, notice = null, progress = null)
         viewModelScope.launch {
@@ -286,8 +403,11 @@ class CompanionViewModel(application: Application, private val saved: SavedState
                 state = state.copy(error = error.message ?: "Check the entered values.", continuous = false)
             } catch (error: IOException) {
                 state = state.copy(connected = false, continuous = false,
-                    error = if (write) "Connection interrupted. The desktop may already have received this. Check the desktop before sending again. Your unsent bill pages stay here."
-                    else "Could not reach or save data. Check Wi-Fi, the desktop URL/firewall, and free phone storage, then retry.")
+                    error = when {
+                        saleWrite -> "Connection interrupted. The sale may already be on the desktop. Retry the same sale; its client identity prevents a duplicate."
+                        write -> "Connection interrupted. The desktop may already have received this. Check the desktop before sending again. Your unsent bill pages stay here."
+                        else -> "Could not reach or save data. Check Wi-Fi, the desktop URL/firewall, and free phone storage, then retry."
+                    })
             } catch (_: Exception) {
                 state = state.copy(continuous = false, error = "Could not finish this action. Check the desktop and retry. Bill pages are kept on this phone.")
             } finally { state = state.copy(busy = null, progress = null) }
