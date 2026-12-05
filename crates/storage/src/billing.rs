@@ -1645,6 +1645,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn free_scheme_units_are_not_returnable_for_refund() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        database
+            .create_offer(
+                &offer(
+                    OfferKind::BuyGet {
+                        buy_units: 2,
+                        free_units: 1,
+                    },
+                    Some(medicine_id.clone()),
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        let completed = database
+            .create_invoice(&bill(&medicine_id, 2), None)
+            .await
+            .unwrap();
+        assert_eq!(completed.lines[0].units, 3);
+        assert_eq!(completed.lines[0].free_units, 1);
+
+        let detail = database
+            .invoice_by_number(&completed.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap();
+        let line = &detail.lines[0];
+        assert_eq!(line.sold_units, 2);
+        assert_eq!(line.returnable_units, 2);
+
+        assert!(matches!(
+            database
+                .create_sales_return(&completed.invoice.invoice_number, &line.id, 3, None, None,)
+                .await,
+            Err(StorageError::Billing(BillingError::ReturnExceedsSold {
+                available: 2,
+                ..
+            }))
+        ));
+        let returned = database
+            .create_sales_return(&completed.invoice.invoice_number, &line.id, 2, None, None)
+            .await
+            .unwrap();
+        assert_eq!(returned.units, 2);
+        assert_eq!(returned.total, Money::from_paise(40_000));
+        let after = database
+            .invoice_by_number(&completed.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.lines[0].returnable_units, 0);
+        assert_eq!(database.medicines().await.unwrap()[0].units_on_hand, 39);
+    }
+
+    #[tokio::test]
     async fn a_fully_redeemed_credit_bill_skips_the_zero_ledger_entry() {
         let (_directory, database, medicine_id) = configured_database().await;
         let customer_id = database

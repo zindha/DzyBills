@@ -85,7 +85,7 @@ Landed:
 - Storage offer CRUD and the same active-offer selection in quote and checkout.
   The best estimated offer wins; percent never lowers a manual discount.
 - Free units are allocated FEFO with paid units but excluded from line totals,
-  GST, and returnable paid quantity.
+  GST, and returnable paid quantity; a return-after-scheme test pins that.
 - `create_invoice_with_loyalty` stores earned/redeemed points, writes signed
   loyalty entries, posts the post-redemption payable to a credit account, and
   skips the credit ledger row when the payable is zero.

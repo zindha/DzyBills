@@ -81,8 +81,8 @@ schemas store the loyalty columns and per-line `free_units`.
 ## Verification boundary
 
 Storage tests cover percent application, buy-get stock deduction, loyalty
-earn/redeem, insufficient points, free-only batch rows, and a fully redeemed
-zero-payable credit bill. Cloud tests cover a discounted buy-get invoice with
+earn/redeem, insufficient points, free-only batch rows, free units excluded from
+returnable quantity, and a fully redeemed zero-payable credit bill. Cloud tests cover a discounted buy-get invoice with
 loyalty and a free-only second batch. No native screenshot of screen 18 or the
 loyalty panel was captured in this change; the desktop was compiled and its
 existing tests passed.
