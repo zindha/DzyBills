@@ -31,6 +31,8 @@ The current Step 3b slice provides:
 - A branch-scoped customer master and a credit (**udhaar**) account ledger: credit-mode invoices post to the customer's balance in the same transaction, payments reduce it, and balances are derived by summing signed entries. Masters → Customers lists every account with its outstanding balance, edits master details, and records payments; Billing's Credit mode requires picking an account before the bill is saved. See [customers and credit](docs/customers.md).
 - Time-bound offers and schemes: a Masters → Offers screen creates percent or buy-get offers per medicine or for all medicines, and Billing auto-applies the best active scheme. Buy-get free units are deducted from stock but never charged; totals and GST use paid units only. Loyalty adds 1 point per ₹100 paid, redeems at ₹1 per point after tax, prints the redemption and points on the receipt, and keeps a signed customer ledger. See [offers and loyalty](docs/offers-loyalty.md).
 - A pharmacist daily ledger with payment split and fingerprinted sign-off.
+- An expanded daily ledger with a signed day book, controlled cash/bank/UPI expenses, opening/counted cash, expected drawdown, variance and post-sign-off locking. Cash refunds only count when the original invoice was cash; account receipts and credit/UPI/card returns are shown separately. See [day book](docs/day-book.md).
+
 - GST summary reports by slab and HSN for any date range.
 - Printable customer receipts and prescription register sheets.
 - A supplier master and purchase orders with fiscal-year numbering and open/received/cancelled states.
@@ -82,7 +84,7 @@ cargo clippy -p dzybills-bridge --all-targets --offline -- -D warnings
 cargo build -p dzybills-desktop --offline
 ```
 
-All seven commands exit 0 with `-j1`; the workspace suite reports **360 passed,
+All seven commands exit 0 with `-j1`; the workspace suite reports **366 passed,
 0 failed, 0 ignored**. STEP 3a gate logs are in `docs/ui/step3a-gates/`; see the
 [STEP 3a verification record](docs/ui/step3a-verification.md).
 

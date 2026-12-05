@@ -510,6 +510,18 @@ export struct OfferView {
     status: string,
 }
 
+export struct DayBookView {
+    id: string,
+    time: string,
+    kind: string,
+    reference: string,
+    party: string,
+    mode: string,
+    amount: string,
+    note: string,
+    negative: bool,
+}
+
 export struct BranchReportView {
     branch: string,
     bills: string,
@@ -1133,6 +1145,21 @@ export component MainWindow inherits Window {
     in-out property <string> ledger-credit: "₹0.00";
     in-out property <string> ledger-status: "Load a day to review the ledger.";
     in-out property <string> ledger-date-text: "";
+    in-out property <[DayBookView]> ledger-day-book: [];
+    in-out property <string> ledger-opening-input: "0";
+    in-out property <string> ledger-counted-input: "";
+    in-out property <string> ledger-variance: "—";
+    in-out property <string> ledger-recon-note: "";
+    in-out property <string> ledger-recon-status: "";
+    in-out property <string> ledger-cash-expenses: "₹0.00";
+    in-out property <string> ledger-cash-refunds: "₹0.00";
+    in-out property <string> ledger-cash-supplier: "₹0.00";
+    in-out property <string> ledger-expected: "₹0.00";
+    in-out property <bool> ledger-signed: false;
+    in-out property <string> expense-amount: "";
+    in-out property <string> expense-note: "";
+    in-out property <int> expense-category: 0;
+    in-out property <int> expense-mode: 0;
     in-out property <[string]> pharmacist-choices: [];
     in-out property <[ReturnLineView]> return-lines: [];
     in-out property <[string]> return-choices: [];
@@ -1360,6 +1387,9 @@ export component MainWindow inherits Window {
     callback load-register(string, string);
     callback load-ledger(string);
     callback sign-ledger(string, int, int);
+    callback add-expense(string, int, string, int, string);
+    callback delete-expense(string);
+    callback save-reconciliation(string, string, string, string);
     callback load-return-bill(string);
     callback record-return(int, string, string);
     callback load-gst(string, string);
@@ -3079,6 +3109,78 @@ export component MainWindow inherits Window {
                             SummaryRow { label: "UPI"; value: ledger-upi; }
                             SummaryRow { label: "Card"; value: ledger-card; }
                             SummaryRow { label: "Credit"; value: ledger-credit; }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                            Text { text: "Cash reconciliation"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                            Text { text: "Opening cash + cash sales - cash refunds - cash expenses - cash supplier payments."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                            HorizontalBox { spacing: 8px;
+                                VerticalBox { horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Opening cash ₹"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Entry { text <=> ledger-opening-input; placeholder-text: "0"; enabled: !ledger-signed && can-bill; }
+                                }
+                                VerticalBox { horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Counted cash ₹"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Entry { text <=> ledger-counted-input; placeholder-text: "Count the drawer"; enabled: !ledger-signed && can-bill; }
+                                }
+                            }
+                            SummaryRow { label: "Cash sales"; value: ledger-cash; }
+                            SummaryRow { label: "Cash refunds"; value: ledger-cash-refunds; }
+                            SummaryRow { label: "Cash expenses"; value: ledger-cash-expenses; }
+                            SummaryRow { label: "Cash supplier payments"; value: ledger-cash-supplier; }
+                            SummaryRow { label: "Expected cash"; value: ledger-expected; strong: true; }
+                            SummaryRow { label: "Variance"; value: ledger-variance; strong: true; }
+                            Entry { text <=> ledger-recon-note; placeholder-text: "Short/over note"; enabled: !ledger-signed && can-bill; }
+                            ActionButton { text: I18n.tr("Save drawer count", "பணக் கணக்கு"); horizontal-stretch: 1; enabled: !ledger-signed && can-bill; clicked => { save-reconciliation(ledger-date-text, ledger-opening-input, ledger-counted-input, ledger-recon-note); } }
+                            Text { text: ledger-recon-status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                            if ledger-signed: Text { text: "Day signed off; expenses and the drawer count are locked."; color: ClinicalPalette.warning; font-size: Type.caption; wrap: word-wrap; }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                            Text { text: "Record expense"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                            HorizontalBox { spacing: 8px;
+                                Choice { width: 150px; model: ["Rent", "Salary", "Utilities", "Transport", "Supplies", "Maintenance", "Other"]; current-index <=> expense-category; enabled: !ledger-signed && can-bill; }
+                                Choice { width: 100px; model: ["Cash", "Bank", "UPI"]; current-index <=> expense-mode; enabled: !ledger-signed && can-bill; }
+                                Entry { horizontal-stretch: 1; text <=> expense-amount; placeholder-text: "Amount ₹"; enabled: !ledger-signed && can-bill; }
+                                Entry { horizontal-stretch: 2; text <=> expense-note; placeholder-text: "Note / bill reference"; enabled: !ledger-signed && can-bill; }
+                                ActionButton { text: I18n.tr("Add expense", "சேர்"); primary: true; enabled: !ledger-signed && can-bill; clicked => { add-expense(ledger-date-text, expense-category, expense-amount, expense-mode, expense-note); } }
+                            }
+                        }
+                    }
+
+                    Card {
+                        vertical-stretch: 1;
+                        VerticalLayout { padding: 0px; spacing: 0px;
+                            ReportCardHeader { title: "Day book"; meta: ledger-day-book.length == 1 ? "1 entry" : ledger-day-book.length + " entries"; }
+                            GridHeader { HorizontalLayout { spacing: 0px;
+                                GridCell { text: "Time"; strong: true; width: 50px; }
+                                GridCell { text: "Kind"; strong: true; width: 116px; }
+                                GridCell { text: "Reference"; strong: true; width: 120px; }
+                                GridCell { text: "Party"; strong: true; width: 110px; }
+                                GridCell { text: "Mode"; strong: true; width: 64px; }
+                                GridCell { text: "Amount ₹"; strong: true; align-right: true; width: 92px; }
+                                GridCell { text: "Note"; strong: true; horizontal-stretch: 1; }
+                                GridCell { text: ""; strong: true; width: 56px; }
+                            } }
+                            if ledger-day-book.length == 0: ReportEmpty { text: "No financial entries on this business day."; }
+                            for row in ledger-day-book: GridRow {
+                                HorizontalLayout { spacing: 0px;
+                                    GridCell { text: row.time; numeric: true; width: 50px; }
+                                    GridCell { text: row.kind; width: 116px; }
+                                    GridCell { text: row.reference; numeric: true; width: 120px; }
+                                    GridCell { text: row.party; width: 110px; }
+                                    GridCell { text: row.mode; width: 64px; }
+                                    GridCell { text: row.amount; numeric: true; align-right: true; width: 92px; ink: row.negative ? ClinicalPalette.error : ClinicalPalette.accent; }
+                                    GridCell { text: row.note; horizontal-stretch: 1; ink: ClinicalPalette.muted; }
+                                    Rectangle { width: 56px;
+                                        if row.kind == "Expense" && !ledger-signed && can-bill: ActionButton { text: "Delete"; clicked => { delete-expense(row.id); } }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

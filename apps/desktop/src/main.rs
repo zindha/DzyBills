@@ -10,7 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use dzybills_bridge::{BridgeConfig, BridgeHandle, MobileDevice, start_bridge};
 use dzybills_domain::{
-    BranchDraft, BusinessDate, CrossBranchReport, CustomerDraft, DrugSchedule, InvoiceDraft, Label,
+    BranchDraft, BusinessDate, CashReconciliation, CrossBranchReport, CustomerDraft, DayBookEntry,
+    DrugSchedule, ExpenseCategory, ExpenseDraft, ExpenseMode, InvoiceDraft, Label,
     MEDICINE_CSV_HEADER, MedicineDraft, Money, OfferDraft, OfferKind, OfferRecord, OnboardingDraft,
     PackConfiguration, PaymentMode, Permission, PrescriptionSheet, PrintOutput, PrintSettings,
     PurchaseBillDraft, PurchaseOrderDraft, PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt,
@@ -1073,6 +1074,174 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_add_expense(move |date, category_index, amount, mode_index, note| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(actor) = callback_user.borrow().clone() else {
+            window.set_error_message("Sign in again before recording an expense.".into());
+            return;
+        };
+        let date = match resolve_date(&callback_database, &callback_runtime, &date) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        let Some(category) = usize::try_from(category_index)
+            .ok()
+            .and_then(|index| ExpenseCategory::ALL.get(index).copied())
+        else {
+            window.set_error_message("Choose an expense category.".into());
+            return;
+        };
+        let mode = match mode_index {
+            1 => ExpenseMode::Bank,
+            2 => ExpenseMode::Upi,
+            _ => ExpenseMode::Cash,
+        };
+        let Ok(amount) = Money::parse_rupees(amount.trim()) else {
+            window.set_error_message(
+                "Enter the expense as rupees, for example 250 or 250.50.".into(),
+            );
+            return;
+        };
+        let draft = ExpenseDraft {
+            date,
+            category,
+            amount,
+            mode,
+            note: optional_text(&note),
+        };
+        match callback_runtime.block_on(callback_database.create_expense(&draft, Some(&actor))) {
+            Ok(_) => {
+                window.set_error_message("".into());
+                window.set_expense_amount("".into());
+                window.set_expense_note("".into());
+                match load_ledger_view(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &date.to_iso(),
+                ) {
+                    Ok(()) => window.set_status_message(
+                        format!("Expense {} recorded for {}.", money_text(amount), date).into(),
+                    ),
+                    Err(message) => window.set_error_message(message.into()),
+                }
+            }
+            Err(error) => window.set_error_message(ledger_error_message(&error).into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_delete_expense(move |id| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(actor) = callback_user.borrow().clone() else {
+            window.set_error_message("Sign in again before deleting an expense.".into());
+            return;
+        };
+        let date = match resolve_date(
+            &callback_database,
+            &callback_runtime,
+            &window.get_ledger_date_text(),
+        ) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        match callback_runtime.block_on(callback_database.delete_expense(&id, Some(&actor))) {
+            Ok(()) => {
+                window.set_error_message("".into());
+                match load_ledger_view(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &date.to_iso(),
+                ) {
+                    Ok(()) => {
+                        window.set_status_message("Expense deleted; day book refreshed.".into())
+                    }
+                    Err(message) => window.set_error_message(message.into()),
+                }
+            }
+            Err(error) => window.set_error_message(ledger_error_message(&error).into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_save_reconciliation(move |date, opening, counted, note| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(actor) = callback_user.borrow().clone() else {
+            window.set_error_message("Sign in again before reconciling the drawer.".into());
+            return;
+        };
+        let date = match resolve_date(&callback_database, &callback_runtime, &date) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        let Ok(opening) = Money::parse_rupees(opening.trim()) else {
+            window.set_error_message("Enter the opening cash as rupees.".into());
+            return;
+        };
+        let Ok(counted) = Money::parse_rupees(counted.trim()) else {
+            window.set_error_message("Enter the counted cash as rupees.".into());
+            return;
+        };
+        match callback_runtime.block_on(callback_database.save_cash_reconciliation(
+            date,
+            opening,
+            counted,
+            optional_text(&note).as_deref(),
+            Some(&actor),
+        )) {
+            Ok(reconciliation) => {
+                window.set_error_message("".into());
+                apply_reconciliation(&window, &reconciliation, window.get_ledger_signed());
+                window.set_status_message(
+                    format!(
+                        "Drawer reconciled for {}: expected {}, variance {}.",
+                        date,
+                        money_text(reconciliation.expected_cash),
+                        reconciliation
+                            .variance
+                            .map_or_else(|| "—".to_owned(), money_text)
+                    )
+                    .into(),
+                );
+                if let Err(message) = load_ledger_view(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &date.to_iso(),
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_error_message(ledger_error_message(&error).into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
     let callback_pharmacists = Rc::clone(&pharmacists);
     let callback_user = Rc::clone(&session_user);
     window.on_sign_ledger(move |date, pharmacist_index, method_index| {
@@ -1109,8 +1278,15 @@ fn main() -> Result<()> {
         ));
         match result {
             Ok(day) => {
-                apply_ledger(&window, &day);
                 window.set_error_message("".into());
+                if let Err(message) = load_ledger_view(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &day.summary.date.to_iso(),
+                ) {
+                    window.set_error_message(message.into());
+                }
                 window.set_status_message(
                     format!("Ledger for {} signed off.", day.summary.date).into(),
                 );
@@ -5341,7 +5517,15 @@ fn load_ledger_view(
     let day = runtime
         .block_on(database.daily_ledger(date))
         .map_err(|error| ledger_error_message(&error))?;
+    let book = runtime
+        .block_on(database.day_book(date, None))
+        .map_err(|error| ledger_error_message(&error))?;
+    let reconciliation = runtime
+        .block_on(database.cash_reconciliation(date, None))
+        .map_err(|error| ledger_error_message(&error))?;
     apply_ledger(window, &day);
+    apply_day_book(window, &book);
+    apply_reconciliation(window, &reconciliation, day.signoff.is_some());
     Ok(())
 }
 
@@ -5373,6 +5557,75 @@ fn apply_ledger(window: &MainWindow, day: &LedgerDay) {
         ),
     };
     window.set_ledger_status(status.into());
+}
+
+fn apply_day_book(window: &MainWindow, entries: &[DayBookEntry]) {
+    let rows = entries
+        .iter()
+        .map(|entry| {
+            let time = chrono::DateTime::from_timestamp(entry.occurred_at, 0)
+                .map(|time| {
+                    time.with_timezone(&chrono::Local)
+                        .format("%H:%M")
+                        .to_string()
+                })
+                .unwrap_or_default();
+            DayBookView {
+                id: entry.id.clone().into(),
+                time: time.into(),
+                kind: entry.kind.label().into(),
+                reference: entry.reference.clone().into(),
+                party: entry.party.clone().unwrap_or_default().into(),
+                mode: entry.mode.clone().unwrap_or_default().into(),
+                amount: money_text(entry.amount).into(),
+                note: entry.note.clone().unwrap_or_default().into(),
+                negative: entry.amount.is_negative(),
+            }
+        })
+        .collect::<Vec<_>>();
+    window.set_ledger_day_book(ModelRc::new(VecModel::from(rows)));
+}
+
+fn apply_reconciliation(window: &MainWindow, reconciliation: &CashReconciliation, signed: bool) {
+    window.set_ledger_opening_input(reconciliation.opening_cash.to_string().into());
+    window.set_ledger_counted_input(
+        reconciliation
+            .counted_cash
+            .map(|cash| cash.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    window.set_ledger_variance(
+        reconciliation
+            .variance
+            .map_or_else(|| "—".to_owned(), money_text)
+            .into(),
+    );
+    window.set_ledger_recon_note(reconciliation.note.clone().unwrap_or_default().into());
+    window.set_ledger_cash_expenses(money_text(reconciliation.cash_expenses).into());
+    window.set_ledger_cash_refunds(money_text(reconciliation.cash_refunds).into());
+    window.set_ledger_cash_supplier(money_text(reconciliation.cash_supplier_payments).into());
+    window.set_ledger_expected(money_text(reconciliation.expected_cash).into());
+    window.set_ledger_signed(signed);
+    window.set_ledger_recon_status(
+        reconciliation
+            .reconciled_at
+            .map_or_else(
+                || "Drawer not reconciled yet.".to_owned(),
+                |at| {
+                    chrono::DateTime::from_timestamp(at, 0).map_or_else(
+                        || "Drawer count saved.".to_owned(),
+                        |time| {
+                            format!(
+                                "Drawer count saved {}.",
+                                time.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+                            )
+                        },
+                    )
+                },
+            )
+            .into(),
+    );
 }
 
 fn signature_from_index(index: i32) -> SignatureMethod {
@@ -6740,6 +6993,8 @@ fn invoice_error_message(error: &StorageError) -> String {
 fn ledger_error_message(error: &StorageError) -> String {
     match error {
         StorageError::AlreadySignedOff => "This ledger day is already signed off.".to_owned(),
+        StorageError::DayBook(error) => error.to_string(),
+        StorageError::ExpenseNotFound => "That expense no longer exists.".to_owned(),
         StorageError::PharmacistNotFound => "Choose an active pharmacist.".to_owned(),
         StorageError::Forbidden => "Your role cannot sign off the ledger.".to_owned(),
         StorageError::NotConfigured => {

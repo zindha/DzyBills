@@ -5,6 +5,7 @@ mod billing;
 mod branch;
 mod csv_import;
 mod customers;
+mod daybook;
 mod inventory;
 mod labels;
 mod ledger;
@@ -29,6 +30,10 @@ pub use csv_import::{CsvError, MEDICINE_CSV_HEADER, parse_medicine_csv};
 pub use customers::{
     CustomerDraft, CustomerError, CustomerLedgerEntry, CustomerLedgerKind, CustomerRecord,
     CustomerStatement, unique_phones,
+};
+pub use daybook::{
+    CashReconciliation, DayBookEntry, DayBookError, DayBookKind, ExpenseCategory, ExpenseDraft,
+    ExpenseMode, ExpenseRecord,
 };
 pub use inventory::{
     Allocation, BusinessDate, DrugSchedule, InventoryError, MedicineDraft, Money,

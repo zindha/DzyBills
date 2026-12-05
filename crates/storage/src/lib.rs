@@ -8,6 +8,7 @@ mod branch;
 mod catalog;
 mod customers;
 mod dashboard;
+mod daybook;
 mod gst;
 mod inventory;
 mod ledger;
@@ -63,9 +64,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use dzybills_domain::{
-    AccessError, BillingError, BranchError, BusinessDate, CustomerError, InventoryError,
-    LoyaltyError, OfferError, OnboardingDraft, OnboardingValidationError, PrintSettingsError,
-    PurchaseBillError, PurchasingError, ReportError, SyncError,
+    AccessError, BillingError, BranchError, BusinessDate, CustomerError, DayBookError,
+    InventoryError, LoyaltyError, OfferError, OnboardingDraft, OnboardingValidationError,
+    PrintSettingsError, PurchaseBillError, PurchasingError, ReportError, SyncError,
 };
 use rand::rngs::OsRng;
 use sqlx::{Row, SqlitePool, migrate::MigrateError, sqlite::SqlitePoolOptions};
@@ -182,6 +183,12 @@ pub enum StorageError {
     /// A backup snapshot is missing, invalid, or incompatible.
     #[error("backup validation failed: {0}")]
     Backup(String),
+    /// A day-book rule was violated.
+    #[error("day book validation failed: {0}")]
+    DayBook(#[from] DayBookError),
+    /// The referenced expense does not exist in the active branch.
+    #[error("expense not found")]
+    ExpenseNotFound,
     /// No roles were supplied.
     #[error("assign at least one role")]
     NoRoles,

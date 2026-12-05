@@ -15,7 +15,7 @@ the next starts.
 | 3 | Offers / schemes / free quantity / loyalty | **Functional** — percent/buy-get offers, free stock units, loyalty earn/redeem, receipt/cloud fields; native visual capture pending. |
 | 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | **Functional** — Android cart/quote/payment/receipt and idempotent desktop sale posting; device runtime validation pending. |
 | 5 | Backup / restore | **Functional** — consistent snapshot, validated staging, restart apply, rollback, and admin screen; manual paths only. |
-| 6 | Day book, expenses, cash reconciliation | Pending |
+| 6 | Day book, expenses, cash reconciliation | **Functional** — signed day book, expenses, expected/counted drawer and variance; native capture pending. |
 | 7 | Doctor master + referral commission | Pending |
 | 8 | Inter-branch stock transfer, rack/bin, MRP history | Pending |
 | 9 | GSTR-1/3B exports, e-invoice/IRN | Pending |
@@ -144,6 +144,27 @@ Known limits: no schedule/retention/encryption/off-site copy, no phone evidence 
 generated-output files in the snapshot, no native file picker, and no native
 screenshot of screen 19.
 
+
+## Set 6 detail
+
+Landed:
+- Migration `0019_day_book.sql`: `expenses` and one
+  `daily_cash_reconciliations` row per branch/day.
+- Domain `daybook.rs`: categories/modes, expense validation, signed day-book
+  entries and a derived cash-reconciliation aggregate.
+- Storage day book merges sales, customer returns, expenses, supplier payments,
+  purchase bills and customer account receipts. Cash reconciliation counts cash
+  sales, cash-invoice refunds, cash expenses and cash supplier payments only.
+- Expenses and drawer counts are locked after pharmacist sign-off; both write
+  audit events.
+- Ledger screen: day-book table with expense delete, expense entry, opening and
+  counted cash, expected/variance, note and save.
+- Docs: `docs/day-book.md`.
+
+Known limits: customer-payment tenders are not captured, so account receipts are
+excluded from drawer cash; returns inherit the original invoice tender; no native
+screenshot of the expanded Ledger screen.
+
 ## Decisions
 - Outstanding is derived by summing signed ledger entries, never stored, so
   partial statements stay consistent and no reconciliation job is needed.
@@ -170,6 +191,7 @@ screenshot of screen 19.
 | Drawer-pulse assertion failed through `from_utf8_lossy` | 1 | `0xFA` is not UTF-8; assert on the raw byte window instead. |
 
 ## Next Step
-Set 6: day book, expenses, and cash reconciliation. Set 1 still needs native
-capture of screen 17 and the Billing credit block; Set 3 needs native screen 18
-captures; Set 4 needs a real device/emulator pass for the Android checkout.
+Set 7: doctor master and referral commission. Set 1 still needs native capture of
+screen 17 and the Billing credit block; Set 3 needs native screen 18 captures;
+Set 4 needs a real device/emulator pass for the Android checkout; Set 6 needs a
+Ledger-screen capture.
