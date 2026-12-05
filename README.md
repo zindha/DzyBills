@@ -29,6 +29,7 @@ The current Step 3b slice provides:
 - Supplier returns that reduce stock and record `purchase_return` movements.
 - Customer returns with credit notes, stock restoration, and `customer_return` movements.
 - A branch-scoped customer master and a credit (**udhaar**) account ledger: credit-mode invoices post to the customer's balance in the same transaction, payments reduce it, and balances are derived by summing signed entries. Masters → Customers lists every account with its outstanding balance, edits master details, and records payments; Billing's Credit mode requires picking an account before the bill is saved. See [customers and credit](docs/customers.md).
+- Time-bound offers and schemes: a Masters → Offers screen creates percent or buy-get offers per medicine or for all medicines, and Billing auto-applies the best active scheme. Buy-get free units are deducted from stock but never charged; totals and GST use paid units only. Loyalty adds 1 point per ₹100 paid, redeems at ₹1 per point after tax, prints the redemption and points on the receipt, and keeps a signed customer ledger. See [offers and loyalty](docs/offers-loyalty.md).
 - A pharmacist daily ledger with payment split and fingerprinted sign-off.
 - GST summary reports by slab and HSN for any date range.
 - Printable customer receipts and prescription register sheets.
@@ -80,7 +81,7 @@ cargo clippy -p dzybills-bridge --all-targets --offline -- -D warnings
 cargo build -p dzybills-desktop --offline
 ```
 
-All seven commands exit 0 with `-j1`; the workspace suite reports **338 passed,
+All seven commands exit 0 with `-j1`; the workspace suite reports **352 passed,
 0 failed, 0 ignored**. STEP 3a gate logs are in `docs/ui/step3a-gates/`; see the
 [STEP 3a verification record](docs/ui/step3a-verification.md).
 

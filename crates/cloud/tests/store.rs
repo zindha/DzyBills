@@ -306,3 +306,77 @@ async fn returns_and_audit_adjustments_are_materialized() {
         .unwrap();
     assert_eq!(variance, -2);
 }
+
+#[tokio::test]
+async fn discounted_buy_get_with_loyalty_materializes_paid_and_free_rows() {
+    use dzybills_domain::{Money, invoice_totals, tax_inclusive_line};
+
+    let store = CloudStore::in_memory().await.unwrap();
+    let paid = tax_inclusive_line(1, Money::from_paise(20_000), 12).unwrap();
+    let totals = invoice_totals(&[
+        paid,
+        dzybills_domain::LineTotals {
+            gross: Money::ZERO,
+            discount: Money::ZERO,
+            taxable: Money::ZERO,
+            cgst: Money::ZERO,
+            sgst: Money::ZERO,
+            total: Money::ZERO,
+        },
+    ])
+    .unwrap();
+    let mut event = common::invoice();
+    event.event_id = "buy-get-loyalty".into();
+    event.entity_id = "invoice-buy-get".into();
+    event.payload_json = serde_json::json!({
+        "invoice_number": "A/2026-27/0010", "payment_mode": "upi",
+        "taxable_paise": totals.taxable.paise(),
+        "cgst_paise": totals.cgst.paise(),
+        "sgst_paise": totals.sgst.paise(),
+        "round_off_paise": totals.round_off.paise(),
+        "total_paise": totals.grand_total.paise() - 500,
+        "loyalty_points_earned": 0,
+        "loyalty_points_redeemed": 5,
+        "loyalty_discount_paise": 500,
+        "created_at": 100,
+        "lines": [
+            {
+                "medicine_id": "med-1", "batch_id": "batch-1", "medicine_name": "Paracetamol",
+                "hsn_code": "30049099", "batch_number": "B1", "expiry": "2999-12-31",
+                "units": 1, "free_units": 0, "discount_bp": 0,
+                "unit_price_paise": 20000, "gst_rate_percent": 12,
+                "taxable_paise": paid.taxable.paise(), "cgst_paise": paid.cgst.paise(),
+                "sgst_paise": paid.sgst.paise(), "total_paise": paid.total.paise(),
+                "cost_per_unit_paise": 12500
+            },
+            {
+                "medicine_id": "med-1", "batch_id": "batch-2", "medicine_name": "Paracetamol",
+                "hsn_code": "30049099", "batch_number": "B2", "expiry": "2999-12-31",
+                "units": 1, "free_units": 1, "discount_bp": 0,
+                "unit_price_paise": 20000, "gst_rate_percent": 12,
+                "taxable_paise": 0, "cgst_paise": 0, "sgst_paise": 0,
+                "total_paise": 0, "cost_per_unit_paise": 12500
+            }
+        ]
+    })
+    .to_string();
+    let result = store
+        .push(&common::scope(), std::slice::from_ref(&event), 200)
+        .await
+        .unwrap();
+    assert_eq!(result.outcomes[0].outcome, PushOutcome::Applied);
+    let header: (i64, i64, i64) = sqlx::query_as(
+        "SELECT total_paise, loyalty_discount_paise, loyalty_points_redeemed
+         FROM cloud_invoices",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(header, (totals.grand_total.paise() - 500, 500, 5));
+    let items: (i64, i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), SUM(free_units), SUM(units) FROM cloud_invoice_items")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(items, (2, 1, 2));
+}

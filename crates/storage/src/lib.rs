@@ -10,7 +10,9 @@ mod dashboard;
 mod gst;
 mod inventory;
 mod ledger;
+mod loyalty;
 mod mobile;
+mod offers;
 mod print_settings;
 mod purchasing;
 #[cfg(test)]
@@ -60,8 +62,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use dzybills_domain::{
     AccessError, BillingError, BranchError, BusinessDate, CustomerError, InventoryError,
-    OnboardingDraft, OnboardingValidationError, PrintSettingsError, PurchaseBillError,
-    PurchasingError, ReportError, SyncError,
+    LoyaltyError, OfferError, OnboardingDraft, OnboardingValidationError, PrintSettingsError,
+    PurchaseBillError, PurchasingError, ReportError, SyncError,
 };
 use rand::rngs::OsRng;
 use sqlx::{Row, SqlitePool, migrate::MigrateError, sqlite::SqlitePoolOptions};
@@ -166,6 +168,15 @@ pub enum StorageError {
     /// The referenced customer does not exist in the active branch.
     #[error("customer not found")]
     CustomerNotFound,
+    /// An offer rule was violated.
+    #[error("offer validation failed: {0}")]
+    Offer(#[from] OfferError),
+    /// The referenced offer does not exist in the active branch.
+    #[error("offer not found")]
+    OfferNotFound,
+    /// A loyalty rule was violated.
+    #[error("loyalty validation failed: {0}")]
+    Loyalty(#[from] LoyaltyError),
     /// No roles were supplied.
     #[error("assign at least one role")]
     NoRoles,

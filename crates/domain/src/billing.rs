@@ -155,11 +155,11 @@ impl SaleLineDraft {
 /// The fields needed to issue a bill.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceDraft {
-    /// The optional customer master identity carrying the balance.
+    /// The optional customer master identity carrying the balance or points.
     ///
-    /// When set together with [`PaymentMode::Credit`], the invoice total is
-    /// posted to that customer's ledger; the storage layer rejects a customer
-    /// id without the credit mode so a cash sale never reaches an account.
+    /// With [`PaymentMode::Credit`] the post-redemption payable is posted to
+    /// that customer's ledger. For any payment mode, the identity earns loyalty
+    /// points on the bill and may redeem points at checkout.
     pub customer_id: Option<String>,
     /// The optional customer name.
     pub customer_name: Option<String>,

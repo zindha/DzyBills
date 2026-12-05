@@ -76,6 +76,7 @@ export struct BillLine {
     discount-percent: string,
     discount: string,
     total: string,
+    offer: string,
 }
 
 export struct BillSuggestion { id: string, name: string, detail: string }
@@ -500,6 +501,15 @@ export struct CustomerView {
     active: bool,
 }
 
+export struct OfferView {
+    id: string,
+    name: string,
+    medicine: string,
+    benefit: string,
+    validity: string,
+    status: string,
+}
+
 export struct BranchReportView {
     branch: string,
     bills: string,
@@ -849,6 +859,37 @@ component CustomerTableCard inherits Card {
     }
 }
 
+component OfferTableCard inherits Card {
+    in property <[OfferView]> rows;
+    in property <int> selected-index: -1;
+    callback activated(int);
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+        ReportCardHeader { title: "Offers and schemes"; meta: root.rows.length == 1 ? "1 offer" : root.rows.length + " offers"; }
+        GridHeader { HorizontalLayout { spacing: 0px;
+            GridCell { text: "Offer"; strong: true; horizontal-stretch: 1; }
+            GridCell { text: "Medicine"; strong: true; width: 180px; }
+            GridCell { text: "Benefit"; strong: true; width: 150px; }
+            GridCell { text: "Valid"; strong: true; width: 190px; }
+            GridCell { text: "Status"; strong: true; width: 84px; }
+        } }
+        if root.rows.length == 0: ReportEmpty { text: "No offers yet. Add a percentage discount or a buy-get scheme."; }
+        for row[index] in root.rows: GridRow {
+            alternate: mod(index, 2) == 1;
+            selected: index == root.selected-index;
+            activated => { root.activated(index); }
+            HorizontalLayout { spacing: 0px;
+                GridCell { text: row.name; strong: true; horizontal-stretch: 1; }
+                GridCell { text: row.medicine; width: 180px; }
+                GridCell { text: row.benefit; width: 150px; }
+                GridCell { text: row.validity; width: 190px; numeric: true; }
+                Rectangle { width: 84px; StatusBadge { x: 6px; y: 4px; text: row.status; warning: row.status != "Active"; } }
+            }
+        }
+    }
+}
+
 component AuditLogTableCard inherits Card {
     in property <[AuditLogView]> rows;
     in property <int> selected-index: -1;
@@ -1072,6 +1113,10 @@ export component MainWindow inherits Window {
     in-out property <string> bill-sgst: "₹0.00";
     in-out property <string> bill-round-off: "₹0.00";
     in-out property <string> bill-total: "₹0.00";
+    in-out property <int> bill-subtotal-paise: 0;
+    in-out property <string> bill-loyalty: "₹0.00";
+    in-out property <string> loyalty-balance: "—";
+    in-out property <string> loyalty-redeem: "";
     in-out property <[RegisterLine]> register-lines: [];
     in-out property <string> ledger-invoices: "0";
     in-out property <string> ledger-sales: "₹0.00";
@@ -1156,6 +1201,19 @@ export component MainWindow inherits Window {
     in-out property <string> customer-payment-amount: "";
     in-out property <string> customer-payment-note: "";
     in-out property <string> customer-notice: "";
+    in-out property <[OfferView]> offers: [];
+    in-out property <int> offer-selection: -1;
+    in-out property <[string]> offer-medicine-choices: [];
+    in-out property <int> offer-medicine-index: 0;
+    in-out property <string> offer-name-input: "";
+    in-out property <int> offer-kind: 0;
+    in-out property <string> offer-percent-input: "";
+    in-out property <string> offer-buy-input: "";
+    in-out property <string> offer-free-input: "";
+    in-out property <string> offer-from-input: "";
+    in-out property <string> offer-to-input: "";
+    in-out property <bool> offer-active-input: true;
+    in-out property <string> offer-notice: "";
     in-out property <[string]> user-choices: [];
     in-out property <[string]> role-choices: [];
     in-out property <string> signed-in-user: "";
@@ -1291,7 +1349,7 @@ export component MainWindow inherits Window {
     callback select-bill-line(int);
     callback apply-bill-discount(int, string);
     callback clear-bill();
-    callback complete-bill(string, string, string, string, string, string, int);
+    callback complete-bill(string, string, string, string, string, string, int, string);
     callback search-billing-customers(string);
     callback load-register(string, string);
     callback load-ledger(string);
@@ -1337,6 +1395,12 @@ export component MainWindow inherits Window {
     callback select-customer(int);
     callback save-customer(string, string, string, string);
     callback record-customer-payment(string, string);
+    callback load-offers();
+    callback select-offer(int);
+    callback save-offer(string, int, int, string, string, string, string, string, bool);
+    callback reset-offer();
+    callback billing-customer-selected(string);
+    callback apply-loyalty-points(string);
     callback add-user(string, string, string, int);
     callback toggle-user(int);
     callback reset-password(int, string);
@@ -1575,10 +1639,10 @@ export component MainWindow inherits Window {
                 if can-reports: NavButton { text: I18n.tr("Reports", "அறிக்கை"); icon: @image-url("icons/file-text.svg"); selected: screen == 10; clicked => { screen = 10; } }
                 Text { text: I18n.tr("Admin", "நிர்வாகம்"); color: ClinicalPalette.muted; font-size: Type.caption; height: 28px; vertical-alignment: center; }
                 if can-administer || can-inventory: NavButton {
-                    text: I18n.tr("Masters", "முதன்மை"); icon: @image-url("icons/settings.svg"); selected: screen == 7 || screen == 8 || screen == 9 || screen == 17;
+                    text: I18n.tr("Masters", "முதன்மை"); icon: @image-url("icons/settings.svg"); selected: screen == 7 || screen == 8 || screen == 9 || screen == 17 || screen == 18;
                     clicked => { masters-menu.show(); }
                     masters-menu := PopupWindow {
-                        x: 190px; y: -80px; width: 196px; height: (root.can-administer ? 72px : 0px) + (root.can-inventory ? 36px : 0px) + 16px;
+                        x: 190px; y: -80px; width: 196px; height: 16px + (root.can-administer ? 108px : 0px) + (root.can-inventory ? 36px : 0px) + (root.can-bill ? 36px : 0px);
                         Rectangle {
                             background: ClinicalPalette.surface; border-color: ClinicalPalette.divider; border-width: 1px; border-radius: ClinicalPalette.panel-radius;
                             VerticalBox { padding: 8px; spacing: 4px;
@@ -1586,6 +1650,7 @@ export component MainWindow inherits Window {
                                 if root.can-administer: ActionButton { text: I18n.tr("Branches", "கிளைகள்"); horizontal-stretch: 1; clicked => { root.screen = 8; masters-menu.close(); } }
                                 if root.can-administer: ActionButton { text: I18n.tr("Users", "பயனர்கள்"); horizontal-stretch: 1; clicked => { root.screen = 9; masters-menu.close(); } }
             if root.can-bill: ActionButton { text: I18n.tr("Customers", "வாடிக்கையாளர்"); horizontal-stretch: 1; clicked => { root.screen = 17; root.load-customers(); masters-menu.close(); } }
+                                if root.can-administer: ActionButton { text: I18n.tr("Offers", "சலுகைகள்"); horizontal-stretch: 1; clicked => { root.screen = 18; root.load-offers(); masters-menu.close(); } }
                             }
                         }
                     }
@@ -1608,7 +1673,7 @@ export component MainWindow inherits Window {
             Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
             HorizontalBox { padding: 20px; padding-top: 6px; padding-bottom: 6px; spacing: 12px;
                 VerticalBox { padding: 0px; spacing: 1px; min-width: 100px; horizontal-stretch: 1;
-                    Text { text: screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
+                    Text { text: screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : screen == 18 ? "Offers" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
                     Text { text: screen == 0 ? I18n.tr("Counter sale", "விற்பனைப் பதிவு") : pharmacy-display-name; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
                 }
                 Text { text: active-branch-name + " · " + terminal-label; color: ClinicalPalette.muted; font-size: Type.caption; max-width: 180px; vertical-alignment: center; overflow: elide; }
@@ -2341,6 +2406,7 @@ export component MainWindow inherits Window {
                                             ActionButton { text: "Apply"; clicked => { apply-bill-discount(bill-selected-line, line-discount.text); } }
                                         }
                                         Text { text: "Discount ₹" + bill-lines[bill-selected-line].discount + " · Net ₹" + bill-lines[bill-selected-line].total + " · Apply or press Enter"; color: ClinicalPalette.muted; font-size: 11px; overflow: elide; }
+                                        if bill-lines[bill-selected-line].offer != "": Text { text: "Offer · " + bill-lines[bill-selected-line].offer; color: ClinicalPalette.accent; font-size: 11px; overflow: elide; }
                                     }
                                 }
                                 Text { height: 30px; text: bill-needs-prescription ? "Rx required · verify patient, doctor, registration and prescription." : "GST-inclusive prices · stock allocated by earliest expiry"; color: bill-needs-prescription ? ClinicalPalette.warning : ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide;
@@ -2355,6 +2421,7 @@ export component MainWindow inherits Window {
                             VerticalBox { padding: 0px; spacing: 0px;
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "Gross · incl. GST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-gross; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "Discount"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-discount; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+                                HorizontalBox { height: 20px; padding: 0px; Text { text: "Loyalty"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-loyalty; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "Taxable value"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-taxable; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "CGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-cgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "SGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-sgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
@@ -2367,16 +2434,22 @@ export component MainWindow inherits Window {
                                 }
                             }
                             payment-mode := PaymentSegment { current-index <=> bill-payment; }
-                            if bill-payment == 3: VerticalBox { padding: 0px; spacing: 4px;
-                                Text { text: "Credit account · name, mobile or balance"; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
+                            VerticalBox { padding: 0px; spacing: 4px;
+                                Text { text: "Customer · points · required for Credit"; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
                                 Entry {
                                     text <=> billing-customer-query;
-                                    placeholder-text: "Search customer";
+                                    placeholder-text: "Search customer for points";
                                     edited => { search-billing-customers(self.text); }
                                 }
                                 Choice {
                                     model: billing-customer-choices;
                                     current-index <=> billing-customer-index;
+                                    selected(value) => { billing-customer-selected(value); }
+                                }
+                                if loyalty-balance != "—": HorizontalBox { spacing: 6px;
+                                    Text { text: "Points " + loyalty-balance; color: ClinicalPalette.accent; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
+                                    redeem := Entry { width: 52px; text <=> loyalty-redeem; placeholder-text: "0"; accepted => { apply-loyalty-points(self.text); } }
+                                    ActionButton { text: "Use"; clicked => { apply-loyalty-points(redeem.text); } }
                                 }
                             }
                             VerticalBox { padding: 0px; spacing: 4px;
@@ -2386,7 +2459,7 @@ export component MainWindow inherits Window {
                             VerticalBox { padding: 0px; spacing: 6px;
                                 finish-bill := ActionButton {
                                     text: I18n.tr("Save · F8", "சேமி · F8"); primary: true; enabled: bill-lines.length > 0; horizontal-stretch: 1; min-height: 38px; max-height: 38px;
-                                    clicked => { complete-bill(bill-customer, bill-mobile, bill-address, bill-doctor, bill-registration, bill-prescription, payment-mode.current-index); }
+                                    clicked => { complete-bill(bill-customer, bill-mobile, bill-address, bill-doctor, bill-registration, bill-prescription, payment-mode.current-index, loyalty-redeem); }
                                 }
                                 ActionButton { text: I18n.tr("Print last bill", "கடைசி ரசீதை அச்சிடு"); enabled: has-last-bill; horizontal-stretch: 1; clicked => { print-last-bill(); } }
                                 HorizontalBox { padding: 0px; spacing: 6px;
@@ -3941,6 +4014,124 @@ export component MainWindow inherits Window {
                             }
                             if customer-notice != "": Text {
                                 text: customer-notice;
+                                color: ClinicalPalette.muted;
+                                font-size: Type.caption;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if screen == 18: VerticalBox {
+            padding: 0px;
+            spacing: 12px;
+            vertical-stretch: 1;
+
+            AdminPageHead {
+                title: I18n.tr("Offers and schemes", "சலுகைகள்");
+                caption: "Time-bound percentage discounts and buy-get free units for " + active-branch-name + ".";
+                meta: offers.length == 1 ? "1 offer" : offers.length + " offers";
+            }
+
+            HorizontalBox {
+                padding: 0px;
+                spacing: 12px;
+                vertical-stretch: 0;
+
+                VerticalBox {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 0;
+                    spacing: 12px;
+                    alignment: start;
+                    height: max(160px, 116px + offers.length * 28px);
+                    OfferTableCard {
+                        rows: offers;
+                        selected-index: offer-selection;
+                        vertical-stretch: 0;
+                        activated(index) => { root.select-offer(index); }
+                    }
+                }
+
+                VerticalBox {
+                    width: 380px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Card {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                text: offer-selection >= 0 && offer-selection < offers.length ? "Edit offer" : "New offer";
+                                color: ClinicalPalette.ink;
+                                font-size: Type.strong;
+                                font-weight: 600;
+                            }
+                            Text { text: "Name *"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> offer-name-input; placeholder-text: "e.g. Monsoon 10% off"; }
+                            Text { text: "Medicine · all medicines by default"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Choice {
+                                model: offer-medicine-choices;
+                                current-index <=> offer-medicine-index;
+                            }
+                            Text { text: "Benefit"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            HorizontalBox { spacing: 8px;
+                                ActionButton { text: "Percent off"; selected: offer-kind == 0; horizontal-stretch: 1; clicked => { offer-kind = 0; } }
+                                ActionButton { text: "Buy X get Y"; selected: offer-kind == 1; horizontal-stretch: 1; clicked => { offer-kind = 1; } }
+                            }
+                            if offer-kind == 0: VerticalBox { padding: 0px; spacing: 4px;
+                                Text { text: "Discount % · 0.01 to 100"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                Entry { text <=> offer-percent-input; placeholder-text: "10"; }
+                            }
+                            if offer-kind == 1: HorizontalBox { spacing: 8px;
+                                VerticalBox { horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Buy units"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Entry { text <=> offer-buy-input; placeholder-text: "10"; }
+                                }
+                                VerticalBox { horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Free units"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Entry { text <=> offer-free-input; placeholder-text: "1"; }
+                                }
+                            }
+                            HorizontalBox { spacing: 8px;
+                                VerticalBox { horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Valid from"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Entry { text <=> offer-from-input; placeholder-text: "YYYY-MM-DD"; }
+                                }
+                                VerticalBox { horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Valid to"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Entry { text <=> offer-to-input; placeholder-text: "YYYY-MM-DD"; }
+                                }
+                            }
+                            CheckBox { text: "Active"; checked <=> offer-active-input; }
+                            ActionButton {
+                                text: I18n.tr("Save offer", "சேமி");
+                                primary: true;
+                                horizontal-stretch: 1;
+                                clicked => {
+                                    root.save-offer(
+                                        offer-name-input,
+                                        offer-selection,
+                                        offer-medicine-index,
+                                        offer-percent-input,
+                                        offer-buy-input,
+                                        offer-free-input,
+                                        offer-from-input,
+                                        offer-to-input,
+                                        offer-active-input
+                                    );
+                                }
+                            }
+                            ActionButton {
+                                text: I18n.tr("Clear form", "அழி");
+                                horizontal-stretch: 1;
+                                clicked => { root.reset-offer(); }
+                            }
+                            if offer-notice != "": Text {
+                                text: offer-notice;
                                 color: ClinicalPalette.muted;
                                 font-size: Type.caption;
                                 wrap: word-wrap;

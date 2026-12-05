@@ -1,10 +1,19 @@
 # Progress log
 
+## 2026-12-05 (Set 3)
+- Set 3 landed: percent and buy-get offers in Masters → Offers, automatic
+  best-offer application in quote/checkout, FEFO free units excluded from
+  totals/GST and returns, loyalty earn/redeem with signed ledger, receipt and
+  cloud fields, and a cloud free-only batch regression test. Gates: fmt clean,
+  workspace **352 passed**, clippy domain/storage/cloud/bridge exit 0.
+- Verification boundary: native screen 18/loyalty screenshots not captured.
+- Next: Set 4 phone sales terminal.
+
 ## 2026-12-05
 - Set 2 landed: direct ESC/POS receipts over the Windows spooler or TCP 9100,
   with destination settings, cut/cash-drawer controls, test print, and
   auto-print integration. Text-file mode remains the default and keeps Notepad.
-  Labels remain Code 39 SVG. Gates: fmt clean, workspace **338 passed**, clippy
+  Labels remain Code 39 SVG. Gates: fmt clean, workspace **352 passed**, clippy
   domain+storage exit 0. Verification boundary: no physical printer attached;
   Windows spooler is compile-only and network raw printing was tested against a
   loopback TCP listener only.

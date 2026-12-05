@@ -12,7 +12,7 @@ the next starts.
 |---|-----|--------|
 | 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Functional** — backend/UI landed; native capture of screen 17 and the Billing credit block still pending. |
 | 2 | Thermal receipt printing (ESC/POS) + label printing | **Functional** — ESC/POS over Windows spooler/network 9100; hardware verification and direct label languages pending. |
-| 3 | Offers / schemes / free quantity / loyalty | Pending |
+| 3 | Offers / schemes / free quantity / loyalty | **Functional** — percent/buy-get offers, free stock units, loyalty earn/redeem, receipt/cloud fields; native visual capture pending. |
 | 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | Pending |
 | 5 | Backup / restore | Pending |
 | 6 | Day book, expenses, cash reconciliation | Pending |
@@ -74,14 +74,44 @@ timeouts are 2 seconds so a dead printer does not hold the billing counter for
 the OS default. `paper_width_chars` is a text wrap width, not millimetres: use
 32 on 58 mm paper and 42 on 80 mm paper.
 
+
+## Set 3 detail
+
+Landed:
+- Migration `0017_offers_loyalty.sql`: `offers`, `loyalty_entries`,
+  `invoice_lines.free_units`/`offer_name`, and invoice loyalty columns.
+- Domain `offers.rs` (percent and buy-get kinds, validation, free-unit math)
+  and `loyalty.rs` (1 point per ₹100, ₹1 per point, redemption validation).
+- Storage offer CRUD and the same active-offer selection in quote and checkout.
+  The best estimated offer wins; percent never lowers a manual discount.
+- Free units are allocated FEFO with paid units but excluded from line totals,
+  GST, and returnable paid quantity.
+- `create_invoice_with_loyalty` stores earned/redeemed points, writes signed
+  loyalty entries, posts the post-redemption payable to a credit account, and
+  skips the credit ledger row when the payable is zero.
+- Masters → Offers (screen 18), Billing free-unit display/offer label, customer
+  points balance and redemption, loyalty payment row, receipt loyalty lines.
+- Cloud payload/schema/validation: free units, discounts, loyalty totals, and a
+  free-only batch test.
+- Docs: `docs/offers-loyalty.md`.
+
+Known limits: offers have no bill-threshold/coupon/category scope; loyalty has a
+fixed earn/redeem rate and no tiering or expiry; free units are not refundable;
+native screenshots of screen 18 and the loyalty panel were not captured.
+
 ## Decisions
 - Outstanding is derived by summing signed ledger entries, never stored, so
   partial statements stay consistent and no reconciliation job is needed.
-- `customer_id` is optional on `InvoiceDraft`; a credit bill without one keeps
-  the legacy behavior instead of failing, which would have broken every existing
-  caller at once.
+- `customer_id` is optional on `InvoiceDraft`; the Billing UI requires it for
+  Credit, while storage keeps the older permissive call path so existing
+  integrations are not broken.
 - Credit ledger writes share the invoice transaction; a failed write rolls back
-  the bill.
+  the bill. A fully loyalty-redeemed credit bill skips the ledger row because
+  the schema requires a positive amount.
+- Free units are part of the dispensed batch line and its `units`, but not of
+  paid totals, GST, or returnable quantity.
+- Loyalty redemption is post-tax and reduces the payable only; GST stays on the
+  pre-redemption tax invoice.
 
 ## Errors Encountered
 | Error | Attempt | Resolution |
@@ -95,5 +125,5 @@ the OS default. `paper_width_chars` is a text wrap width, not millimetres: use
 | Drawer-pulse assertion failed through `from_utf8_lossy` | 1 | `0xFA` is not UTF-8; assert on the raw byte window instead. |
 
 ## Next Step
-Set 3: offers, schemes, free quantity, and loyalty. Set 1 still needs native
-capture of screen 17 and the Billing credit block.
+Set 4: complete the phone sales terminal. Set 1 still needs native capture of
+screen 17 and the Billing credit block; Set 3 needs native screen 18 captures.

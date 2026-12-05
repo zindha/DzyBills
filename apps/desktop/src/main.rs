@@ -11,14 +11,14 @@ use anyhow::{Context, Result};
 use dzybills_bridge::{BridgeConfig, BridgeHandle, MobileDevice, start_bridge};
 use dzybills_domain::{
     BranchDraft, BusinessDate, CrossBranchReport, CustomerDraft, DrugSchedule, InvoiceDraft, Label,
-    MEDICINE_CSV_HEADER, MedicineDraft, Money, OnboardingDraft, PackConfiguration, PaymentMode,
-    Permission, PrescriptionSheet, PrintOutput, PrintSettings, PurchaseBillDraft,
-    PurchaseOrderDraft, PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt, ReceiptLine,
-    RegisterEntry, ReportFilter, Role, SaleLineDraft, SignatureMethod, StockAuditDraft,
-    StockAuditLineDraft, StockReceipt, SupplierDraft, SupplierPaymentDraft, SupplierPaymentMode,
-    SyncConflict, SyncConflictResolution, TerminalDraft, UserDraft, parse_medicine_csv,
-    permits_any, render_label_svg, render_prescription_sheet, render_receipt_escpos,
-    render_receipt_with_options,
+    MEDICINE_CSV_HEADER, MedicineDraft, Money, OfferDraft, OfferKind, OfferRecord, OnboardingDraft,
+    PackConfiguration, PaymentMode, Permission, PrescriptionSheet, PrintOutput, PrintSettings,
+    PurchaseBillDraft, PurchaseOrderDraft, PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt,
+    ReceiptLine, RegisterEntry, ReportFilter, Role, SaleLineDraft, SignatureMethod,
+    StockAuditDraft, StockAuditLineDraft, StockReceipt, SupplierDraft, SupplierPaymentDraft,
+    SupplierPaymentMode, SyncConflict, SyncConflictResolution, TerminalDraft, UserDraft,
+    parse_medicine_csv, permits_any, render_label_svg, render_prescription_sheet,
+    render_receipt_escpos, render_receipt_with_options,
 };
 use dzybills_storage::{
     ActiveBranch, AuditEntry, AuditFilter, BranchRecord, CompletedInvoice, CustomerOutstanding,
@@ -96,6 +96,7 @@ fn main() -> Result<()> {
     let stock_audits: Rc<RefCell<Vec<StockAuditRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let branches: Rc<RefCell<Vec<BranchRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let customers: Rc<RefCell<Vec<CustomerOutstanding>>> = Rc::new(RefCell::new(Vec::new()));
+    let offers: Rc<RefCell<Vec<OfferRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let billing_customers: Rc<RefCell<Vec<CustomerOutstanding>>> =
         Rc::new(RefCell::new(Vec::new()));
     let sync_conflicts: Rc<RefCell<Vec<SyncConflict>>> = Rc::new(RefCell::new(Vec::new()));
@@ -794,7 +795,8 @@ fn main() -> Result<()> {
               doctor_name,
               prescriber_registration,
               prescription_number,
-              payment_index| {
+              payment_index,
+              loyalty_redeem| {
             let Some(window) = weak_window.upgrade() else {
                 return;
             };
@@ -806,28 +808,50 @@ fn main() -> Result<()> {
             }
 
             let payment_mode = payment_mode_from_index(payment_index);
+            let customer_id = usize::try_from(window.get_billing_customer_index())
+                .ok()
+                .and_then(|index| {
+                    callback_billing_customers
+                        .borrow()
+                        .get(index)
+                        .map(|customer| customer.customer_id.clone())
+                });
             // A credit sale must name the account it lands on; otherwise the
             // bill would post with no balance and silently lose the udhaar.
-            let customer_id = if payment_mode == PaymentMode::Credit {
-                let selected = usize::try_from(window.get_billing_customer_index())
-                    .ok()
-                    .and_then(|index| {
-                        callback_billing_customers
-                            .borrow()
-                            .get(index)
-                            .map(|customer| customer.customer_id.clone())
-                    });
-                let Some(customer_id) = selected else {
-                    window.set_status_message("".into());
-                    window.set_error_message(
-                        "Search and select a credit customer before saving this bill.".into(),
-                    );
-                    return;
-                };
-                Some(customer_id)
+            if payment_mode == PaymentMode::Credit && customer_id.is_none() {
+                window.set_status_message("".into());
+                window.set_error_message(
+                    "Search and select a credit customer before saving this bill.".into(),
+                );
+                return;
+            }
+            let loyalty_points = if loyalty_redeem.trim().is_empty() {
+                0
             } else {
-                None
+                match loyalty_redeem.trim().parse::<i64>() {
+                    Ok(points) if points >= 0 => points,
+                    _ => {
+                        window.set_status_message("".into());
+                        window.set_error_message("Loyalty points must be a whole number.".into());
+                        return;
+                    }
+                }
             };
+            if loyalty_points > 0 && customer_id.is_none() {
+                window.set_status_message("".into());
+                window
+                    .set_error_message("Select a customer before redeeming loyalty points.".into());
+                return;
+            }
+            let balance = window
+                .get_loyalty_balance()
+                .trim()
+                .parse::<i64>()
+                .unwrap_or(0)
+                .max(0);
+            let loyalty_points = loyalty_points
+                .min(balance)
+                .min(i64::from(window.get_bill_subtotal_paise().max(0)) / 100);
             let draft = InvoiceDraft {
                 customer_id,
                 customer_name: optional_text(&customer_name),
@@ -848,9 +872,11 @@ fn main() -> Result<()> {
             };
             let actor = callback_user.borrow().clone();
 
-            match callback_runtime
-                .block_on(callback_database.create_invoice(&draft, actor.as_deref()))
-            {
+            match callback_runtime.block_on(callback_database.create_invoice_with_loyalty(
+                &draft,
+                loyalty_points,
+                actor.as_deref(),
+            )) {
                 Ok(completed) => {
                     window.set_error_message("".into());
                     window.set_has_last_bill(true);
@@ -877,9 +903,9 @@ fn main() -> Result<()> {
                         slint::SharedString,
                     >::new(
                     ))));
-                    if payment_mode == PaymentMode::Credit {
-                        // The account balance just changed; keep the Masters
-                        // list truthful without waiting for its own refresh.
+                    if payment_mode == PaymentMode::Credit || draft.customer_id.is_some() {
+                        // The account balance or loyalty points just changed;
+                        // keep the Masters list truthful immediately.
                         if let Err(message) = refresh_customers(
                             &window,
                             &callback_database,
@@ -1615,6 +1641,207 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_offers = Rc::clone(&offers);
+    let callback_medicines = Rc::clone(&medicines);
+    let callback_user = Rc::clone(&session_user);
+    window.on_load_offers(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let actor = callback_user.borrow().clone();
+        match refresh_offers(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &callback_offers,
+            &callback_medicines,
+            actor.as_deref(),
+        ) {
+            Ok(()) => {
+                window.set_error_message("".into());
+                if window.get_offer_from_input().trim().is_empty() {
+                    if let Ok(date) = callback_runtime.block_on(callback_database.business_date()) {
+                        window.set_offer_from_input(date.to_iso().into());
+                        window.set_offer_to_input(date.to_iso().into());
+                    }
+                }
+            }
+            Err(message) => window.set_error_message(message.into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_offers = Rc::clone(&offers);
+    let callback_medicines = Rc::clone(&medicines);
+    window.on_select_offer(move |index| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(record) = usize::try_from(index)
+            .ok()
+            .and_then(|index| callback_offers.borrow().get(index).cloned())
+        else {
+            window.set_offer_selection(-1);
+            return;
+        };
+        window.set_offer_selection(i32::try_from(index).unwrap_or(-1));
+        window.set_offer_name_input(record.name.clone().into());
+        window.set_offer_from_input(record.starts_on.to_iso().into());
+        window.set_offer_to_input(record.ends_on.to_iso().into());
+        window.set_offer_active_input(record.is_active);
+        let medicine_index = record
+            .medicine_id
+            .as_deref()
+            .and_then(|id| {
+                callback_medicines
+                    .borrow()
+                    .iter()
+                    .position(|medicine| medicine.id == id)
+            })
+            .map_or(0, |index| i32::try_from(index + 1).unwrap_or(0));
+        window.set_offer_medicine_index(medicine_index);
+        match record.kind {
+            OfferKind::Percent { discount_bp } => {
+                window.set_offer_kind(0);
+                window.set_offer_percent_input(
+                    ui_support::billing_discount_label(discount_bp).into(),
+                );
+            }
+            OfferKind::BuyGet {
+                buy_units,
+                free_units,
+            } => {
+                window.set_offer_kind(1);
+                window.set_offer_buy_input(buy_units.to_string().into());
+                window.set_offer_free_input(free_units.to_string().into());
+            }
+        }
+        window.set_offer_notice("".into());
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_offers = Rc::clone(&offers);
+    let callback_medicines = Rc::clone(&medicines);
+    let callback_user = Rc::clone(&session_user);
+    window.on_save_offer(
+        move |name, selection, medicine_index, percent, buy, free, from, to, active| {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+            let kind = if window.get_offer_kind() == 0 {
+                match ui_support::billing_discount_bp(&percent) {
+                    Ok(discount_bp) => OfferKind::Percent { discount_bp },
+                    Err(message) => {
+                        window.set_offer_notice(message.into());
+                        return;
+                    }
+                }
+            } else {
+                let parse = |value: &str| value.trim().parse::<i64>().ok();
+                match (parse(&buy), parse(&free)) {
+                    (Some(buy_units), Some(free_units)) => OfferKind::BuyGet {
+                        buy_units,
+                        free_units,
+                    },
+                    _ => {
+                        window.set_offer_notice("Buy and free units must be whole numbers.".into());
+                        return;
+                    }
+                }
+            };
+            let (Ok(starts_on), Ok(ends_on)) =
+                (BusinessDate::parse(&from), BusinessDate::parse(&to))
+            else {
+                window.set_offer_notice("Dates must use YYYY-MM-DD.".into());
+                return;
+            };
+            let medicine_id = usize::try_from(medicine_index)
+                .ok()
+                .filter(|index| *index > 0)
+                .and_then(|index| {
+                    callback_medicines
+                        .borrow()
+                        .get(index - 1)
+                        .map(|medicine| medicine.id.clone())
+                });
+            let draft = OfferDraft {
+                name: name.to_string(),
+                medicine_id,
+                kind,
+                starts_on,
+                ends_on,
+                is_active: active,
+            };
+            let actor = callback_user.borrow().clone();
+            let result = if selection >= 0 {
+                usize::try_from(selection)
+                    .ok()
+                    .and_then(|index| {
+                        callback_offers
+                            .borrow()
+                            .get(index)
+                            .map(|offer| offer.id.clone())
+                    })
+                    .ok_or_else(|| "Reload the offer list before saving.".to_owned())
+                    .and_then(|id| {
+                        callback_runtime
+                            .block_on(callback_database.update_offer(&id, &draft, actor.as_deref()))
+                            .map_err(|error| error.to_string())
+                    })
+            } else {
+                callback_runtime
+                    .block_on(callback_database.create_offer(&draft, actor.as_deref()))
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            };
+            match result {
+                Ok(()) => {
+                    window.set_error_message("".into());
+                    window.set_offer_notice("Offer saved.".into());
+                    window.set_offer_selection(-1);
+                    if let Err(message) = refresh_offers(
+                        &window,
+                        &callback_database,
+                        &callback_runtime,
+                        &callback_offers,
+                        &callback_medicines,
+                        actor.as_deref(),
+                    ) {
+                        window.set_error_message(message.into());
+                    }
+                }
+                Err(message) => window.set_offer_notice(message.into()),
+            }
+        },
+    );
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_reset_offer(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        window.set_offer_selection(-1);
+        window.set_offer_name_input("".into());
+        window.set_offer_kind(0);
+        window.set_offer_medicine_index(0);
+        window.set_offer_percent_input("".into());
+        window.set_offer_buy_input("".into());
+        window.set_offer_free_input("".into());
+        window.set_offer_active_input(true);
+        window.set_offer_notice("".into());
+        if let Ok(date) = callback_runtime.block_on(callback_database.business_date()) {
+            window.set_offer_from_input(date.to_iso().into());
+            window.set_offer_to_input(date.to_iso().into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
     let callback_branches = Rc::clone(&branches);
     let callback_user = Rc::clone(&session_user);
     window.on_load_cross_report(move |from, to, branch_index| {
@@ -1987,6 +2214,7 @@ fn main() -> Result<()> {
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
     let callback_billing_customers = Rc::clone(&billing_customers);
+    let callback_user = Rc::clone(&session_user);
     window.on_search_billing_customers(move |query| {
         let Some(window) = weak_window.upgrade() else {
             return;
@@ -2008,24 +2236,80 @@ fn main() -> Result<()> {
         matches.truncate(8);
         let choices = matches
             .iter()
-            .map(|customer| {
-                let phone = if customer.phone.is_empty() {
-                    "no mobile"
-                } else {
-                    customer.phone.as_str()
-                };
-                format!(
-                    "{} · {} · owes {}",
-                    customer.name,
-                    phone,
-                    money_text(customer.outstanding)
-                )
-                .into()
-            })
+            .map(|customer| billing_customer_choice(customer).into())
             .collect::<Vec<slint::SharedString>>();
         window.set_billing_customer_choices(ModelRc::new(VecModel::from(choices)));
         window.set_billing_customer_index(if matches.is_empty() { -1 } else { 0 });
+        window.set_loyalty_redeem("".into());
+        if let Some(first) = matches.first() {
+            let actor = callback_user.borrow().clone();
+            if let Ok(points) = callback_runtime.block_on(
+                callback_database.customer_loyalty_points(&first.customer_id, actor.as_deref()),
+            ) {
+                window.set_loyalty_balance(points.to_string().into());
+            }
+        } else {
+            window.set_loyalty_balance("—".into());
+        }
         *callback_billing_customers.borrow_mut() = matches;
+        apply_loyalty_display(&window);
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    let callback_user = Rc::clone(&session_user);
+    window.on_billing_customer_selected(move |value| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let customer = callback_billing_customers
+            .borrow()
+            .iter()
+            .find(|customer| billing_customer_choice(customer) == value.as_str())
+            .cloned();
+        window.set_loyalty_redeem("".into());
+        let Some(customer) = customer else {
+            window.set_loyalty_balance("—".into());
+            apply_loyalty_display(&window);
+            return;
+        };
+        let actor = callback_user.borrow().clone();
+        match callback_runtime.block_on(
+            callback_database.customer_loyalty_points(&customer.customer_id, actor.as_deref()),
+        ) {
+            Ok(points) => {
+                window.set_loyalty_balance(points.to_string().into());
+                window.set_error_message("".into());
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+        apply_loyalty_display(&window);
+    });
+
+    let weak_window = window.as_weak();
+    window.on_apply_loyalty_points(move |text| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let points = match text.trim().parse::<i64>() {
+            Ok(points) if points >= 0 => points,
+            _ => {
+                window.set_error_message("Loyalty points must be a whole number.".into());
+                return;
+            }
+        };
+        let balance = window
+            .get_loyalty_balance()
+            .trim()
+            .parse::<i64>()
+            .unwrap_or(0);
+        let subtotal = i64::from(window.get_bill_subtotal_paise().max(0));
+        let points = points.min(balance).min(subtotal / 100);
+        window.set_loyalty_redeem(points.to_string().into());
+        window.set_error_message("".into());
+        apply_loyalty_display(&window);
     });
 
     let weak_window = window.as_weak();
@@ -4861,6 +5145,57 @@ fn refresh_customers(
     Ok(())
 }
 
+fn refresh_offers(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    offers: &RefCell<Vec<OfferRecord>>,
+    medicines: &RefCell<Vec<MedicineRecord>>,
+    actor_user_id: Option<&str>,
+) -> Result<(), String> {
+    let records = runtime
+        .block_on(database.offers(actor_user_id))
+        .map_err(|error| error.to_string())?;
+    if medicines.borrow().is_empty() {
+        *medicines.borrow_mut() = runtime
+            .block_on(database.medicines())
+            .map_err(|error| error.to_string())?;
+    }
+    let medicine_choices = std::iter::once("All medicines".to_owned())
+        .chain(medicines.borrow().iter().map(medicine_choice))
+        .map(Into::into)
+        .collect::<Vec<slint::SharedString>>();
+    let views = records
+        .iter()
+        .map(|record| OfferView {
+            id: record.id.clone().into(),
+            name: record.name.clone().into(),
+            medicine: record
+                .medicine_name
+                .clone()
+                .unwrap_or_else(|| "All medicines".to_owned())
+                .into(),
+            benefit: record.kind.label().into(),
+            validity: format!(
+                "{} → {}",
+                record.starts_on.to_iso(),
+                record.ends_on.to_iso()
+            )
+            .into(),
+            status: if record.is_active {
+                "Active"
+            } else {
+                "Inactive"
+            }
+            .into(),
+        })
+        .collect::<Vec<_>>();
+    *offers.borrow_mut() = records;
+    window.set_offers(ModelRc::new(VecModel::from(views)));
+    window.set_offer_medicine_choices(ModelRc::new(VecModel::from(medicine_choices)));
+    Ok(())
+}
+
 fn refresh_after_branch_switch(
     window: &MainWindow,
     database: &Database,
@@ -5724,6 +6059,9 @@ fn print_receipt(
         cgst: completed.invoice.cgst,
         sgst: completed.invoice.sgst,
         round_off: completed.invoice.round_off,
+        loyalty_discount: completed.invoice.loyalty_discount,
+        loyalty_points_redeemed: completed.invoice.loyalty_points_redeemed,
+        loyalty_points_earned: completed.invoice.loyalty_points_earned,
         total: completed.invoice.total,
         lines: completed
             .lines
@@ -5733,6 +6071,7 @@ fn print_receipt(
                 batch_number: line.batch_number.clone(),
                 expiry: line.expiry.clone(),
                 units: line.units,
+                free_units: line.free_units,
                 unit_price: line.unit_price,
                 total: line.total,
             })
@@ -5997,13 +6336,18 @@ fn apply_bill(window: &MainWindow, cart: &[CartLine], quote: &Quote) {
             schedule: ui_support::billing_schedule_label(&quoted.schedule_code).into(),
             batch: ui_support::billing_mixed_label(quoted.batch_number.as_deref()).into(),
             expiry: ui_support::billing_expiry_label(quoted.expiry.as_deref()).into(),
-            units: quoted.units.to_string().into(),
+            units: if quoted.free_units > 0 {
+                format!("{}+{}", quoted.units, quoted.free_units).into()
+            } else {
+                quoted.units.to_string().into()
+            },
             purchase: ui_support::billing_money_label(quoted.purchase_rate).into(),
             sale: ui_support::billing_money_label(quoted.sales_rate).into(),
             mrp: ui_support::billing_money_label(quoted.mrp).into(),
             discount_percent: ui_support::billing_discount_label(quoted.discount_bp).into(),
             discount: quoted.discount.to_string().into(),
             total: quoted.total.to_string().into(),
+            offer: quoted.offer_name.clone().unwrap_or_default().into(),
         })
         .collect::<Vec<_>>();
     window.set_bill_lines(ModelRc::new(VecModel::from(views)));
@@ -6045,8 +6389,32 @@ fn apply_bill(window: &MainWindow, cart: &[CartLine], quote: &Quote) {
     window.set_bill_cgst(money_text(quote.totals.cgst).into());
     window.set_bill_sgst(money_text(quote.totals.sgst).into());
     window.set_bill_round_off(money_text(quote.totals.round_off).into());
-    window.set_bill_total(money_text(quote.totals.grand_total).into());
+    window.set_bill_subtotal_paise(
+        i32::try_from(quote.totals.grand_total.paise()).unwrap_or(i32::MAX),
+    );
+    apply_loyalty_display(window);
     window.set_bill_needs_prescription(cart.iter().any(|line| line.schedule != "general"));
+    window.invoke_calculate_change(window.get_cash_tendered());
+}
+
+fn apply_loyalty_display(window: &MainWindow) {
+    let subtotal = window.get_bill_subtotal_paise().max(0);
+    let balance = window
+        .get_loyalty_balance()
+        .trim()
+        .parse::<i64>()
+        .unwrap_or(0)
+        .max(0);
+    let requested = window
+        .get_loyalty_redeem()
+        .trim()
+        .parse::<i64>()
+        .unwrap_or(0)
+        .max(0);
+    let points = requested.min(balance).min(i64::from(subtotal) / 100);
+    let discount = points * 100;
+    window.set_bill_loyalty(money_text(Money::from_paise(discount)).into());
+    window.set_bill_total(money_text(Money::from_paise(i64::from(subtotal) - discount)).into());
     window.invoke_calculate_change(window.get_cash_tendered());
 }
 
@@ -6069,6 +6437,15 @@ fn clear_bill_display(window: &MainWindow) {
     window.set_bill_registration("".into());
     window.set_bill_prescription("".into());
     window.set_bill_payment(0);
+    window.set_bill_subtotal_paise(0);
+    window.set_bill_loyalty("₹0.00".into());
+    window.set_loyalty_balance("—".into());
+    window.set_loyalty_redeem("".into());
+    window.set_billing_customer_query("".into());
+    window.set_billing_customer_index(-1);
+    window.set_billing_customer_choices(ModelRc::new(VecModel::from(
+        Vec::<slint::SharedString>::new(),
+    )));
     window.set_bill_taxable("₹0.00".into());
     window.set_bill_cgst("₹0.00".into());
     window.set_bill_sgst("₹0.00".into());
@@ -6081,6 +6458,20 @@ fn clear_bill_display(window: &MainWindow) {
 
 fn money_text(amount: Money) -> String {
     format!("₹{amount}")
+}
+
+fn billing_customer_choice(customer: &CustomerOutstanding) -> String {
+    let phone = if customer.phone.is_empty() {
+        "no mobile"
+    } else {
+        customer.phone.as_str()
+    };
+    format!(
+        "{} · {} · owes {}",
+        customer.name,
+        phone,
+        money_text(customer.outstanding)
+    )
 }
 
 fn payment_mode_from_index(index: i32) -> PaymentMode {

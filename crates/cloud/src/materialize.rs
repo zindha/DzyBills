@@ -1,6 +1,6 @@
 use dzybills_domain::{
     BusinessDate, Money, PaymentMode, PurchaseBillDraft, PurchaseBillLineDraft, SyncEvent,
-    invoice_totals, tax_inclusive_line,
+    invoice_totals, tax_inclusive_line, tax_inclusive_line_with_discount,
 };
 use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
@@ -130,15 +130,32 @@ fn validate_invoice(value: &Value) -> Result<(), CloudError> {
         totals.push(total);
     }
     let totals = invoice_totals(&totals).map_err(|_| invalid("invoice totals"))?;
-    match_amounts(
-        value,
-        totals.taxable.paise(),
-        totals.cgst.paise(),
-        totals.sgst.paise(),
-        totals.grand_total.paise(),
-    )?;
+    for (field, expected) in [
+        ("taxable_paise", totals.taxable.paise()),
+        ("cgst_paise", totals.cgst.paise()),
+        ("sgst_paise", totals.sgst.paise()),
+    ] {
+        if integer(value, field)? != expected {
+            return Err(invalid(field));
+        }
+    }
     if integer(value, "round_off_paise")? != totals.round_off.paise() {
         return Err(invalid("round_off_paise"));
+    }
+    let loyalty_discount = optional_nonnegative(value, "loyalty_discount_paise")?;
+    let redeemed = optional_nonnegative(value, "loyalty_points_redeemed")?;
+    let earned = optional_nonnegative(value, "loyalty_points_earned")?;
+    let _ = earned;
+    if loyalty_discount > totals.grand_total.paise()
+        || redeemed
+            .checked_mul(100)
+            .is_none_or(|value| value != loyalty_discount)
+    {
+        return Err(invalid("loyalty redemption"));
+    }
+    let payable = totals.grand_total.paise() - loyalty_discount;
+    if integer(value, "total_paise")? != payable {
+        return Err(invalid("total_paise"));
     }
     Ok(())
 }
@@ -154,17 +171,34 @@ fn validate_customer_return(value: &Value) -> Result<(), CloudError> {
     ] {
         text(value, key)?;
     }
-    let line = line_totals(value)?;
-    let totals = invoice_totals(&[line]).map_err(|_| invalid("return totals"))?;
-    match_amounts(
-        value,
-        totals.taxable.paise(),
-        totals.cgst.paise(),
-        totals.sgst.paise(),
-        totals.grand_total.paise(),
-    )?;
-    if integer(value, "round_off_paise")? != totals.round_off.paise() {
-        return Err(invalid("return rounding"));
+    let rate = u8::try_from(integer(value, "gst_rate_percent")?)
+        .map_err(|_| invalid("gst_rate_percent"))?;
+    let line_total = match value.get("line_total_paise") {
+        None | Some(Value::Null) => {
+            let taxable = nonnegative(value, "taxable_paise")?;
+            let cgst = nonnegative(value, "cgst_paise")?;
+            let sgst = nonnegative(value, "sgst_paise")?;
+            taxable
+                .checked_add(cgst)
+                .and_then(|sum| sum.checked_add(sgst))
+                .ok_or_else(|| invalid("return line total"))?
+        }
+        _ => nonnegative(value, "line_total_paise")?,
+    };
+    let split = tax_inclusive_line(1, Money::from_paise(line_total), rate)
+        .map_err(|_| invalid("return totals"))?;
+    for (field, expected) in [
+        ("taxable_paise", split.taxable.paise()),
+        ("cgst_paise", split.cgst.paise()),
+        ("sgst_paise", split.sgst.paise()),
+    ] {
+        if integer(value, field)? != expected {
+            return Err(invalid(field));
+        }
+    }
+    let round_off = integer(value, "round_off_paise")?;
+    if integer(value, "total_paise")? != line_total + round_off {
+        return Err(invalid("return total"));
     }
     Ok(())
 }
@@ -172,12 +206,46 @@ fn validate_customer_return(value: &Value) -> Result<(), CloudError> {
 fn line_totals(value: &Value) -> Result<dzybills_domain::LineTotals, CloudError> {
     let rate = u8::try_from(integer(value, "gst_rate_percent")?)
         .map_err(|_| invalid("gst_rate_percent"))?;
-    tax_inclusive_line(
-        positive(value, "units")?,
+    let units = positive(value, "units")?;
+    let free_units = optional_nonnegative(value, "free_units")?;
+    let paid_units = units
+        .checked_sub(free_units)
+        .filter(|units| *units >= 0)
+        .ok_or_else(|| invalid("free units exceed line units"))?;
+    let discount_bp = u16::try_from(optional_nonnegative(value, "discount_bp")?)
+        .map_err(|_| invalid("discount_bp"))?;
+    if discount_bp > 10_000 {
+        return Err(invalid("discount_bp"));
+    }
+    if paid_units == 0 {
+        // A buy-get allocation can leave a later batch with only free units.
+        return Ok(dzybills_domain::LineTotals {
+            gross: Money::ZERO,
+            discount: Money::ZERO,
+            taxable: Money::ZERO,
+            cgst: Money::ZERO,
+            sgst: Money::ZERO,
+            total: Money::ZERO,
+        });
+    }
+    tax_inclusive_line_with_discount(
+        paid_units,
         Money::from_paise(nonnegative(value, "unit_price_paise")?),
         rate,
+        discount_bp,
     )
     .map_err(|_| invalid("line amounts or GST rate"))
+}
+
+fn optional_nonnegative(value: &Value, key: &str) -> Result<i64, CloudError> {
+    match value.get(key) {
+        None | Some(Value::Null) => Ok(0),
+        Some(Value::Number(number)) => number
+            .as_i64()
+            .filter(|number| *number >= 0)
+            .ok_or_else(|| invalid(key)),
+        _ => Err(invalid(key)),
+    }
 }
 
 fn validate_audit(value: &Value) -> Result<(), CloudError> {
@@ -313,17 +381,24 @@ pub(crate) async fn insert(
 
 const INVOICE: &str = "INSERT INTO cloud_invoices
     (tenant_id, id, branch_id, terminal_id, event_id, invoice_number, payment_mode, taxable_paise,
-     cgst_paise, sgst_paise, round_off_paise, total_paise, created_at)
+     cgst_paise, sgst_paise, round_off_paise, total_paise, loyalty_points_earned,
+     loyalty_points_redeemed, loyalty_discount_paise, created_at)
     SELECT ?1, ?2, ?3, ?4, '', json_extract(?5, '$.invoice_number'), json_extract(?5, '$.payment_mode'),
      json_extract(?5, '$.taxable_paise'), json_extract(?5, '$.cgst_paise'), json_extract(?5, '$.sgst_paise'),
-     json_extract(?5, '$.round_off_paise'), json_extract(?5, '$.total_paise'), json_extract(?5, '$.created_at')";
+     json_extract(?5, '$.round_off_paise'), json_extract(?5, '$.total_paise'),
+     COALESCE(json_extract(?5, '$.loyalty_points_earned'), 0),
+     COALESCE(json_extract(?5, '$.loyalty_points_redeemed'), 0),
+     COALESCE(json_extract(?5, '$.loyalty_discount_paise'), 0),
+     json_extract(?5, '$.created_at')";
 
 const INVOICE_ITEMS: &str = "INSERT INTO cloud_invoice_items
     (tenant_id, invoice_id, line_index, medicine_id, batch_id, medicine_name, hsn_code, batch_number, expiry,
-     units, unit_price_paise, gst_rate_percent, taxable_paise, cgst_paise, sgst_paise, total_paise, cost_per_unit_paise)
+     units, free_units, unit_price_paise, gst_rate_percent, taxable_paise, cgst_paise, sgst_paise, total_paise, cost_per_unit_paise)
     SELECT ?1, ?2, key, json_extract(value, '$.medicine_id'), json_extract(value, '$.batch_id'),
      json_extract(value, '$.medicine_name'), json_extract(value, '$.hsn_code'), json_extract(value, '$.batch_number'),
-     json_extract(value, '$.expiry'), json_extract(value, '$.units'), json_extract(value, '$.unit_price_paise'),
+     json_extract(value, '$.expiry'), json_extract(value, '$.units'),
+     COALESCE(json_extract(value, '$.free_units'), 0),
+     json_extract(value, '$.unit_price_paise'),
      json_extract(value, '$.gst_rate_percent'), json_extract(value, '$.taxable_paise'), json_extract(value, '$.cgst_paise'),
      json_extract(value, '$.sgst_paise'), json_extract(value, '$.total_paise'), json_extract(value, '$.cost_per_unit_paise')
     FROM json_each(?3, '$.lines')";

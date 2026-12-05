@@ -235,6 +235,8 @@ pub struct ReceiptLine {
     pub expiry: String,
     /// Units dispensed.
     pub units: i64,
+    /// Free scheme units included in `units`.
+    pub free_units: i64,
     /// The unit price charged.
     pub unit_price: Money,
     /// The line total.
@@ -268,6 +270,12 @@ pub struct Receipt {
     pub sgst: Money,
     /// The whole-rupee adjustment.
     pub round_off: Money,
+    /// The loyalty redemption deducted after tax.
+    pub loyalty_discount: Money,
+    /// Points redeemed on this bill.
+    pub loyalty_points_redeemed: i64,
+    /// Points earned on this bill.
+    pub loyalty_points_earned: i64,
     /// The payable amount.
     pub total: Money,
     /// The dispensed batch lines.
@@ -325,6 +333,10 @@ pub fn render_receipt(receipt: &Receipt) -> String {
 /// The function is total for callers: malformed settings are replaced with the
 /// default options, while copy count and auto-print remain outside the text.
 #[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "receipt sections are emitted in the order the paper must show them"
+)]
 pub fn render_receipt_with_options(receipt: &Receipt, settings: &PrintSettings) -> String {
     let settings = if settings.validate().is_ok() {
         settings
@@ -373,11 +385,21 @@ pub fn render_receipt_with_options(receipt: &Receipt, settings: &PrintSettings) 
 
     for line in &receipt.lines {
         push_wrapped(&mut out, &line.name, width);
-        push_wrapped(
-            &mut out,
-            &format!("  {} x {} = {}", line.units, line.unit_price, line.total),
-            width,
-        );
+        let paid_units = line.units.saturating_sub(line.free_units);
+        if paid_units > 0 {
+            push_wrapped(
+                &mut out,
+                &format!("  {} x {} = {}", paid_units, line.unit_price, line.total),
+                width,
+            );
+        }
+        if line.free_units > 0 {
+            push_wrapped(
+                &mut out,
+                &format!("  +{} free with this line", line.free_units),
+                width,
+            );
+        }
         if settings.show_batch_expiry {
             push_wrapped(
                 &mut out,
@@ -410,6 +432,27 @@ pub fn render_receipt_with_options(receipt: &Receipt, settings: &PrintSettings) 
         &amount_line("Round off", receipt.round_off, width),
         width,
     );
+    if receipt.loyalty_discount.paise() > 0 {
+        push_wrapped(
+            &mut out,
+            &amount_line(
+                "Loyalty  ",
+                Money::from_paise(-receipt.loyalty_discount.paise()),
+                width,
+            ),
+            width,
+        );
+    }
+    if receipt.loyalty_points_redeemed > 0 || receipt.loyalty_points_earned > 0 {
+        push_wrapped(
+            &mut out,
+            &format!(
+                "Points   -{} redeemed  +{} earned",
+                receipt.loyalty_points_redeemed, receipt.loyalty_points_earned
+            ),
+            width,
+        );
+    }
     push_wrapped(
         &mut out,
         &amount_line("TOTAL    ", receipt.total, width),
@@ -594,12 +637,16 @@ mod tests {
             cgst: Money::from_paise(3_214),
             sgst: Money::from_paise(3_215),
             round_off: Money::ZERO,
+            loyalty_discount: Money::ZERO,
+            loyalty_points_redeemed: 0,
+            loyalty_points_earned: 0,
             total: Money::from_paise(60_000),
             lines: vec![ReceiptLine {
                 name: "Paracetamol 500".to_owned(),
                 batch_number: "B-001".to_owned(),
                 expiry: "2999-12-31".to_owned(),
                 units: 3,
+                free_units: 0,
                 unit_price: Money::from_paise(20_000),
                 total: Money::from_paise(60_000),
             }],
@@ -704,6 +751,21 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_receipt_reconciles_loyalty_redemption_and_points() {
+        let mut receipt = receipt();
+        receipt.loyalty_discount = Money::from_paise(300);
+        receipt.loyalty_points_redeemed = 3;
+        receipt.loyalty_points_earned = 5;
+        receipt.total = Money::from_paise(59_700);
+        let text = render_receipt(&receipt);
+
+        assert!(text.contains("Loyalty"));
+        assert!(text.contains("₹-3.00"));
+        assert!(text.contains("Points   -3 redeemed  +5 earned"));
+        assert!(text.contains("₹597.00"));
     }
 
     #[test]

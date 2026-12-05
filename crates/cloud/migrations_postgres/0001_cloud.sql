@@ -62,6 +62,9 @@ CREATE TABLE cloud_invoices (
     sgst_paise BIGINT NOT NULL CHECK (sgst_paise >= 0),
     round_off_paise BIGINT NOT NULL,
     total_paise BIGINT NOT NULL CHECK (total_paise >= 0),
+    loyalty_points_earned BIGINT NOT NULL DEFAULT 0,
+    loyalty_points_redeemed BIGINT NOT NULL DEFAULT 0,
+    loyalty_discount_paise BIGINT NOT NULL DEFAULT 0,
     created_at BIGINT NOT NULL,
     PRIMARY KEY (tenant_id, id)
 );
@@ -76,6 +79,7 @@ CREATE TABLE cloud_invoice_items (
     batch_number TEXT NOT NULL,
     expiry TEXT NOT NULL,
     units BIGINT NOT NULL CHECK (units > 0),
+    free_units BIGINT NOT NULL DEFAULT 0,
     unit_price_paise BIGINT NOT NULL CHECK (unit_price_paise >= 0),
     gst_rate_percent BIGINT NOT NULL,
     taxable_paise BIGINT NOT NULL,

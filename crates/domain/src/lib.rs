@@ -8,6 +8,8 @@ mod customers;
 mod inventory;
 mod labels;
 mod ledger;
+mod loyalty;
+mod offers;
 mod printing;
 mod purchase_bills;
 mod purchasing;
@@ -35,6 +37,10 @@ pub use inventory::{
 };
 pub use labels::{Label, LabelError, render_label_svg};
 pub use ledger::{DailyLedgerSummary, SignatureMethod};
+pub use loyalty::{
+    LoyaltyError, PAISE_PER_LOYALTY_POINT, points_earned, redemption_value, validate_redemption,
+};
+pub use offers::{OfferApplication, OfferDraft, OfferError, OfferKind, OfferRecord};
 pub use printing::{
     PrescriptionSheet, PrintOutput, PrintSettings, PrintSettingsError, Receipt, ReceiptLine,
     RegisterEntry, encode_receipt_escpos_text, render_prescription_sheet, render_receipt,

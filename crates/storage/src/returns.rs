@@ -1,4 +1,4 @@
-﻿//! Customer returns and credit notes against completed bills.
+//! Customer returns and credit notes against completed bills.
 
 use dzybills_domain::{
     BillingError, LineTotals, Money, StockMovementKind, format_credit_note_number, invoice_totals,
@@ -90,6 +90,8 @@ impl Database {
             "SELECT i.id, i.invoice_number, i.customer_name, i.doctor_name, i.payment_mode,
                     i.taxable_paise, i.cgst_paise, i.sgst_paise, i.round_off_paise,
                     i.total_paise, i.created_at, i.discount_bp, i.discount_paise,
+                    i.loyalty_points_earned, i.loyalty_points_redeemed,
+                    i.loyalty_discount_paise,
                     (SELECT COUNT(*) FROM invoice_lines l WHERE l.invoice_id = i.id) AS line_count
              FROM invoices i
              WHERE i.branch_id = ? AND i.invoice_number = ?
@@ -111,7 +113,9 @@ impl Database {
             payment_mode_code: row.try_get("payment_mode")?,
             taxable: Money::from_paise(row.try_get("taxable_paise")?),
             gross: Money::from_paise(
-                row.try_get::<i64, _>("total_paise")? - row.try_get::<i64, _>("round_off_paise")?
+                row.try_get::<i64, _>("total_paise")?
+                    + row.try_get::<i64, _>("loyalty_discount_paise")?
+                    - row.try_get::<i64, _>("round_off_paise")?
                     + row.try_get::<i64, _>("discount_paise")?,
             ),
             discount: Money::from_paise(row.try_get("discount_paise")?),
@@ -121,13 +125,16 @@ impl Database {
             sgst: Money::from_paise(row.try_get("sgst_paise")?),
             round_off: Money::from_paise(row.try_get("round_off_paise")?),
             total: Money::from_paise(row.try_get("total_paise")?),
+            loyalty_points_earned: row.try_get("loyalty_points_earned")?,
+            loyalty_points_redeemed: row.try_get("loyalty_points_redeemed")?,
+            loyalty_discount: Money::from_paise(row.try_get("loyalty_discount_paise")?),
             created_at: row.try_get("created_at")?,
             line_count: row.try_get("line_count")?,
         };
 
         let line_rows = sqlx::query(
             "SELECT l.id, l.medicine_name, l.batch_number, l.expiry_date, l.units,
-                    l.unit_price_paise, l.gst_rate, l.line_total_paise,
+                    l.free_units, l.unit_price_paise, l.gst_rate, l.line_total_paise,
                     l.discount_bp, l.discount_paise,
                     COALESCE((SELECT SUM(rl.units) FROM sales_return_lines rl
                               WHERE rl.invoice_line_id = l.id), 0) AS returned_units
@@ -142,7 +149,8 @@ impl Database {
         let lines = line_rows
             .iter()
             .map(|row| {
-                let sold_units: i64 = row.try_get("units")?;
+                let sold_units: i64 =
+                    row.try_get::<i64, _>("units")? - row.try_get::<i64, _>("free_units")?;
                 let returned_units: i64 = row.try_get("returned_units")?;
                 Ok(InvoiceDetailLine {
                     id: row.try_get("id")?,
@@ -194,7 +202,7 @@ impl Database {
 
         let row = sqlx::query(
             "SELECT l.invoice_id, l.medicine_id, l.batch_id, l.medicine_name, l.units,
-                    l.unit_price_paise, l.gst_rate, i.invoice_number, l.discount_bp,
+                    l.free_units, l.unit_price_paise, l.gst_rate, i.invoice_number, l.discount_bp,
                     l.line_total_paise, i.discount_paise AS invoice_discount_paise,
                     COALESCE((SELECT SUM(sr.total_paise) FROM sales_returns sr
                               WHERE sr.invoice_id = i.id), 0) AS refunded_paise,
@@ -221,7 +229,8 @@ impl Database {
         let medicine_id: String = row.try_get("medicine_id")?;
         let batch_id: String = row.try_get("batch_id")?;
         let medicine_name: String = row.try_get("medicine_name")?;
-        let sold_units: i64 = row.try_get("units")?;
+        let sold_units: i64 =
+            row.try_get::<i64, _>("units")? - row.try_get::<i64, _>("free_units")?;
         let returned_units: i64 = row.try_get("returned_units")?;
         let unit_price = Money::from_paise(row.try_get("unit_price_paise")?);
         let gst_rate: i64 = row.try_get("gst_rate")?;
@@ -380,6 +389,7 @@ impl Database {
             "units": units,
             "unit_price_paise": unit_price.paise(),
             "gst_rate_percent": gst_rate,
+            "line_total_paise": totals.total.paise(),
             "taxable_paise": totals.taxable.paise(),
             "cgst_paise": totals.cgst.paise(),
             "sgst_paise": totals.sgst.paise(),

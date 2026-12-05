@@ -4,13 +4,18 @@ use std::collections::HashMap;
 
 use dzybills_domain::{
     BillingError, BusinessDate, DrugSchedule, InvoiceDraft, InvoiceTotals, LineTotals, Money,
-    PaymentMode, StockLot, StockMovementKind, allocate_fefo, fiscal_year_label, fiscal_year_start,
-    format_invoice_number, invoice_totals, tax_inclusive_line, tax_inclusive_line_with_discount,
+    OfferApplication, OfferKind, OfferRecord, PaymentMode, StockLot, StockMovementKind,
+    allocate_fefo, fiscal_year_label, fiscal_year_start, format_invoice_number, invoice_totals,
+    points_earned, tax_inclusive_line, tax_inclusive_line_with_discount, validate_redemption,
 };
 use sqlx::{Row, Sqlite};
 use uuid::Uuid;
 
 use super::inventory::{Movement, insert_movement};
+use super::loyalty::{
+    assert_customer_in_transaction, loyalty_balance_in_transaction, write_loyalty_entry,
+};
+use super::offers::active_offers_for;
 use super::sync::enqueue_sync_event;
 use super::{BranchContext, Database, StorageError, current_timestamp};
 
@@ -23,6 +28,10 @@ pub struct QuoteLine {
     pub medicine_name: String,
     /// Units requested.
     pub units: i64,
+    /// Free scheme units dispensed with the paid units.
+    pub free_units: i64,
+    /// The scheme name applied to the line, if any.
+    pub offer_name: Option<String>,
     /// The GST slab in percent.
     pub gst_rate_percent: i64,
     /// The common FEFO batch number, or `None` when allocations are mixed.
@@ -56,8 +65,12 @@ pub struct QuoteLine {
 pub struct Quote {
     /// One line per medicine.
     pub lines: Vec<QuoteLine>,
-    /// The invoice totals.
+    /// The invoice totals before loyalty redemption.
     pub totals: InvoiceTotals,
+    /// The loyalty redemption value.
+    pub loyalty_discount: Money,
+    /// The payable amount after loyalty redemption.
+    pub payable: Money,
 }
 
 /// A completed bill header.
@@ -89,6 +102,12 @@ pub struct InvoiceRecord {
     pub round_off: Money,
     /// The payable amount.
     pub total: Money,
+    /// Points earned on this bill.
+    pub loyalty_points_earned: i64,
+    /// Points redeemed on this bill.
+    pub loyalty_points_redeemed: i64,
+    /// The loyalty redemption value deducted after tax.
+    pub loyalty_discount: Money,
     /// The invoice timestamp in Unix seconds.
     pub created_at: i64,
     /// The number of batch lines on the bill.
@@ -97,17 +116,25 @@ pub struct InvoiceRecord {
 
 impl InvoiceRecord {
     /// Reconstructs the persisted invoice totals, including the pre-rounding net amount.
+    ///
+    /// The grand total includes the loyalty redemption; `InvoiceTotals` describes
+    /// the tax invoice before that post-tax reduction.
     #[must_use]
     pub fn totals(&self) -> InvoiceTotals {
+        let pre_loyalty = self
+            .total
+            .paise()
+            .checked_add(self.loyalty_discount.paise())
+            .unwrap_or(self.total.paise());
         InvoiceTotals {
             gross: self.gross,
             discount: self.discount,
             taxable: self.taxable,
             cgst: self.cgst,
             sgst: self.sgst,
-            total: Money::from_paise(self.total.paise() - self.round_off.paise()),
+            total: Money::from_paise(pre_loyalty - self.round_off.paise()),
             round_off: self.round_off,
-            grand_total: self.total,
+            grand_total: Money::from_paise(pre_loyalty),
         }
     }
 }
@@ -129,6 +156,10 @@ pub struct InvoiceLineRecord {
     pub expiry: String,
     /// Units dispensed from the batch.
     pub units: i64,
+    /// Free scheme units included in `units`.
+    pub free_units: i64,
+    /// The scheme name snapshotted on the line.
+    pub offer_name: Option<String>,
     /// The batch MRP used as the unit price.
     pub unit_price: Money,
     /// The tax-inclusive amount before discount for this allocated batch line.
@@ -215,15 +246,23 @@ struct SaleAllocation {
     batch_number: String,
     expiry: String,
     units: i64,
+    free_units: i64,
     units_after: i64,
     unit_price: Money,
     cost_per_unit: Money,
+}
+
+impl SaleAllocation {
+    fn paid_units(&self) -> i64 {
+        self.units - self.free_units
+    }
 }
 
 struct SaleLineData {
     medicine: MedicineSaleInfo,
     allocations: Vec<SaleAllocation>,
     totals: Vec<LineTotals>,
+    offer: Option<OfferApplication>,
 }
 
 fn common_allocation_value<T, F>(allocations: &[SaleAllocation], mut value: F) -> Option<T>
@@ -247,10 +286,39 @@ impl Database {
     /// unknown medicine, [`StorageError::Inventory`] when stock is insufficient,
     /// or a database error.
     pub async fn quote_invoice(&self, draft: &InvoiceDraft) -> Result<Quote, StorageError> {
+        self.quote_invoice_with_loyalty(draft, 0).await
+    }
+
+    /// Estimates a bill with an optional loyalty-point redemption.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::quote_invoice`] plus a loyalty error
+    /// when the customer is missing, the balance is too low, or the value
+    /// exceeds the bill.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "quote builds each line and validates loyalty in one transaction"
+    )]
+    pub async fn quote_invoice_with_loyalty(
+        &self,
+        draft: &InvoiceDraft,
+        loyalty_points: i64,
+    ) -> Result<Quote, StorageError> {
         draft.validate()?;
+        if loyalty_points < 0 {
+            return Err(dzybills_domain::LoyaltyError::InvalidPoints.into());
+        }
         let context = self.branch_context().await?;
         let today = self.today().await?;
         let mut transaction = self.pool.begin().await?;
+        if loyalty_points > 0 {
+            let Some(customer_id) = draft.customer_id.as_deref() else {
+                return Err(dzybills_domain::LoyaltyError::CustomerRequired.into());
+            };
+            assert_customer_in_transaction(&mut transaction, &context.branch_id, customer_id)
+                .await?;
+        }
 
         let mut quote_lines = Vec::with_capacity(draft.lines.len());
         let mut line_totals = Vec::new();
@@ -279,10 +347,16 @@ impl Database {
                     .ok_or(BillingError::AmountOverflow)?;
                 line_totals.push(totals);
             }
+            let effective_discount = data
+                .offer
+                .as_ref()
+                .map_or(line.discount_bp, |offer| offer.discount_bp);
             quote_lines.push(QuoteLine {
                 medicine_id: line.medicine_id.trim().to_owned(),
                 medicine_name: data.medicine.name,
                 units: line.units,
+                free_units: data.offer.as_ref().map_or(0, |offer| offer.free_units),
+                offer_name: data.offer.as_ref().map(|offer| offer.offer_name.clone()),
                 gst_rate_percent: i64::from(data.medicine.gst_rate_percent),
                 batch_number: common_allocation_value(&data.allocations, |allocation| {
                     allocation.batch_number.clone()
@@ -299,7 +373,7 @@ impl Database {
                 mrp: common_allocation_value(&data.allocations, |allocation| allocation.unit_price),
                 schedule_code: data.medicine.schedule_code.clone(),
                 schedule_name: data.medicine.schedule_name.clone(),
-                discount_bp: line.discount_bp,
+                discount_bp: effective_discount,
                 gross: Money::from_paise(line_gross),
                 discount: Money::from_paise(line_discount),
                 unit_price: data
@@ -312,11 +386,31 @@ impl Database {
         }
 
         let totals = invoice_totals(&line_totals)?;
+        let loyalty_discount = if loyalty_points > 0 {
+            let customer_id = draft
+                .customer_id
+                .as_deref()
+                .ok_or(dzybills_domain::LoyaltyError::CustomerRequired)?;
+            let balance =
+                loyalty_balance_in_transaction(&mut transaction, &context.branch_id, customer_id)
+                    .await?;
+            validate_redemption(loyalty_points, balance, totals.grand_total)?
+        } else {
+            Money::ZERO
+        };
         transaction.rollback().await?;
 
         Ok(Quote {
             lines: quote_lines,
             totals,
+            loyalty_discount,
+            payable: Money::from_paise(
+                totals
+                    .grand_total
+                    .paise()
+                    .checked_sub(loyalty_discount.paise())
+                    .ok_or(BillingError::AmountOverflow)?,
+            ),
         })
     }
 
@@ -327,21 +421,52 @@ impl Database {
     /// Returns a validation error, [`StorageError::MedicineNotFound`] for an
     /// unknown medicine, [`StorageError::Inventory`] when stock is insufficient,
     /// or a database error when the bill cannot be saved.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "checkout is one atomic transaction with ordered invoice writes"
-    )]
     pub async fn create_invoice(
         &self,
         draft: &InvoiceDraft,
         actor_user_id: Option<&str>,
     ) -> Result<CompletedInvoice, StorageError> {
+        self.create_invoice_with_loyalty(draft, 0, actor_user_id)
+            .await
+    }
+
+    /// Issues a bill with an optional loyalty-point redemption.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::create_invoice`] plus a loyalty error
+    /// when the customer is missing, the balance is too low, or the value
+    /// exceeds the bill.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "checkout is one atomic transaction with ordered invoice writes"
+    )]
+    pub async fn create_invoice_with_loyalty(
+        &self,
+        draft: &InvoiceDraft,
+        loyalty_points: i64,
+        actor_user_id: Option<&str>,
+    ) -> Result<CompletedInvoice, StorageError> {
         draft.validate()?;
+        if loyalty_points < 0 {
+            return Err(dzybills_domain::LoyaltyError::InvalidPoints.into());
+        }
         let context = self.branch_context().await?;
         let today = self.today().await?;
         let now = current_timestamp()?;
         let fiscal_year = fiscal_year_label(fiscal_year_start(today));
         let mut transaction = self.pool.begin().await?;
+        let loyalty_balance = if loyalty_points > 0 {
+            let Some(customer_id) = draft.customer_id.as_deref() else {
+                return Err(dzybills_domain::LoyaltyError::CustomerRequired.into());
+            };
+            assert_customer_in_transaction(&mut transaction, &context.branch_id, customer_id)
+                .await?;
+            loyalty_balance_in_transaction(&mut transaction, &context.branch_id, customer_id)
+                .await?
+        } else {
+            0
+        };
 
         let sequence: i64 = sqlx::query_scalar(
             "INSERT INTO invoice_counters (branch_id, fiscal_year, next_sequence)
@@ -372,6 +497,7 @@ impl Database {
             )
             .await?;
 
+            let offer = data.offer.clone();
             for (allocation, totals) in data.allocations.into_iter().zip(data.totals) {
                 sqlx::query("UPDATE batches SET units_on_hand = ?, updated_at = ? WHERE id = ?")
                     .bind(allocation.units_after)
@@ -413,9 +539,13 @@ impl Database {
                     batch_number: allocation.batch_number,
                     expiry: allocation.expiry,
                     units: allocation.units,
+                    free_units: allocation.free_units,
+                    offer_name: offer.as_ref().map(|offer| offer.offer_name.clone()),
                     unit_price: allocation.unit_price,
                     gross: totals.gross,
-                    discount_bp: draft_line.discount_bp,
+                    discount_bp: offer
+                        .as_ref()
+                        .map_or(draft_line.discount_bp, |offer| offer.discount_bp),
                     discount: totals.discount,
                     gst_rate_percent: i64::from(data.medicine.gst_rate_percent),
                     taxable: totals.taxable,
@@ -429,9 +559,22 @@ impl Database {
         }
 
         let totals = invoice_totals(&line_totals)?;
-        let discount_bp = draft.lines.first().map_or(0, |first| {
-            if draft
-                .lines
+        let loyalty_discount =
+            validate_redemption(loyalty_points, loyalty_balance, totals.grand_total)?;
+        let payable = Money::from_paise(
+            totals
+                .grand_total
+                .paise()
+                .checked_sub(loyalty_discount.paise())
+                .ok_or(BillingError::AmountOverflow)?,
+        );
+        let loyalty_points_earned = if draft.customer_id.is_some() {
+            points_earned(payable)
+        } else {
+            0
+        };
+        let discount_bp = line_records.first().map_or(0, |first| {
+            if line_records
                 .iter()
                 .all(|line| line.discount_bp == first.discount_bp)
             {
@@ -463,8 +606,9 @@ impl Database {
                  customer_name, customer_phone, doctor_name, prescription_number,
                  payment_mode, taxable_paise, cgst_paise, sgst_paise, round_off_paise,
                  total_paise, status, created_by_user_id, created_at, discount_bp,
-                 discount_paise, customer_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?)",
+                 discount_paise, customer_id, loyalty_points_earned,
+                 loyalty_points_redeemed, loyalty_discount_paise)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&invoice_id)
         .bind(&context.tenant_id)
@@ -481,29 +625,61 @@ impl Database {
         .bind(totals.cgst.paise())
         .bind(totals.sgst.paise())
         .bind(totals.round_off.paise())
-        .bind(totals.grand_total.paise())
+        .bind(payable.paise())
         .bind(actor_user_id)
         .bind(now)
         .bind(i64::from(discount_bp))
         .bind(totals.discount.paise())
         .bind(draft.customer_id.as_deref())
+        .bind(loyalty_points_earned)
+        .bind(loyalty_points)
+        .bind(loyalty_discount.paise())
         .execute(&mut *transaction)
         .await?;
+
+        if let Some(customer_id) = draft.customer_id.as_deref() {
+            if loyalty_points > 0 {
+                write_loyalty_entry(
+                    &mut transaction,
+                    &context,
+                    customer_id,
+                    &invoice_id,
+                    -loyalty_points,
+                    &format!("Redeemed on {invoice_number}"),
+                    now,
+                )
+                .await?;
+            }
+            if loyalty_points_earned > 0 {
+                write_loyalty_entry(
+                    &mut transaction,
+                    &context,
+                    customer_id,
+                    &invoice_id,
+                    loyalty_points_earned,
+                    &format!("Earned on {invoice_number}"),
+                    now,
+                )
+                .await?;
+            }
+        }
 
         // A credit sale against a customer master posts the total to that
         // account in the same transaction as the invoice. Bills without a
         // customer id keep the pre-customer behavior and leave no balance.
         if draft.payment_mode == PaymentMode::Credit {
             if let Some(customer_id) = draft.customer_id.as_deref() {
-                super::customers::write_credit_purchase_entry(
-                    &mut transaction,
-                    &context,
-                    &invoice_id,
-                    customer_id,
-                    totals.grand_total,
-                    now,
-                )
-                .await?;
+                if payable.paise() > 0 {
+                    super::customers::write_credit_purchase_entry(
+                        &mut transaction,
+                        &context,
+                        &invoice_id,
+                        customer_id,
+                        payable,
+                        now,
+                    )
+                    .await?;
+                }
             }
         }
 
@@ -513,8 +689,9 @@ impl Database {
                     (id, invoice_id, medicine_id, batch_id, medicine_name, hsn_code,
                      batch_number, expiry_date, units, unit_price_paise, gst_rate,
                      taxable_paise, cgst_paise, sgst_paise, line_total_paise,
-                     cost_per_unit_paise, discount_bp, discount_paise)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     cost_per_unit_paise, discount_bp, discount_paise, free_units,
+                     offer_name)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(Uuid::new_v4().to_string())
             .bind(&invoice_id)
@@ -534,6 +711,8 @@ impl Database {
             .bind(line.cost_per_unit.paise())
             .bind(i64::from(line.discount_bp))
             .bind(line.discount.paise())
+            .bind(line.free_units)
+            .bind(line.offer_name.as_deref())
             .execute(&mut *transaction)
             .await?;
         }
@@ -594,7 +773,7 @@ impl Database {
         .bind(now)
         .bind(format!(
             r#"{{"invoice_number":"{invoice_number}","total_paise":{}}}"#,
-            totals.grand_total.paise()
+            payable.paise()
         ))
         .execute(&mut *transaction)
         .await?;
@@ -606,9 +785,12 @@ impl Database {
             "cgst_paise": totals.cgst.paise(),
             "sgst_paise": totals.sgst.paise(),
             "round_off_paise": totals.round_off.paise(),
-            "total_paise": totals.grand_total.paise(),
+            "total_paise": payable.paise(),
             "discount_bp": discount_bp,
             "discount_paise": totals.discount.paise(),
+            "loyalty_points_earned": loyalty_points_earned,
+            "loyalty_points_redeemed": loyalty_points,
+            "loyalty_discount_paise": loyalty_discount.paise(),
             "created_at": now,
             "lines": line_records.iter().map(|line| serde_json::json!({
                 "medicine_id": line.medicine_id,
@@ -618,6 +800,8 @@ impl Database {
                 "batch_number": line.batch_number,
                 "expiry": line.expiry,
                 "units": line.units,
+                "free_units": line.free_units,
+                "offer_name": line.offer_name,
                 "unit_price_paise": line.unit_price.paise(),
                 "discount_bp": line.discount_bp,
                 "discount_paise": line.discount.paise(),
@@ -659,7 +843,10 @@ impl Database {
                 cgst: totals.cgst,
                 sgst: totals.sgst,
                 round_off: totals.round_off,
-                total: totals.grand_total,
+                total: payable,
+                loyalty_points_earned,
+                loyalty_points_redeemed: loyalty_points,
+                loyalty_discount,
                 created_at: now,
                 line_count,
             },
@@ -680,6 +867,8 @@ impl Database {
             "SELECT i.id, i.invoice_number, i.customer_name, i.doctor_name, i.payment_mode,
                     i.taxable_paise, i.cgst_paise, i.sgst_paise, i.round_off_paise,
                     i.total_paise, i.created_at, i.discount_bp, i.discount_paise,
+                    i.loyalty_points_earned, i.loyalty_points_redeemed,
+                    i.loyalty_discount_paise,
                     (SELECT COUNT(*) FROM invoice_lines l WHERE l.invoice_id = i.id) AS line_count
              FROM invoices i
              WHERE i.branch_id = ?
@@ -702,6 +891,7 @@ impl Database {
                     taxable: Money::from_paise(row.try_get("taxable_paise")?),
                     gross: Money::from_paise(
                         row.try_get::<i64, _>("total_paise")?
+                            + row.try_get::<i64, _>("loyalty_discount_paise")?
                             - row.try_get::<i64, _>("round_off_paise")?
                             + row.try_get::<i64, _>("discount_paise")?,
                     ),
@@ -712,6 +902,9 @@ impl Database {
                     sgst: Money::from_paise(row.try_get("sgst_paise")?),
                     round_off: Money::from_paise(row.try_get("round_off_paise")?),
                     total: Money::from_paise(row.try_get("total_paise")?),
+                    loyalty_points_earned: row.try_get("loyalty_points_earned")?,
+                    loyalty_points_redeemed: row.try_get("loyalty_points_redeemed")?,
+                    loyalty_discount: Money::from_paise(row.try_get("loyalty_discount_paise")?),
                     created_at: row.try_get("created_at")?,
                     line_count: row.try_get("line_count")?,
                 })
@@ -797,6 +990,10 @@ impl Database {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one line resolves medicine, batches, offers, and free-unit allocation"
+)]
 async fn sale_line_data(
     transaction: &mut sqlx::Transaction<'_, Sqlite>,
     context: &BranchContext,
@@ -855,8 +1052,33 @@ async fn sale_line_data(
         });
     }
 
-    let taken = allocate_fefo(&lots, units, today)?;
+    let offers = active_offers_for(transaction, &context.branch_id, medicine_id, today).await?;
+    let total_available: i64 = lots.iter().map(|lot| lot.units_available).sum();
+    let average_price = if total_available > 0 {
+        let mrp_weighted = lots.iter().try_fold(0_i128, |sum, lot| {
+            let mrp = batch_info
+                .get(&lot.lot_id)
+                .map_or(0, |(_, _, mrp)| mrp.paise());
+            sum.checked_add(i128::from(lot.units_available) * i128::from(mrp))
+        });
+        mrp_weighted
+            .and_then(|mrp| i64::try_from(mrp / i128::from(total_available)).ok())
+            .map_or(Money::ZERO, Money::from_paise)
+    } else {
+        Money::ZERO
+    };
+    let offer = select_offer(&offers, units, average_price, discount_bp);
+    let free_units = offer.as_ref().map_or(0, |offer| offer.free_units);
+    let requested_units = units
+        .checked_add(free_units)
+        .ok_or(BillingError::AmountOverflow)?;
+    let effective_discount_bp = offer
+        .as_ref()
+        .map_or(discount_bp, |offer| offer.discount_bp);
+
+    let taken = allocate_fefo(&lots, requested_units, today)?;
     let mut allocations = Vec::with_capacity(taken.len());
+    let mut paid_remaining = units;
     for allocation in taken {
         let lot = lots
             .iter()
@@ -866,11 +1088,15 @@ async fn sale_line_data(
             .get(&allocation.lot_id)
             .cloned()
             .ok_or(StorageError::InventoryInconsistent)?;
+        let paid = allocation.units.min(paid_remaining).max(0);
+        paid_remaining -= paid;
+        let free = allocation.units - paid;
         allocations.push(SaleAllocation {
             batch_id: allocation.lot_id,
             batch_number,
             expiry,
             units: allocation.units,
+            free_units: free,
             units_after: lot
                 .units_available
                 .checked_sub(allocation.units)
@@ -880,7 +1106,8 @@ async fn sale_line_data(
         });
     }
 
-    let totals = discounted_allocation_totals(&allocations, gst_rate_percent, discount_bp)?;
+    let totals =
+        discounted_allocation_totals(&allocations, gst_rate_percent, effective_discount_bp)?;
     Ok(SaleLineData {
         medicine: MedicineSaleInfo {
             name: medicine_row.try_get("name")?,
@@ -897,7 +1124,63 @@ async fn sale_line_data(
         },
         allocations,
         totals,
+        offer,
     })
+}
+
+fn select_offer(
+    offers: &[OfferRecord],
+    units: i64,
+    average_price: Money,
+    manual_discount_bp: u16,
+) -> Option<OfferApplication> {
+    let gross = i128::from(units) * i128::from(average_price.paise());
+    let mut best: Option<(i128, OfferApplication)> = None;
+    for offer in offers {
+        let (benefit, application) = match offer.kind {
+            OfferKind::Percent { discount_bp } => {
+                if discount_bp <= manual_discount_bp {
+                    continue;
+                }
+                let benefit = gross
+                    .checked_mul(i128::from(discount_bp))
+                    .map_or(0, |value| value / 10_000);
+                (
+                    benefit,
+                    OfferApplication::percent(
+                        offer.id.clone(),
+                        offer.name.clone(),
+                        manual_discount_bp,
+                        discount_bp,
+                    ),
+                )
+            }
+            OfferKind::BuyGet { .. } => {
+                let free_units = offer.kind.free_units_for(units);
+                if free_units <= 0 || free_units > 1_000 {
+                    continue;
+                }
+                let benefit = i128::from(free_units) * i128::from(average_price.paise());
+                (
+                    benefit,
+                    OfferApplication::buy_get(
+                        offer.id.clone(),
+                        offer.name.clone(),
+                        manual_discount_bp,
+                        free_units,
+                    ),
+                )
+            }
+        };
+        if benefit > 0
+            && best
+                .as_ref()
+                .is_none_or(|(best_benefit, _)| benefit > *best_benefit)
+        {
+            best = Some((benefit, application));
+        }
+    }
+    best.map(|(_, application)| application)
 }
 
 fn discounted_allocation_totals(
@@ -910,7 +1193,7 @@ fn discounted_allocation_totals(
     let mut totals = Vec::with_capacity(allocations.len());
     for allocation in allocations {
         let gross = allocation
-            .units
+            .paid_units()
             .checked_mul(allocation.unit_price.paise())
             .ok_or(BillingError::AmountOverflow)?;
         cumulative_gross = cumulative_gross
@@ -947,8 +1230,9 @@ fn optional_trimmed(value: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use dzybills_domain::{
-        BillingError, BusinessDate, DrugSchedule, InventoryError, InvoiceDraft, MedicineDraft,
-        Money, PackConfiguration, PaymentMode, SaleLineDraft, StockReceipt,
+        BillingError, BusinessDate, CustomerDraft, DrugSchedule, InventoryError, InvoiceDraft,
+        MedicineDraft, Money, OfferDraft, OfferKind, PackConfiguration, PaymentMode, SaleLineDraft,
+        StockReceipt,
     };
 
     use super::{Database, StorageError};
@@ -1267,5 +1551,203 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    fn offer(kind: OfferKind, medicine_id: Option<String>) -> OfferDraft {
+        OfferDraft {
+            name: "Counter scheme".to_owned(),
+            medicine_id,
+            kind,
+            starts_on: BusinessDate::parse("2000-01-01").unwrap(),
+            ends_on: BusinessDate::parse("2999-12-31").unwrap(),
+            is_active: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn percent_offer_applies_the_better_line_discount() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        database
+            .create_offer(
+                &offer(
+                    OfferKind::Percent { discount_bp: 1_000 },
+                    Some(medicine_id.clone()),
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+
+        let quote = database
+            .quote_invoice(&bill(&medicine_id, 1))
+            .await
+            .unwrap();
+
+        assert_eq!(quote.lines[0].discount_bp, 1_000);
+        assert_eq!(quote.lines[0].offer_name.as_deref(), Some("Counter scheme"));
+        assert_eq!(quote.lines[0].discount, Money::from_paise(2_000));
+        assert_eq!(quote.lines[0].total, Money::from_paise(18_000));
+
+        let completed = database
+            .create_invoice(&bill(&medicine_id, 1), None)
+            .await
+            .unwrap();
+        assert_eq!(completed.invoice.total, Money::from_paise(18_000));
+        assert_eq!(completed.lines[0].discount_bp, 1_000);
+        assert_eq!(
+            completed.lines[0].offer_name.as_deref(),
+            Some("Counter scheme")
+        );
+    }
+
+    #[tokio::test]
+    async fn buy_get_offer_dispenses_free_stock_but_charges_only_paid_units() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        database
+            .create_offer(
+                &offer(
+                    OfferKind::BuyGet {
+                        buy_units: 2,
+                        free_units: 1,
+                    },
+                    Some(medicine_id.clone()),
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+
+        let quote = database
+            .quote_invoice(&bill(&medicine_id, 2))
+            .await
+            .unwrap();
+        assert_eq!(quote.lines[0].units, 2);
+        assert_eq!(quote.lines[0].free_units, 1);
+        assert_eq!(quote.lines[0].total, Money::from_paise(40_000));
+
+        let completed = database
+            .create_invoice(&bill(&medicine_id, 2), None)
+            .await
+            .unwrap();
+        assert_eq!(completed.invoice.total, Money::from_paise(40_000));
+        assert_eq!(completed.lines[0].units, 3);
+        assert_eq!(completed.lines[0].free_units, 1);
+
+        let medicines = database.medicines().await.unwrap();
+        assert_eq!(medicines[0].units_on_hand, 37);
+        let movements = database.stock_movements(&medicine_id).await.unwrap();
+        let sale = movements
+            .iter()
+            .find(|movement| movement.kind_code == "sale")
+            .unwrap();
+        assert_eq!(sale.units_delta, -3);
+        assert_eq!(sale.units_after, 37);
+    }
+
+    #[tokio::test]
+    async fn a_fully_redeemed_credit_bill_skips_the_zero_ledger_entry() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Meena".to_owned(),
+                phone: "9876543210".to_owned(),
+                address: None,
+                gstin: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let (tenant_id, branch_id): (String, String) =
+            sqlx::query_as("SELECT tenant_id, id FROM branches LIMIT 1")
+                .fetch_one(&database.pool)
+                .await
+                .unwrap();
+        sqlx::query(
+            "INSERT INTO loyalty_entries
+                (id, tenant_id, branch_id, customer_id, invoice_id, points_delta, note, created_at)
+             VALUES ('manual-points', ?, ?, ?, NULL, 600, 'Test opening points', 1)",
+        )
+        .bind(&tenant_id)
+        .bind(&branch_id)
+        .bind(&customer_id)
+        .execute(&database.pool)
+        .await
+        .unwrap();
+
+        let mut bill = bill(&medicine_id, 3);
+        bill.customer_id = Some(customer_id.clone());
+        bill.payment_mode = PaymentMode::Credit;
+        let completed = database
+            .create_invoice_with_loyalty(&bill, 600, None)
+            .await
+            .unwrap();
+
+        assert_eq!(completed.invoice.total, Money::ZERO);
+        assert_eq!(
+            completed.invoice.loyalty_discount,
+            Money::from_paise(60_000)
+        );
+        let statement = database.customer_statement(&customer_id).await.unwrap();
+        assert_eq!(statement.outstanding, Money::ZERO);
+        assert_eq!(statement.total_entries, 0);
+    }
+
+    #[tokio::test]
+    async fn loyalty_points_earn_and_redeem_on_customer_bills() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Meena".to_owned(),
+                phone: "9876543210".to_owned(),
+                address: None,
+                gstin: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let mut first = bill(&medicine_id, 3);
+        first.customer_id = Some(customer_id.clone());
+        first.customer_name = Some("Meena".to_owned());
+
+        let earned = database.create_invoice(&first, None).await.unwrap();
+        assert_eq!(earned.invoice.total, Money::from_paise(60_000));
+        assert_eq!(earned.invoice.loyalty_points_earned, 6);
+        assert_eq!(
+            database
+                .customer_loyalty_points(&customer_id, None)
+                .await
+                .unwrap(),
+            6
+        );
+
+        let mut second = bill(&medicine_id, 3);
+        second.customer_id = Some(customer_id.clone());
+        second.customer_name = Some("Meena".to_owned());
+        let redeemed = database
+            .create_invoice_with_loyalty(&second, 3, None)
+            .await
+            .unwrap();
+        assert_eq!(redeemed.invoice.total, Money::from_paise(59_700));
+        assert_eq!(redeemed.invoice.loyalty_points_redeemed, 3);
+        assert_eq!(redeemed.invoice.loyalty_discount, Money::from_paise(300));
+        assert_eq!(redeemed.invoice.loyalty_points_earned, 5);
+        assert_eq!(
+            database
+                .customer_loyalty_points(&customer_id, None)
+                .await
+                .unwrap(),
+            8
+        );
+
+        let mut too_many = bill(&medicine_id, 1);
+        too_many.customer_id = Some(customer_id);
+        assert!(matches!(
+            database
+                .create_invoice_with_loyalty(&too_many, 100, None)
+                .await,
+            Err(StorageError::Loyalty(
+                dzybills_domain::LoyaltyError::InsufficientPoints { .. }
+            ))
+        ));
     }
 }
