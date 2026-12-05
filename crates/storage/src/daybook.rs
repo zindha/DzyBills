@@ -325,6 +325,10 @@ impl Database {
 
     /// Computes the cash position for one day.
     ///
+    /// A saved before sign-off row returns the frozen components captured when
+    /// the drawer count was stored. Later sales or expenses therefore do not
+    /// rewrite the saved variance. Unsaved or legacy rows derive live values.
+    ///
     /// # Errors
     ///
     /// Returns [`StorageError::Forbidden`] without `ViewReports` or a database error.
@@ -338,7 +342,9 @@ impl Database {
         let context = self.branch_context().await?;
         let date_iso = date.to_iso();
         let saved = sqlx::query(
-            "SELECT opening_cash_paise, counted_cash_paise, note, reconciled_at
+            "SELECT opening_cash_paise, counted_cash_paise, note, reconciled_at,
+                    cash_sales_paise, cash_refunds_paise, cash_expenses_paise,
+                    cash_supplier_payments_paise, expected_cash_paise, variance_paise
              FROM daily_cash_reconciliations
              WHERE branch_id = ? AND ledger_date = ?",
         )
@@ -347,44 +353,7 @@ impl Database {
         .fetch_optional(&self.pool)
         .await?;
 
-        let cash_sales: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(total_paise), 0) FROM invoices
-             WHERE branch_id = ? AND status = 'completed' AND payment_mode = 'cash'
-               AND date(created_at, 'unixepoch', 'localtime') = ?",
-        )
-        .bind(&context.branch_id)
-        .bind(&date_iso)
-        .fetch_one(&self.pool)
-        .await?;
-        let cash_refunds: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(sr.total_paise), 0) FROM sales_returns sr
-             JOIN invoices i ON i.id = sr.invoice_id
-             WHERE sr.branch_id = ? AND i.payment_mode = 'cash'
-               AND date(sr.created_at, 'unixepoch', 'localtime') = ?",
-        )
-        .bind(&context.branch_id)
-        .bind(&date_iso)
-        .fetch_one(&self.pool)
-        .await?;
-        let cash_expenses: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(amount_paise), 0) FROM expenses
-             WHERE branch_id = ? AND mode = 'cash' AND business_date = ?",
-        )
-        .bind(&context.branch_id)
-        .bind(&date_iso)
-        .fetch_one(&self.pool)
-        .await?;
-        let cash_supplier: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(amount_paise), 0) FROM supplier_payments
-             WHERE branch_id = ? AND mode = 'cash'
-               AND date(created_at, 'unixepoch', 'localtime') = ?",
-        )
-        .bind(&context.branch_id)
-        .bind(&date_iso)
-        .fetch_one(&self.pool)
-        .await?;
-
-        let (opening, counted, note, reconciled_at) = match saved {
+        let (opening, counted, note, reconciled_at) = match &saved {
             Some(row) => (
                 row.try_get::<i64, _>("opening_cash_paise")?,
                 Some(row.try_get::<i64, _>("counted_cash_paise")?),
@@ -393,13 +362,38 @@ impl Database {
             ),
             None => (0, None, None, None),
         };
-        let expected = opening
-            .checked_add(cash_sales)
-            .and_then(|value| value.checked_sub(cash_refunds))
-            .and_then(|value| value.checked_sub(cash_expenses))
-            .and_then(|value| value.checked_sub(cash_supplier))
-            .ok_or(StorageError::InventoryInconsistent)?;
-        let variance = counted.map(|counted| counted - expected);
+
+        let snapshot = saved.as_ref().and_then(|row| {
+            Some((
+                row.try_get::<Option<i64>, _>("cash_sales_paise").ok()??,
+                row.try_get::<Option<i64>, _>("cash_refunds_paise").ok()??,
+                row.try_get::<Option<i64>, _>("cash_expenses_paise")
+                    .ok()??,
+                row.try_get::<Option<i64>, _>("cash_supplier_payments_paise")
+                    .ok()??,
+                row.try_get::<Option<i64>, _>("expected_cash_paise")
+                    .ok()??,
+                row.try_get::<Option<i64>, _>("variance_paise").ok()??,
+            ))
+        });
+        let (cash_sales, cash_refunds, cash_expenses, cash_supplier, expected, variance) =
+            if let Some(values) = snapshot {
+                let (sales, refunds, expenses, supplier, expected, variance) = values;
+                (sales, refunds, expenses, supplier, expected, Some(variance))
+            } else {
+                let mut connection = self.pool.acquire().await?;
+                let components =
+                    cash_components(&mut connection, &context.branch_id, &date_iso).await?;
+                let expected = components.expected(opening)?;
+                (
+                    components.sales,
+                    components.refunds,
+                    components.expenses,
+                    components.supplier,
+                    expected,
+                    counted.map(|counted| counted - expected),
+                )
+            };
 
         Ok(CashReconciliation {
             date,
@@ -442,20 +436,32 @@ impl Database {
         let now = current_timestamp()?;
         let mut transaction = self.pool.begin().await?;
         ensure_day_open(&mut transaction, &context.branch_id, date).await?;
+        let components =
+            cash_components(&mut transaction, &context.branch_id, &date.to_iso()).await?;
+        let expected = components.expected(opening_cash.paise())?;
+        let variance = counted_cash.paise() - expected;
         let id = Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO daily_cash_reconciliations
                 (id, tenant_id, branch_id, ledger_date, opening_cash_paise,
                  counted_cash_paise, note, reconciled_by_user_id, reconciled_at,
-                 created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 created_at, updated_at, cash_sales_paise, cash_refunds_paise,
+                 cash_expenses_paise, cash_supplier_payments_paise,
+                 expected_cash_paise, variance_paise)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(branch_id, ledger_date) DO UPDATE SET
                 opening_cash_paise = excluded.opening_cash_paise,
                 counted_cash_paise = excluded.counted_cash_paise,
                 note = excluded.note,
                 reconciled_by_user_id = excluded.reconciled_by_user_id,
                 reconciled_at = excluded.reconciled_at,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at,
+                cash_sales_paise = excluded.cash_sales_paise,
+                cash_refunds_paise = excluded.cash_refunds_paise,
+                cash_expenses_paise = excluded.cash_expenses_paise,
+                cash_supplier_payments_paise = excluded.cash_supplier_payments_paise,
+                expected_cash_paise = excluded.expected_cash_paise,
+                variance_paise = excluded.variance_paise",
         )
         .bind(&id)
         .bind(&context.tenant_id)
@@ -468,6 +474,12 @@ impl Database {
         .bind(now)
         .bind(now)
         .bind(now)
+        .bind(components.sales)
+        .bind(components.refunds)
+        .bind(components.expenses)
+        .bind(components.supplier)
+        .bind(expected)
+        .bind(variance)
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
@@ -494,6 +506,73 @@ impl Database {
         transaction.commit().await?;
         self.cash_reconciliation(date, None).await
     }
+}
+
+struct CashComponents {
+    sales: i64,
+    refunds: i64,
+    expenses: i64,
+    supplier: i64,
+}
+
+impl CashComponents {
+    fn expected(&self, opening: i64) -> Result<i64, StorageError> {
+        opening
+            .checked_add(self.sales)
+            .and_then(|value| value.checked_sub(self.refunds))
+            .and_then(|value| value.checked_sub(self.expenses))
+            .and_then(|value| value.checked_sub(self.supplier))
+            .ok_or(StorageError::InventoryInconsistent)
+    }
+}
+
+async fn cash_components(
+    connection: &mut SqliteConnection,
+    branch_id: &str,
+    date: &str,
+) -> Result<CashComponents, StorageError> {
+    let cash_sales: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(total_paise), 0) FROM invoices
+         WHERE branch_id = ? AND status = 'completed' AND payment_mode = 'cash'
+           AND date(created_at, 'unixepoch', 'localtime') = ?",
+    )
+    .bind(branch_id)
+    .bind(date)
+    .fetch_one(&mut *connection)
+    .await?;
+    let cash_refunds: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(sr.total_paise), 0) FROM sales_returns sr
+         JOIN invoices i ON i.id = sr.invoice_id
+         WHERE sr.branch_id = ? AND i.payment_mode = 'cash'
+           AND date(sr.created_at, 'unixepoch', 'localtime') = ?",
+    )
+    .bind(branch_id)
+    .bind(date)
+    .fetch_one(&mut *connection)
+    .await?;
+    let cash_expenses: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_paise), 0) FROM expenses
+         WHERE branch_id = ? AND mode = 'cash' AND business_date = ?",
+    )
+    .bind(branch_id)
+    .bind(date)
+    .fetch_one(&mut *connection)
+    .await?;
+    let cash_supplier: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_paise), 0) FROM supplier_payments
+         WHERE branch_id = ? AND mode = 'cash'
+           AND date(created_at, 'unixepoch', 'localtime') = ?",
+    )
+    .bind(branch_id)
+    .bind(date)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(CashComponents {
+        sales: cash_sales,
+        refunds: cash_refunds,
+        expenses: cash_expenses,
+        supplier: cash_supplier,
+    })
 }
 
 async fn ensure_day_open(
@@ -650,6 +729,17 @@ mod tests {
         assert_eq!(saved.expected_cash, Money::from_paise(1_350));
         assert_eq!(saved.counted_cash, Some(Money::from_paise(990)));
         assert_eq!(saved.variance, Some(Money::from_paise(-360)));
+
+        // A later sale changes the day book but must not rewrite the saved
+        // variance that the cashier compared against the counted drawer.
+        database
+            .create_invoice(&cash_bill(&medicine_id), None)
+            .await
+            .unwrap();
+        let frozen = database.cash_reconciliation(date, None).await.unwrap();
+        assert_eq!(frozen.expected_cash, Money::from_paise(1_350));
+        assert_eq!(frozen.variance, Some(Money::from_paise(-360)));
+        assert_eq!(frozen.cash_sales, Money::from_paise(400));
     }
 
     #[tokio::test]

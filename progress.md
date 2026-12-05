@@ -1,8 +1,9 @@
 # Progress log
 
 ## 2026-12-05 (Set 6)
-- Set 6 landed: signed day book, cash/bank/UPI expenses, derived cash
-  reconciliation with opening/counted/variance, and post-sign-off locking.
+- Set 6 landed: signed day book, cash/bank/UPI expenses, cash
+  reconciliation with opening/counted/variance and a frozen saved snapshot, plus
+  post-sign-off locking.
   Gates: workspace **366 passed**, desktop **57 passed**, storage **132 + 5
   integration**.
 - Boundary: account receipts and non-cash returns are not treated as drawer cash;

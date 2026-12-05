@@ -5602,6 +5602,7 @@ fn apply_reconciliation(window: &MainWindow, reconciliation: &CashReconciliation
             .into(),
     );
     window.set_ledger_recon_note(reconciliation.note.clone().unwrap_or_default().into());
+    window.set_ledger_recon_cash_sales(money_text(reconciliation.cash_sales).into());
     window.set_ledger_cash_expenses(money_text(reconciliation.cash_expenses).into());
     window.set_ledger_cash_refunds(money_text(reconciliation.cash_refunds).into());
     window.set_ledger_cash_supplier(money_text(reconciliation.cash_supplier_payments).into());

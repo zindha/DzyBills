@@ -39,9 +39,15 @@ expected cash = opening cash
 
 The operator enters the opening float and counted drawer. The screen shows
 expected, counted and variance. Saving the count requires **Bill** and is audited;
-saving again before sign-off updates the same day. The count and variance are
-derived from the stored opening/counted values, so later sales or expenses change
-the expected amount automatically.
+saving again before sign-off updates the same day.
+
+Before the first save, expected cash is derived live. Saving freezes the cash
+sales, refunds, expenses, supplier payments, expected and variance components in
+`daily_cash_reconciliations`. A later sale, return or expense therefore appears in
+the day book but does not rewrite the saved variance that was compared with the
+counted drawer. Saving again captures a new snapshot. Migration
+`0020_cash_reconciliation_snapshot.sql` added the frozen columns; older rows with
+null snapshots derive live values until saved again.
 
 Account receipts are intentionally excluded because the customer-payment API does
 not capture a tender mode. Treating them as cash would create a false variance.

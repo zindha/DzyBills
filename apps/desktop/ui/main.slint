@@ -1152,6 +1152,7 @@ export component MainWindow inherits Window {
     in-out property <string> ledger-recon-note: "";
     in-out property <string> ledger-recon-status: "";
     in-out property <string> ledger-cash-expenses: "₹0.00";
+    in-out property <string> ledger-recon-cash-sales: "₹0.00";
     in-out property <string> ledger-cash-refunds: "₹0.00";
     in-out property <string> ledger-cash-supplier: "₹0.00";
     in-out property <string> ledger-expected: "₹0.00";
@@ -3126,7 +3127,7 @@ export component MainWindow inherits Window {
                                     Entry { text <=> ledger-counted-input; placeholder-text: "Count the drawer"; enabled: !ledger-signed && can-bill; }
                                 }
                             }
-                            SummaryRow { label: "Cash sales"; value: ledger-cash; }
+                            SummaryRow { label: "Cash sales · as counted"; value: ledger-recon-cash-sales; }
                             SummaryRow { label: "Cash refunds"; value: ledger-cash-refunds; }
                             SummaryRow { label: "Cash expenses"; value: ledger-cash-expenses; }
                             SummaryRow { label: "Cash supplier payments"; value: ledger-cash-supplier; }

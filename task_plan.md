@@ -154,7 +154,9 @@ Landed:
   entries and a derived cash-reconciliation aggregate.
 - Storage day book merges sales, customer returns, expenses, supplier payments,
   purchase bills and customer account receipts. Cash reconciliation counts cash
-  sales, cash-invoice refunds, cash expenses and cash supplier payments only.
+  sales, cash-invoice refunds, cash expenses and cash supplier payments only; a
+  saved count freezes its components and variance so later events do not rewrite
+  the audited comparison.
 - Expenses and drawer counts are locked after pharmacist sign-off; both write
   audit events.
 - Ledger screen: day-book table with expense delete, expense entry, opening and
