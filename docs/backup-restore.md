@@ -29,7 +29,10 @@ restore**. The desktop:
 2. Requires the core `tenants`, `branches`, `medicines`, `invoices` and `users`
    tables.
 3. Rejects a backup whose schema version is newer than the running app.
-4. Copies the validated database to `<data root>\restore\dzybills.sqlite` and
+4. Rejects the live `dzybills.sqlite` path and any source with a `-wal`/`-shm`
+   sidecar; use **Back up now** so the snapshot contains every committed
+   transaction.
+5. Copies the validated database to `<data root>\restore\dzybills.sqlite` and
    writes `restore.json`.
 
 Nothing in the live database changes during staging. A staged restore is applied
@@ -70,5 +73,6 @@ counts. Desktop staging and startup application live in `apps/desktop/src/backup
 
 Storage tests cover a readable snapshot and rejection of a non-database file. A
 desktop test creates a source database, snapshots it, stages it over a different
-live database, applies it, and verifies the restored pharmacy identity. The
-workspace suite reports **359 passed**; the desktop suite reports **56 passed**.
+live database, applies it, and verifies the restored pharmacy identity. Another
+rejects the live database path and a source with a `-wal` sidecar. The workspace
+suite reports **360 passed**; the desktop suite reports **57 passed**.

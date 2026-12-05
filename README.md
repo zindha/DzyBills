@@ -82,7 +82,7 @@ cargo clippy -p dzybills-bridge --all-targets --offline -- -D warnings
 cargo build -p dzybills-desktop --offline
 ```
 
-All seven commands exit 0 with `-j1`; the workspace suite reports **359 passed,
+All seven commands exit 0 with `-j1`; the workspace suite reports **360 passed,
 0 failed, 0 ignored**. STEP 3a gate logs are in `docs/ui/step3a-gates/`; see the
 [STEP 3a verification record](docs/ui/step3a-verification.md).
 

@@ -133,7 +133,7 @@ Landed:
 - Storage `backup_to` (`VACUUM INTO`) and read-only `inspect_backup` with
   integrity check, core-table check, schema version and row counts.
 - Desktop timestamped backup folders with `backup.json`; latest-backup discovery.
-- Restore validation and staging under the app data root. Restart applies the
+- Restore validation rejects the live database path and sources with WAL/SHM sidecars, then stages under the app data root. Restart applies the
   staged database before opening it; the live database and WAL/SHM sidecars are
   renamed to a retained pre-restore copy, with rollback on rename failure.
 - Admin **Backup** screen (19) with backup-now, path entry, staged summary,

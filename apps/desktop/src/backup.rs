@@ -18,7 +18,7 @@ struct BackupManifest {
     medicines: i64,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct RestoreMarker {
     pub(crate) source: String,
     pub(crate) staged_at: String,
@@ -96,6 +96,22 @@ pub(crate) fn stage_restore(
             "No dzybills.sqlite backup was found at {}.",
             source_db.display()
         ));
+    }
+    let live = data_root.join("dzybills.sqlite");
+    if same_path(&source_db, &live) {
+        return Err(
+            "This is the live database, not a snapshot. Use Back up now, then restore that backup folder."
+                .to_owned(),
+        );
+    }
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = sidecar(&source_db, suffix);
+        if sidecar.exists() {
+            return Err(format!(
+                "This backup has an active {} file. Use Back up now so the snapshot includes every committed transaction.",
+                sidecar.display()
+            ));
+        }
     }
     let inspection = runtime
         .block_on(inspect_backup(&source_db))
@@ -222,6 +238,13 @@ pub(crate) fn latest_backup(data_root: &Path) -> Option<PathBuf> {
     folders.pop()
 }
 
+fn same_path(left: &Path, right: &Path) -> bool {
+    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => left == right,
+    }
+}
+
 fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(format!("{}{suffix}", path.display()))
 }
@@ -253,6 +276,7 @@ mod tests {
     };
     use dzybills_domain::OnboardingDraft;
     use dzybills_storage::Database;
+    use std::path::PathBuf;
     use tokio::runtime::Runtime;
 
     fn onboarding(name: &str) -> OnboardingDraft {
@@ -269,6 +293,41 @@ mod tests {
             username: "owner".to_owned(),
             password: "correct-horse".to_owned(),
         }
+    }
+
+    #[test]
+    fn restore_rejects_the_live_database_and_files_with_wal_sidecars() {
+        let runtime = Runtime::new().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let data_root = directory.path().join("live");
+        std::fs::create_dir_all(&data_root).unwrap();
+        let live_path = data_root.join("dzybills.sqlite");
+        let live = runtime.block_on(Database::connect(&live_path)).unwrap();
+        runtime
+            .block_on(live.onboard(&onboarding("Live Pharmacy")))
+            .unwrap();
+        let schema = runtime.block_on(live.schema_version()).unwrap();
+
+        let error = stage_restore(
+            &runtime,
+            &live_path.display().to_string(),
+            &data_root,
+            schema,
+        )
+        .unwrap_err();
+        assert!(error.contains("live database"), "{error}");
+
+        let copy = directory.path().join("copy.sqlite");
+        std::fs::copy(&live_path, &copy).unwrap();
+        std::fs::write(
+            PathBuf::from(format!("{}-wal", copy.display())),
+            b"not a real wal",
+        )
+        .unwrap();
+        let error =
+            stage_restore(&runtime, &copy.display().to_string(), &data_root, schema).unwrap_err();
+        assert!(error.contains("active"), "{error}");
+        runtime.block_on(live.pool().close());
     }
 
     #[test]
