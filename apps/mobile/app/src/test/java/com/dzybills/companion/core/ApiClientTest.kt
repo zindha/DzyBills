@@ -72,6 +72,14 @@ class ApiClientTest {
         assertTrue(request.body.readUtf8().contains("\"units\":2"))
     }
 
+
+    @Test fun quoteNullOfferStaysNullInsteadOfLiteralText() {
+        server.enqueue(MockResponse().setBody("""{"lines":[{"medicine_id":"m1","medicine_name":"Dolo","units":1,"free_units":0,"offer_name":null,"discount_bp":0,"unit_price_paise":2500,"discount_paise":0,"total_paise":2500}],"taxable_paise":2232,"cgst_paise":134,"sgst_paise":134,"round_off_paise":0,"subtotal_paise":2500,"loyalty_discount_paise":0,"payable_paise":2500}"""))
+        val quote = api.quoteSale(Requests.saleQuote("cash", listOf(SaleCartLine("m1", "Dolo", 1, 2500)), null, 0))
+        assertNull(quote.lines.single().offerName)
+        assertEquals(2500, quote.payablePaise)
+    }
+
     @Test fun createSaleUsesClientKeyAndParsesReceipt() {
         server.enqueue(MockResponse().setBody("""{"ok":true,"client_sale_id":"phone-sale-0001","invoice_id":"i1","invoice_number":"B1/26-27/0001","payment_mode":"cash","total_paise":5000,"taxable_paise":4464,"cgst_paise":267,"sgst_paise":269,"round_off_paise":0,"loyalty_points_earned":0,"loyalty_points_redeemed":0,"loyalty_discount_paise":0,"receipt_text":"Dzy\nTOTAL 50.00","lines":[]}"""))
         val receipt = api.createSale(Requests.createSale("phone-sale-0001", "cash",

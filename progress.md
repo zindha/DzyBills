@@ -4,7 +4,7 @@
 - Set 4 landed: idempotent phone sale posting (`POST /v1/sales`) and quote,
   customer search with points, cashier-capable bridge permissions, and an Android
   cart/quote/payment/receipt screen.
-- Gates: bridge **28 passed**, Android **39 passed**, Android lint **0 errors /
+- Gates: bridge **28 passed**, Android **40 passed**, Android lint **0 errors /
   11 warnings**, debug APK built; workspace Rust suite **356 passed**.
 - Boundary: no phone/emulator attached; real LAN sale and new checkout layout not
   runtime-tested.

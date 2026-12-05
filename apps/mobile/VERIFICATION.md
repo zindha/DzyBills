@@ -7,7 +7,7 @@ payment mode/customer/loyalty, and posts an idempotent phone sale. It renders th
 desktop receipt text. New JVM coverage verifies the quote, create and customer
 search routes and JSON.
 
-- `:app:testDebugUnitTest`: **39 tests, 0 failures, 0 errors, 0 skipped**.
+- `:app:testDebugUnitTest`: **40 tests, 0 failures, 0 errors, 0 skipped**.
 - `:app:lintDebug`: **0 errors, 11 warnings**.
 - `:app:assembleDebug`: BUILD SUCCESSFUL, exit 0.
 - APK: 21,946,930 bytes (20.93 MiB), SHA-256

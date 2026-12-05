@@ -117,4 +117,4 @@ On macOS/Linux, use `./gradlew` with the same task names and a JDK 17 installati
 
 No emulator or physical device is attached in this environment. Camera intents, Google scanner/ML Kit runtime behavior, permission/Play-services flows, visual layout, and real LAN upload are not runtime-tested here. JVM tests verify pairing, request serialization, error mapping, OCR normalization, duplicate handling and HTTP contract behavior against a local test server.
 
-The included wrapper built the debug APK successfully. JVM tests: **39 passed, 0 failed, 0 errors, 0 skipped**. Android lint: **0 errors, 11 warnings**; see the verification file for details. Full commands, suite counts, APK checksum and verification limits are in [`apps/mobile/VERIFICATION.md`](../apps/mobile/VERIFICATION.md).
+The included wrapper built the debug APK successfully. JVM tests: **40 passed, 0 failed, 0 errors, 0 skipped**. Android lint: **0 errors, 11 warnings**; see the verification file for details. Full commands, suite counts, APK checksum and verification limits are in [`apps/mobile/VERIFICATION.md`](../apps/mobile/VERIFICATION.md).
