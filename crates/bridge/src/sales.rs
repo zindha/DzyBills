@@ -31,6 +31,8 @@ pub(crate) struct SaleRequest {
     #[serde(default)]
     patient_address: Option<String>,
     #[serde(default)]
+    doctor_id: Option<String>,
+    #[serde(default)]
     doctor_name: Option<String>,
     #[serde(default)]
     prescriber_registration: Option<String>,
@@ -140,7 +142,22 @@ pub(crate) async fn create(
     request: SaleRequest,
 ) -> Result<Value, BridgeError> {
     state.authorize_actor(Some(Permission::Bill)).await?;
-    let draft = request.draft()?;
+    let mut draft = request.draft()?;
+    let doctor_id = optional(request.doctor_id.as_deref()).map(str::to_owned);
+    if let Some(doctor_id) = doctor_id.as_deref() {
+        let doctor = state
+            .database
+            .doctor(doctor_id)
+            .await
+            .map_err(map_storage)?
+            .ok_or_else(|| invalid("doctor not found or inactive"))?;
+        if !doctor.is_active {
+            return Err(invalid("doctor not found or inactive"));
+        }
+        draft.doctor_name = Some(doctor.name);
+        draft.prescriber_registration_number =
+            Some(doctor.registration_number).filter(|text| !text.trim().is_empty());
+    }
     let sale_id = request.sale_id()?;
     let request_hash = request_hash(&request)?;
     let now = crate::now()?;
@@ -150,10 +167,22 @@ pub(crate) async fn create(
         Reserved::Fresh => {}
     }
 
-    let result = state
-        .database
-        .create_invoice_with_loyalty(&draft, request.loyalty_points, Some(&state.actor))
-        .await;
+    let result = if let Some(doctor_id) = doctor_id.as_deref() {
+        state
+            .database
+            .create_invoice_with_doctor(
+                &draft,
+                doctor_id,
+                request.loyalty_points,
+                Some(&state.actor),
+            )
+            .await
+    } else {
+        state
+            .database
+            .create_invoice_with_loyalty(&draft, request.loyalty_points, Some(&state.actor))
+            .await
+    };
     let completed = match result {
         Ok(completed) => completed,
         Err(error) => {
@@ -212,6 +241,33 @@ pub(crate) async fn customers(state: &State, query: &str) -> Result<Value, Bridg
     Ok(Value::Array(values))
 }
 
+pub(crate) async fn doctors(state: &State, query: &str) -> Result<Value, BridgeError> {
+    state.authorize_actor(Some(Permission::Bill)).await?;
+    let needle = query.trim().to_lowercase();
+    let mut records = state.database.doctors(None).await.map_err(map_storage)?;
+    records.retain(|doctor| {
+        doctor.is_active
+            && (needle.is_empty()
+                || doctor.name.to_lowercase().contains(&needle)
+                || doctor.registration_number.to_lowercase().contains(&needle)
+                || doctor.specialty.to_lowercase().contains(&needle))
+    });
+    records.truncate(8);
+    Ok(Value::Array(
+        records
+            .into_iter()
+            .map(|doctor| {
+                json!({
+                    "id": doctor.id,
+                    "name": doctor.name,
+                    "registration": doctor.registration_number,
+                    "specialty": doctor.specialty,
+                })
+            })
+            .collect(),
+    ))
+}
+
 async fn completed_json(
     state: &State,
     draft: &InvoiceDraft,
@@ -237,6 +293,7 @@ async fn completed_json(
         taxable: completed.invoice.taxable,
         cgst: completed.invoice.cgst,
         sgst: completed.invoice.sgst,
+        igst: completed.invoice.igst,
         round_off: completed.invoice.round_off,
         loyalty_discount: completed.invoice.loyalty_discount,
         loyalty_points_redeemed: completed.invoice.loyalty_points_redeemed,
@@ -431,6 +488,9 @@ pub(crate) fn map_sale_storage(error: StorageError) -> BridgeError {
         StorageError::Loyalty(error) => invalid(&error.to_string()),
         StorageError::Offer(error) => invalid(&error.to_string()),
         StorageError::MedicineNotFound => invalid("medicine is no longer active in this branch"),
+        StorageError::DoctorNotFound => invalid("doctor not found or inactive in this branch"),
+        StorageError::CreditLimitExceeded { .. } => invalid("customer credit limit exceeded"),
+        StorageError::MinimumOrderNotMet { .. } => invalid("wholesale minimum order is not met"),
         other => map_storage(other),
     }
 }
@@ -438,4 +498,37 @@ pub(crate) fn map_sale_storage(error: StorageError) -> BridgeError {
 /// Parses the shared `q` query parameter without allowing extra parameters.
 pub(crate) fn customer_query(query: &str) -> Result<String, BridgeError> {
     search_query(query)
+}
+
+pub(crate) fn doctor_query(query: &str) -> Result<String, BridgeError> {
+    search_query(query)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::map_sale_storage;
+    use crate::BridgeError;
+    use dzybills_storage::StorageError;
+
+    #[test]
+    fn sale_business_errors_are_validation_errors() {
+        assert!(matches!(
+            map_sale_storage(StorageError::DoctorNotFound),
+            BridgeError::Validation(_)
+        ));
+        assert!(matches!(
+            map_sale_storage(StorageError::CreditLimitExceeded {
+                outstanding: 1,
+                limit: 1
+            }),
+            BridgeError::Validation(_)
+        ));
+        assert!(matches!(
+            map_sale_storage(StorageError::MinimumOrderNotMet {
+                minimum: 10,
+                actual: 5
+            }),
+            BridgeError::Validation(_)
+        ));
+    }
 }

@@ -53,6 +53,12 @@ data class SaleQuote(
         }
     }
 }
+data class SaleDoctor(val id: String, val name: String, val registration: String, val specialty: String) {
+    companion object {
+        fun parse(json: JSONObject) = SaleDoctor(json.getString("id"), json.getString("name"),
+            json.optString("registration"), json.optString("specialty"))
+    }
+}
 data class SaleCustomer(val id: String, val name: String, val phone: String, val outstandingPaise: Long, val points: Long) {
     companion object {
         fun parse(json: JSONObject) = SaleCustomer(json.getString("id"), json.getString("name"),
@@ -124,4 +130,49 @@ object Money {
         return result
     }
     fun display(paise: Long): String = "₹${BigDecimal.valueOf(paise, 2).toPlainString()}"
+}
+
+
+data class ReturnLine(
+    val invoiceLineId: String, val medicineName: String, val batchNumber: String,
+    val expiry: String, val soldUnits: Int, val returnedUnits: Int,
+    val returnableUnits: Int, val unitPricePaise: Long, val lineTotalPaise: Long,
+) {
+    companion object {
+        fun parse(json: JSONObject) = ReturnLine(
+            json.getString("invoice_line_id"), json.getString("medicine_name"),
+            json.getString("batch_number"), json.getString("expiry"),
+            json.getInt("sold_units"), json.getInt("returned_units"),
+            json.getInt("returnable_units"), json.getLong("unit_price_paise"),
+            json.getLong("line_total_paise"),
+        )
+    }
+}
+
+data class ReturnLookup(val invoiceNumber: String, val customerName: String, val lines: List<ReturnLine>) {
+    companion object {
+        fun parse(json: JSONObject): ReturnLookup {
+            val lines = json.getJSONArray("lines")
+            return ReturnLookup(
+                json.getString("invoice_number"), json.optString("customer_name"),
+                (0 until lines.length()).map { ReturnLine.parse(lines.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+data class ReturnReceipt(
+    val clientReturnId: String, val invoiceNumber: String, val creditNoteNumber: String,
+    val medicineName: String, val units: Int, val totalPaise: Long,
+) {
+    companion object {
+        fun parse(json: JSONObject): ReturnReceipt {
+            require(json.optBoolean("ok")) { "Desktop did not confirm the return." }
+            return ReturnReceipt(
+                json.getString("client_return_id"), json.getString("invoice_number"),
+                json.getString("credit_note_number"), json.getString("medicine_name"),
+                json.getInt("units"), json.getLong("total_paise"),
+            )
+        }
+    }
 }

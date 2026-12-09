@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use dzybills_domain::{
     BusinessDate, InventoryError, MedicineDraft, Money, StockAuditDraft, StockLot,
-    StockMovementKind, StockReceipt, allocate_fefo,
+    StockMovementKind, StockReceipt, allocate_fefo, validate_medicine_location,
 };
 use sqlx::{Row, Sqlite, sqlite::SqliteRow};
 use uuid::Uuid;
@@ -14,7 +14,7 @@ use super::{BranchContext, Database, StorageError, current_timestamp};
 
 const MEDICINE_COLUMNS: &str = "m.id, m.name, m.generic_name, m.manufacturer, m.strength,
     m.dosage_form, m.schedule, m.hsn_code, m.gst_rate, m.units_per_strip, m.strips_per_box,
-    m.reorder_level_units,
+    m.reorder_level_units, m.rack, m.bin, m.ptr_per_unit_paise,
     (SELECT COALESCE(SUM(b.units_on_hand), 0) FROM batches b WHERE b.medicine_id = m.id)
         AS units_on_hand,
     (SELECT MIN(b.expiry_date) FROM batches b
@@ -50,6 +50,12 @@ pub struct MedicineRecord {
     pub strips_per_box: i64,
     /// The stock level that triggers replenishment.
     pub reorder_level_units: i64,
+    /// The optional rack label.
+    pub rack: Option<String>,
+    /// The optional bin label.
+    pub bin: Option<String>,
+    /// The optional GST-inclusive wholesale PTR per dispensing unit.
+    pub ptr_per_unit: Option<Money>,
     /// The registered barcodes.
     pub barcodes: Vec<String>,
     /// Total units on hand across all batches.
@@ -58,6 +64,23 @@ pub struct MedicineRecord {
     pub nearest_expiry: Option<String>,
     /// The MRP of the earliest-expiry batch still on hand.
     pub nearest_mrp: Option<Money>,
+}
+
+/// One stored MRP observation for a batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MrpHistoryRecord {
+    /// The batch identity.
+    pub batch_id: String,
+    /// The manufacturer's batch number.
+    pub batch_number: String,
+    /// The MRP per dispensing unit at that time.
+    pub mrp_per_unit: Money,
+    /// The source that set the MRP (`receipt`, `purchase`, or `transfer_in`).
+    pub source: String,
+    /// The document reference, such as an invoice or transfer number.
+    pub reference: Option<String>,
+    /// The observation timestamp in Unix seconds.
+    pub created_at: i64,
 }
 
 /// The batch that received a stock delivery.
@@ -153,12 +176,57 @@ impl Database {
     /// pharmacy setup finishes, [`StorageError::DuplicateBarcode`] when the
     /// barcode belongs to another medicine, or a database error.
     pub async fn create_medicine(&self, draft: &MedicineDraft) -> Result<String, StorageError> {
+        self.create_medicine_with_location(draft, None, None).await
+    }
+
+    /// Adds a medicine master with an optional rack and bin.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::create_medicine`] plus a location
+    /// validation error.
+    pub async fn create_medicine_with_location(
+        &self,
+        draft: &MedicineDraft,
+        rack: Option<&str>,
+        bin: Option<&str>,
+    ) -> Result<String, StorageError> {
+        self.create_medicine_with_terms(draft, rack, bin, None)
+            .await
+    }
+
+    /// Adds a medicine master with optional rack, bin and wholesale PTR.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::create_medicine`] plus a location or
+    /// non-negative PTR error.
+    pub async fn create_medicine_with_terms(
+        &self,
+        draft: &MedicineDraft,
+        rack: Option<&str>,
+        bin: Option<&str>,
+        ptr_per_unit: Option<Money>,
+    ) -> Result<String, StorageError> {
         draft.validate()?;
+        validate_medicine_location(rack, bin)?;
+        if ptr_per_unit.is_some_and(|value| value.paise() < 0) {
+            return Err(InventoryError::InvalidAmount.into());
+        }
         let context = self.branch_context().await?;
         let now = current_timestamp()?;
         let mut transaction = self.pool.begin().await?;
 
-        let medicine_id = insert_medicine_row(&mut transaction, &context, draft, now).await?;
+        let medicine_id = insert_medicine_row(
+            &mut transaction,
+            &context,
+            draft,
+            rack,
+            bin,
+            ptr_per_unit,
+            now,
+        )
+        .await?;
         record_audit(
             &mut *transaction,
             &context,
@@ -193,7 +261,7 @@ impl Database {
         let now = current_timestamp()?;
         let mut transaction = self.pool.begin().await?;
         for draft in drafts {
-            insert_medicine_row(&mut transaction, &context, draft, now).await?;
+            insert_medicine_row(&mut transaction, &context, draft, None, None, None, now).await?;
         }
         record_audit(
             &mut *transaction,
@@ -349,9 +417,18 @@ impl Database {
 
         let now = current_timestamp()?;
         let mut transaction = self.pool.begin().await?;
-        let received =
-            upsert_received_batch(&mut transaction, &context, medicine_id, receipt, today, now)
-                .await?;
+        let received = upsert_received_batch(
+            &mut transaction,
+            &context,
+            medicine_id,
+            receipt,
+            today,
+            "receipt",
+            Some(receipt.batch_number.trim()),
+            actor_user_id,
+            now,
+        )
+        .await?;
 
         insert_movement(
             &mut transaction,
@@ -859,6 +936,128 @@ impl Database {
             .collect()
     }
 
+    /// Updates the optional rack and bin labels for one medicine.
+    ///
+    /// # Errors
+    ///
+    /// Returns a location validation error, [`StorageError::MedicineNotFound`],
+    /// or a database error.
+    pub async fn update_medicine_location(
+        &self,
+        medicine_id: &str,
+        rack: Option<&str>,
+        bin: Option<&str>,
+        actor_user_id: Option<&str>,
+    ) -> Result<(), StorageError> {
+        let context = self.branch_context().await?;
+        let ptr: Option<i64> = sqlx::query_scalar(
+            "SELECT ptr_per_unit_paise FROM medicines WHERE id = ? AND branch_id = ?",
+        )
+        .bind(medicine_id)
+        .bind(&context.branch_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StorageError::MedicineNotFound)?;
+        self.update_medicine_terms(
+            medicine_id,
+            rack,
+            bin,
+            ptr.map(Money::from_paise),
+            actor_user_id,
+        )
+        .await
+    }
+
+    /// Updates the rack, bin and wholesale PTR for one medicine.
+    ///
+    /// # Errors
+    ///
+    /// Returns a location/amount validation error,
+    /// [`StorageError::MedicineNotFound`], or a database error.
+    pub async fn update_medicine_terms(
+        &self,
+        medicine_id: &str,
+        rack: Option<&str>,
+        bin: Option<&str>,
+        ptr_per_unit: Option<Money>,
+        actor_user_id: Option<&str>,
+    ) -> Result<(), StorageError> {
+        validate_medicine_location(rack, bin)?;
+        if ptr_per_unit.is_some_and(|value| value.paise() < 0) {
+            return Err(InventoryError::InvalidAmount.into());
+        }
+        let context = self.branch_context().await?;
+        self.ensure_medicine(&context, medicine_id).await?;
+        let now = current_timestamp()?;
+        sqlx::query(
+            "UPDATE medicines SET rack = ?, bin = ?, ptr_per_unit_paise = ?, updated_at = ?
+             WHERE id = ? AND branch_id = ?",
+        )
+        .bind(optional_trimmed(rack))
+        .bind(optional_trimmed(bin))
+        .bind(ptr_per_unit.map(Money::paise))
+        .bind(now)
+        .bind(medicine_id)
+        .bind(&context.branch_id)
+        .execute(&self.pool)
+        .await?;
+        record_audit(
+            &self.pool,
+            &context,
+            "MEDICINE_LOCATION_CHANGED",
+            "medicine",
+            medicine_id,
+            &format!(
+                r#"{{"rack":{},"bin":{}}}"#,
+                serde_json::to_string(&optional_trimmed(rack))
+                    .map_err(|_| StorageError::InventoryInconsistent)?,
+                serde_json::to_string(&optional_trimmed(bin))
+                    .map_err(|_| StorageError::InventoryInconsistent)?
+            ),
+            actor_user_id,
+            now,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Loads the newest MRP observations for one medicine.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error when the history cannot be read.
+    pub async fn mrp_history(
+        &self,
+        medicine_id: &str,
+    ) -> Result<Vec<MrpHistoryRecord>, StorageError> {
+        let context = self.branch_context().await?;
+        let rows = sqlx::query(
+            "SELECT h.batch_id, b.batch_number, h.mrp_per_unit_paise, h.source,
+                    h.reference, h.created_at
+             FROM mrp_history h
+             JOIN batches b ON b.id = h.batch_id
+             WHERE h.medicine_id = ? AND h.branch_id = ?
+             ORDER BY h.created_at DESC, h.id DESC
+             LIMIT 50",
+        )
+        .bind(medicine_id)
+        .bind(&context.branch_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(MrpHistoryRecord {
+                    batch_id: row.try_get("batch_id")?,
+                    batch_number: row.try_get("batch_number")?,
+                    mrp_per_unit: Money::from_paise(row.try_get("mrp_per_unit_paise")?),
+                    source: row.try_get("source")?,
+                    reference: row.try_get("reference")?,
+                    created_at: row.try_get("created_at")?,
+                })
+            })
+            .collect()
+    }
+
     async fn barcodes(
         &self,
         branch_id: &str,
@@ -913,12 +1112,19 @@ fn escape_like(value: &str) -> String {
 }
 
 /// Creates or tops up a validated receipt inside the caller's transaction.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "stock receipt, provenance and audit identity travel together"
+)]
 pub(crate) async fn upsert_received_batch(
     transaction: &mut sqlx::Transaction<'_, Sqlite>,
     context: &BranchContext,
     medicine_id: &str,
     receipt: &StockReceipt,
     today: BusinessDate,
+    source: &str,
+    reference: Option<&str>,
+    actor_user_id: Option<&str>,
     now: i64,
 ) -> Result<ReceivedStock, StorageError> {
     let batch_number = receipt.batch_number.trim();
@@ -984,11 +1190,59 @@ pub(crate) async fn upsert_received_batch(
         .await?;
         (batch_id, receipt.units)
     };
+    insert_mrp_history(
+        transaction,
+        context,
+        medicine_id,
+        &batch_id,
+        receipt.mrp_per_unit,
+        source,
+        reference,
+        actor_user_id,
+        now,
+    )
+    .await?;
     Ok(ReceivedStock {
         batch_id,
         batch_number: batch_number.to_owned(),
         units_on_hand,
     })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "MRP observations carry stock, provenance and audit identity"
+)]
+async fn insert_mrp_history(
+    transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    context: &BranchContext,
+    medicine_id: &str,
+    batch_id: &str,
+    mrp_per_unit: Money,
+    source: &str,
+    reference: Option<&str>,
+    actor_user_id: Option<&str>,
+    now: i64,
+) -> Result<(), StorageError> {
+    sqlx::query(
+        "INSERT INTO mrp_history
+            (id, tenant_id, branch_id, medicine_id, batch_id, mrp_per_unit_paise,
+             source, reference, created_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&context.tenant_id)
+    .bind(&context.branch_id)
+    .bind(medicine_id)
+    .bind(batch_id)
+    .bind(mrp_per_unit.paise())
+    .bind(source)
+    .bind(reference)
+    .bind(actor_user_id)
+    .bind(now)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 fn medicine_record(
@@ -1010,6 +1264,11 @@ fn medicine_record(
         units_per_strip: row.try_get("units_per_strip")?,
         strips_per_box: row.try_get("strips_per_box")?,
         reorder_level_units: row.try_get("reorder_level_units")?,
+        rack: row.try_get("rack")?,
+        bin: row.try_get("bin")?,
+        ptr_per_unit: row
+            .try_get::<Option<i64>, _>("ptr_per_unit_paise")?
+            .map(Money::from_paise),
         units_on_hand: row.try_get("units_on_hand")?,
         nearest_expiry: row.try_get("nearest_expiry")?,
         nearest_mrp: row
@@ -1022,6 +1281,9 @@ async fn insert_medicine_row(
     transaction: &mut sqlx::Transaction<'_, Sqlite>,
     context: &BranchContext,
     draft: &MedicineDraft,
+    rack: Option<&str>,
+    bin: Option<&str>,
+    ptr_per_unit: Option<Money>,
     now: i64,
 ) -> Result<String, StorageError> {
     let medicine_id = Uuid::new_v4().to_string();
@@ -1044,8 +1306,9 @@ async fn insert_medicine_row(
         "INSERT INTO medicines
             (id, tenant_id, branch_id, name, generic_name, manufacturer, strength,
              dosage_form, schedule, hsn_code, gst_rate, units_per_strip, strips_per_box,
-             reorder_level_units, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+             reorder_level_units, rack, bin, ptr_per_unit_paise, is_active, created_at,
+             updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
     )
     .bind(&medicine_id)
     .bind(&context.tenant_id)
@@ -1061,6 +1324,9 @@ async fn insert_medicine_row(
     .bind(draft.pack.units_per_strip)
     .bind(draft.pack.strips_per_box)
     .bind(draft.reorder_level_units)
+    .bind(optional_trimmed(rack))
+    .bind(optional_trimmed(bin))
+    .bind(ptr_per_unit.map(Money::paise))
     .bind(now)
     .bind(now)
     .execute(&mut **transaction)

@@ -28,6 +28,21 @@ Native fixture views: [1280×900 settings](ui/print-settings-1280x900.png) and
 preview controls. The live form shows a labelled sample, and its widths can
 differ from the last saved value until **Save settings**.
 
+## Label languages
+
+Print settings also select the label command language and size:
+
+- **SVG** keeps the existing Code 39 label file opened through the OS print
+  dialog.
+- **TSPL** emits TSPL2 `SIZE`/`GAP`/`TEXT`/`BARCODE`/`PRINT` commands.
+- **ZPL** emits ZPL II `^XA`/`^PW`/`^LL`/`^BCN` commands.
+
+Label width and height are validated between 20 and 120 mm. With **Text file**
+delivery, TSPL/ZPL commands are written as `.tspl`/`.zpl` files under `labels`
+and opened for inspection. With Windows or network delivery they are sent as raw
+bytes using the configured queue/host, copies and timeout. SVG labels always use
+the file/open path. Physical label printer output has not been hardware-tested.
+
 ## Delivery, ESC/POS, and auto-print
 
 **Delivery** selects one of three destinations:
@@ -43,8 +58,9 @@ differ from the last saved value until **Save settings**.
 The raw modes initialize the printer, select PC437, print the same wrapped text
 as the preview, bold the `TOTAL` line, feed, optionally kick the cash drawer, and
 optionally cut the ticket. The configured `copies` value is submitted as real
-copies in one job. **Test print** sends the sample receipt through the current
-form values without saving them. Common thermal printers have no rupee or Tamil
+copies in one job. **Test receipt** sends the sample receipt through the current
+form values without saving them; **Test label** sends a matching TSPL/ZPL label
+through the same destination. Common thermal printers have no rupee or Tamil
 font, so `₹` is transliterated to `Rs.` and unsupported glyphs become `?`; the
 text preview remains Unicode.
 

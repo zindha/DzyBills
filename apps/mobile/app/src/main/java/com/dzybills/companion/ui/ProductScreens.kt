@@ -63,6 +63,7 @@ fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
         state.saleQuote?.let { QuoteSummary(it) }
     }
     CustomerSection(state, model, enabled)
+    DoctorSection(state, model, enabled)
     PaymentSection(state, model, enabled)
     TextButton(onClick = { prescriptionOpen = !prescriptionOpen }) {
         Text(if (prescriptionOpen) "Hide patient / prescriber details" else "Add patient / prescriber details")
@@ -137,6 +138,35 @@ private fun CustomerSection(state: CompanionState, model: CompanionViewModel, en
                 Text(customer.name, style = MaterialTheme.typography.titleMedium)
                 Text("${customer.phone.ifBlank { "no mobile" }} · ${customer.points} points", style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { model.selectSaleCustomer(null) }, enabled = enabled) { Text("Remove customer") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DoctorSection(state: CompanionState, model: CompanionViewModel, enabled: Boolean) {
+    HorizontalDivider()
+    Text("Referral doctor · optional", style = MaterialTheme.typography.titleLarge)
+    var query by rememberSaveable(state.saleReceipt?.clientSaleId) { mutableStateOf("") }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = query, onValueChange = { query = it.take(100) }, enabled = enabled,
+            label = { Text("Search doctor or registration") }, modifier = Modifier.weight(1f), singleLine = true)
+        OutlinedButton(onClick = { model.searchSaleDoctors(query) }, enabled = enabled && query.isNotBlank()) { Text("Search") }
+    }
+    state.saleDoctors.forEach { doctor ->
+        OutlinedCard(onClick = { model.selectSaleDoctor(doctor) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text("Dr. ${doctor.name}", style = MaterialTheme.typography.titleMedium)
+                Text(listOf(doctor.registration, doctor.specialty).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    state.saleDoctor?.let { doctor ->
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Dr. ${doctor.name}", style = MaterialTheme.typography.titleMedium)
+                Text(listOf(doctor.registration, doctor.specialty).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { model.selectSaleDoctor(null) }, enabled = enabled) { Text("Remove doctor") }
             }
         }
     }
@@ -240,4 +270,56 @@ fun StockScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Un
 private fun StockField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean, error: Boolean, hint: String, keyboard: KeyboardType) {
     OutlinedTextField(value = value, onValueChange = onValueChange, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), enabled = enabled,
         singleLine = true, isError = error, supportingText = if (error) { { Text(hint) } } else null, keyboardOptions = KeyboardOptions(keyboardType = keyboard))
+}
+
+@Composable
+fun ReturnScreen(state: CompanionState, model: CompanionViewModel) {
+    val enabled = state.busy == null
+    val receipt = state.returnReceipt
+    if (receipt != null) {
+        Text("Customer return posted", style = MaterialTheme.typography.headlineSmall)
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(receipt.creditNoteNumber, style = MaterialTheme.typography.titleLarge)
+                Text("${receipt.medicineName} · ${receipt.units} unit(s) · ${Money.display(receipt.totalPaise)}", style = MaterialTheme.typography.bodyMedium)
+                Text("Invoice ${receipt.invoiceNumber}", style = MaterialTheme.typography.bodySmall)
+                Text("Stock and the customer credit note were restored by the desktop.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        PrimaryAction("Start another return", enabled) { model.clearReturn() }
+        return
+    }
+    var invoice by rememberSaveable { mutableStateOf(state.returnInvoice) }
+    var selectedLine by rememberSaveable { mutableStateOf("") }
+    var units by rememberSaveable { mutableStateOf("1") }
+    var reason by rememberSaveable { mutableStateOf("") }
+    Text("Return a sale", style = MaterialTheme.typography.headlineSmall)
+    Text("Load a completed invoice from this desktop, choose a line and post the return. The desktop restores stock and issues a credit note. Retry the same return after a connection failure; it is idempotent.", style = MaterialTheme.typography.bodyMedium)
+    OutlinedTextField(value = invoice, onValueChange = { invoice = it.take(100) }, enabled = enabled, label = { Text("Invoice number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+    PrimaryAction("Load invoice", enabled && invoice.isNotBlank()) { model.loadReturnInvoice(invoice) }
+    if (state.returnLines.isNotEmpty()) {
+        Text("Returnable lines", style = MaterialTheme.typography.titleLarge)
+        state.returnLines.forEach { line ->
+            val selected = selectedLine == line.invoiceLineId
+            OutlinedCard(onClick = { if (line.returnableUnits > 0) { selectedLine = line.invoiceLineId; units = "1" } },
+                enabled = enabled && line.returnableUnits > 0, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(line.medicineName, style = MaterialTheme.typography.titleMedium)
+                    Text("Batch ${line.batchNumber} · Exp ${line.expiry}", style = MaterialTheme.typography.bodySmall)
+                    Text("Sold ${line.soldUnits} · returned ${line.returnedUnits} · returnable ${line.returnableUnits}", style = MaterialTheme.typography.bodyMedium)
+                    Text(Money.display(line.lineTotalPaise), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        val line = state.returnLines.firstOrNull { it.invoiceLineId == selectedLine }
+        if (line != null) {
+            OutlinedTextField(value = units, onValueChange = { units = it.filter(Char::isDigit).take(4) }, enabled = enabled, label = { Text("Units to return (max ${line.returnableUnits})") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            OutlinedTextField(value = reason, onValueChange = { reason = it.take(200) }, enabled = enabled, label = { Text("Reason (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            val unitCount = units.toIntOrNull() ?: 0
+            PrimaryAction("Post return", enabled && unitCount in 1..line.returnableUnits) {
+                model.submitReturn(line.invoiceLineId, unitCount, reason)
+            }
+        }
+    }
+    SecondaryAction("Clear return", enabled && (state.returnLines.isNotEmpty() || invoice.isNotBlank())) { model.clearReturn() }
 }

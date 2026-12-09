@@ -108,7 +108,7 @@ impl Database {
 
         let purchases = sqlx::query(
             "SELECT COUNT(*) AS purchases_count,
-                    COALESCE(SUM(pb.total_paise), 0) AS purchases_total
+                    COALESCE(SUM(pb.grand_total_paise), 0) AS purchases_total
              FROM purchase_bills pb
              JOIN branches b ON b.id = pb.branch_id AND b.tenant_id = pb.tenant_id
              WHERE pb.tenant_id = ? AND pb.branch_id = ?
@@ -498,6 +498,8 @@ mod tests {
                     mrp: Money::from_paise(20_000),
                     batch_number: "G-PURCHASE".to_owned(),
                     expiry: BusinessDate::parse("2999-12-31").unwrap(),
+                    gst_rate_percent: 12,
+                    inter_state: false,
                 }],
             },
             None,
@@ -519,7 +521,7 @@ mod tests {
         assert_eq!(summary.returns_count, 1);
         assert_eq!(summary.returns_total, Money::from_paise(20_000));
         assert_eq!(summary.purchases_count, 1);
-        assert_eq!(summary.purchases_total, Money::from_paise(4_000));
+        assert_eq!(summary.purchases_total, Money::from_paise(4_480));
         assert_eq!(summary.near_expiry_units, 2);
         assert_eq!(summary.expired_units, 3);
         assert_eq!(summary.out_of_stock_medicine_count, 4);

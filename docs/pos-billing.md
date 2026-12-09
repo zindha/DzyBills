@@ -42,6 +42,8 @@ then press Enter or **Apply**. Parsing uses exact integer basis points (`10.5`
 becomes `1050`) and updates `SaleLineDraft.discount_bp`; there is no separate
 discount calculation/model in the UI. Re-quoting supplies the actual discount
 amount and net line total. Invalid input keeps the previous quote and cart.
+The customer card includes a **place of supply** state code; blank uses the selected customer's GSTIN state, otherwise Tamil Nadu. A different state charges IGST, and the payment card shows an IGST row. B2C inter-state invoices above ₹2.5 lakh enter GSTR-1 B2CL.
+
 The payment card shows gross before discount, total discount, the existing GST
 split, round-off and net payable. Saving persists the same per-line discounts.
 

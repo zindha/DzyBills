@@ -136,6 +136,8 @@ pub struct BranchSalesSummary {
     pub cgst: Money,
     /// SGST collected.
     pub sgst: Money,
+    /// IGST collected.
+    pub igst: Money,
     /// Tax-inclusive sales value.
     pub total: Money,
     /// Payment-mode totals.
@@ -157,6 +159,8 @@ pub struct GstRateSummary {
     pub cgst: Money,
     /// SGST at the slab.
     pub sgst: Money,
+    /// IGST at the slab.
+    pub igst: Money,
     /// Tax-inclusive value at the slab.
     pub total: Money,
 }
@@ -180,6 +184,8 @@ pub struct GstHsnSummary {
     pub cgst: Money,
     /// SGST at the HSN/slab.
     pub sgst: Money,
+    /// IGST at the HSN/slab.
+    pub igst: Money,
     /// Tax-inclusive value at the HSN/slab.
     pub total: Money,
 }

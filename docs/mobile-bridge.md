@@ -149,7 +149,11 @@ Codes map to 400 (`bad_request`), 401 (`unauthorized` or `pairing_rate_limited`)
   loyalty redemption, GST and rounding match checkout. Returns line benefits,
   subtotal, loyalty deduction and payable.
 - `POST /v1/sales`: creates a real invoice through
-  `create_invoice_with_loyalty`. Required `client_sale_id` is 8–128 ASCII
+  `create_invoice_with_loyalty`, or `create_invoice_with_doctor` when the
+  optional `doctor_id` is supplied. A selected doctor must be active in the
+  branch; the master name/registration replace the request's free-text values
+  and referral commission is posted inside the invoice transaction. Required
+  `client_sale_id` is 8–128 ASCII
   letters/digits/hyphens/underscores; it is reserved in `mobile_sales` before the
   invoice and marked posted afterward. Replaying an identical request returns the
   stored response. Reusing the id with a different payload, or retrying while a
@@ -159,6 +163,9 @@ Codes map to 400 (`bad_request`), 401 (`unauthorized` or `pairing_rate_limited`)
   and loyalty rules as the desktop.
 - `GET /v1/customers/search?q=...`: name/mobile prefix search capped at 8, with
   derived outstanding paise and loyalty points. Only active branch customers.
+- `GET /v1/doctors/search?q=...`: active-doctor search by name, registration or
+  specialty, capped at 8. Returns `{id,name,registration,specialty}`; requires
+  Bill permission like the sale endpoints.
 - `POST /v1/stock/scan`: `{barcode,qty,batch_no,expiry,mrp_paise,cost_paise}` calls
   existing `Database::receive_stock` with a `StockReceipt` and the desktop actor.
   Expiry must be exactly `YYYY-MM-DD`; existing rules reject expired lots and

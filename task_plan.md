@@ -11,15 +11,96 @@ the next starts.
 | # | Set | Status |
 |---|-----|--------|
 | 1 | Customers master + credit (udhaar) ledger + outstanding/statements | **Functional** — backend/UI landed; native capture of screen 17 and the Billing credit block still pending. |
-| 2 | Thermal receipt printing (ESC/POS) + label printing | **Functional** — ESC/POS over Windows spooler/network 9100; hardware verification and direct label languages pending. |
+| 2 | Thermal receipt printing (ESC/POS) + label printing | **Functional** — ESC/POS and TSPL2/ZPL label commands over Windows spooler/network 9100; physical hardware verification pending. |
 | 3 | Offers / schemes / free quantity / loyalty | **Functional** — percent/buy-get offers, free stock units, loyalty earn/redeem, receipt/cloud fields; native visual capture pending. |
-| 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | **Functional** — Android cart/quote/payment/receipt and idempotent desktop sale posting; device runtime validation pending. |
+| 4 | Phone as sales terminal (LAN bridge `POST /v1/sales`) | **Functional** — Android cart/quote/payment/receipt, idempotent sale and return posting; device runtime validation pending. |
 | 5 | Backup / restore | **Functional** — consistent snapshot, validated staging, restart apply, rollback, and admin screen; manual paths only. |
 | 6 | Day book, expenses, cash reconciliation | **Functional** — signed day book, expenses, expected/counted drawer and variance; native capture pending. |
-| 7 | Doctor master + referral commission | Pending |
-| 8 | Inter-branch stock transfer, rack/bin, MRP history | Pending |
-| 9 | GSTR-1/3B exports, e-invoice/IRN | Pending |
-| 10 | Wholesale / distributor mode | Pending |
+| 7 | Doctor master + referral commission | **Functional** — master screen, desktop and phone attribution, taxable-value commission, return reversal and payouts; native captures landed. |
+| 8 | Inter-branch stock transfer, rack/bin, MRP history | **Functional** — FEFO send, in-transit receive/cancel, destination master creation, rack/bin, immutable MRP history; native capture landed. |
+| 9 | GSTR-1/3B exports, e-invoice/IRN | **Functional** — GSTR-1 with B2B/B2C/B2CL/IGST, GSTR-3B CGST/SGST/IGST, credit notes, snapshot GST identity, offline INV-01/IRN, GSTR-2B/2A reconciliation, full-FY GSTR-9, e-way Part B/document capture and GSP portal submission; GSP e-way/IRP submission; direct NIC/IRP encryption/certification pending; working GSTR-9C reconciliation landed. |
+| 10 | Wholesale / distributor mode | **Functional** — wholesale accounts, pre-GST PTR, trade discount, credit limits, minimum order, pack/carton quantities, channel snapshots and margin report. |
+
+## Post-parity backlog (10)
+
+| # | Initiative | Status |
+|---|------------|--------|
+| 1 | Doctor-wise sales/GST report | **Done** — GST screen and CSV; native capture landed. |
+| 2 | Phone/tablet doctor attribution and referral commission | **Done** — doctor search endpoint, Android selection, invoice-with-doctor posting. |
+| 3 | Wholesale PTR, pack/carton, minimum order, margin report | **Done** — pre-GST PTR gross-up, units/strips/boxes, minimum order, wholesale margin card. |
+| 4 | Portal-valid GSTR-1, ITC/2B/9, IGST/B2CL, e-way bill | **In progress** — GSTR-1 schema-shaped; pre-GST purchase ITC, GSTR-3B 4A, GSTR-2B/2A reconciliation, GSTR-9, IGST/B2CL, local e-way Part B/document capture, GSP e-way submission and e-way cancel/Part B update landed. Direct NIC encryption/certification and GSTN/offline-utility acceptance remain; working GSTR-9C reconciliation landed. |
+| 5 | E-invoice IRP submission, acknowledgement and signed QR | **Functional** — GSP/middleware submission stores IRN/ack/signed QR, saves QR SVG and cancels via GSP; direct IRP encryption/signing remains a boundary. |
+| 6 | Physical ESC/POS validation and TSPL/ZPL label languages | **Partial** — TSPL2/ZPL renderers, raw delivery and receipt/label test actions landed; physical printer validation still requires hardware. |
+| 7 | Phone terminal hardening: device validation, returns/cancel, offline queue, Bluetooth, TLS terminator | **Partial** — idempotent phone returns/cancel and a manual offline sale/return queue landed; automatic background retry, Bluetooth printing and TLS terminator remain. |
+| 8 | Backup schedule/encryption/off-site and cloud/PostgreSQL materialization | Pending |
+| 9 | Transfer partial receive, barcode copy, valuation/GST/e-way | Pending |
+| 10 | Day book/offers/loyalty residual rules, customer statement paging, remaining native captures | Pending |
+
+## Set 10 detail
+
+Landed from the Set 10 implementation:
+- `0025_wholesale.sql` — customer account type, trade discount and credit limit;
+  invoice channel and trade-discount snapshots.
+- Domain — wholesale customer kind and discount/limit validation.
+- Storage — wholesale trade discount combined with line/offer discounts in quote
+  and checkout; credit-limit enforcement on Credit bills.
+- UI — customer account type/trade/limit fields and table columns; billing
+  wholesale badge and automatic requote after customer selection.
+
+Boundaries: no per-product PTR list, box/carton billing, minimum-order rules,
+separate wholesale series, margin report, or e-way bill. See `docs/wholesale.md`.
+
+## Set 9 detail
+
+Landed from the Set 9 implementation:
+- `0023_gst_identity.sql` — invoice customer-GSTIN and place-of-supply snapshots,
+  backfilled from customer/branch masters.
+- Domain — GSTR-1/3B reports, JSON/CSV rendering, credit-note sections, IRN hash
+  and INV-01 JSON.
+- Storage — month-scoped GSTR-1/3B data net of credit notes, and e-invoice inputs.
+- UI — GST screen GSTR-1/GSTR-3B exports and invoice-number e-invoice/IRN
+  generation with saved local JSON.
+
+Boundaries: inter-state IGST and B2CL are supported; purchase ITC is captured for
+GSTR-3B 4A and GSTR-2B/2A reconciliation is file-import only, with no GSTN download
+or statement archive. GSTR-9 is a working annual summary, not a schema-validated
+filing; no GSTR-9C, portal schema acceptance, IRP
+submission/acknowledgement, signed QR, or direct NIC portal certification.
+
+## Set 8 detail
+
+Landed from the Set 8 implementation:
+- `crates/storage/migrations/0022_transfers_locations_mrp.sql` — medicine
+  rack/bin, `mrp_history`, transfer counters/headers/lines, and transfer
+  movement kinds.
+- `crates/domain/src/transfers.rs` — transfer draft validation and statuses.
+- Storage — FEFO send, receive with destination master creation, cancel/restore,
+  branch-scoped listing/detail, MRP observations on receipt/purchase/transfer-in,
+  and location updates.
+- UI — Inventory location column/location save/MRP history; Transfers screen with
+  destination/medicine cart, batch detail, receive and cancel actions.
+
+Boundaries: no partial receive, barcode copy, transfer GST/e-way document, or
+cross-branch in-transit valuation report. See `docs/stock-transfers.md`.
+
+## Set 7 detail
+
+Landed from the Set 7 implementation:
+- `crates/storage/migrations/0021_doctors_commission.sql` — `doctors`,
+  `invoices.doctor_id`, signed `doctor_commission_entries`, and `doctor_payouts`.
+- `crates/domain/src/doctors.rs` — draft validation, 0–50% rate limit,
+  integer commission rounding, payout modes and summaries.
+- Storage — doctor CRUD with branch-scoped unique registration, all-time
+  earned/paid/outstanding summaries, payouts and audits.
+- Billing — `create_invoice_with_doctor` snapshots master name/registration and
+  writes commission inside the invoice transaction; returns post the negative
+  commission row.
+- UI — Masters → Doctors table, edit form, commission summary and payout card;
+  Billing Referral picker over active doctors.
+
+Boundaries: no back-dated payouts.
+Doctor-wise sales/GST is available on the GST screen. Native Doctors and
+Billing-referral captures are in `docs/ui/set7-*.png`.
 
 ## Set 1 detail
 
@@ -62,9 +143,9 @@ Landed:
 - Billing print and auto-print follow the selected destination; text-file mode
   keeps the prior Notepad flow.
 
-Label printing remains the existing Code 39 SVG rendered into
-`%LOCALAPPDATA%\DzyBills\labels` and opened through the OS print dialog. Direct
-TSPL/ZPL label-printer commands are not implemented.
+Label printing supports Code 39 SVG through the OS print dialog and direct
+TSPL2/ZPL commands through the selected printer. Print settings add a **Test
+label** action for the selected direct label language.
 
 Verification boundary: no physical thermal printer was attached. The Windows
 spooler path compiles and uses `winspool` raw jobs but has not printed on

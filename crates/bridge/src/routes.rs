@@ -74,9 +74,17 @@ pub(crate) async fn route(
         ("POST", "/v1/sales") if query.is_empty() => {
             crate::sales::create(state, &device, decode(request)?).await
         }
+        ("GET", "/v1/sales/lookup") => crate::mobile_returns::lookup(state, query).await,
+        ("POST", "/v1/returns") if query.is_empty() => {
+            crate::mobile_returns::create(state, &device, decode(request)?).await
+        }
         ("GET", "/v1/customers/search") => {
             let query = crate::sales::customer_query(query)?;
             crate::sales::customers(state, &query).await
+        }
+        ("GET", "/v1/doctors/search") => {
+            let query = crate::sales::doctor_query(query)?;
+            crate::sales::doctors(state, &query).await
         }
         ("POST", "/v1/stock/scan") if query.is_empty() => stock(state, decode(request)?).await,
         ("POST", "/v1/bills") if query.is_empty() => {

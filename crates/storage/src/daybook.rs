@@ -269,7 +269,7 @@ impl Database {
         }
 
         let purchase_rows = sqlx::query(
-            "SELECT pb.id, pb.invoice_number, pb.total_paise, pb.notes, pb.created_at,
+            "SELECT pb.id, pb.invoice_number, pb.grand_total_paise, pb.notes, pb.created_at,
                     s.name AS supplier_name
              FROM purchase_bills pb
              JOIN suppliers s ON s.id = pb.supplier_id
@@ -288,7 +288,7 @@ impl Database {
                 reference: row.try_get("invoice_number")?,
                 party: row.try_get("supplier_name")?,
                 mode: Some("Credit".to_owned()),
-                amount: Money::from_paise(-row.try_get::<i64, _>("total_paise")?),
+                amount: Money::from_paise(-row.try_get::<i64, _>("grand_total_paise")?),
                 note: row.try_get("notes")?,
             });
         }
@@ -596,9 +596,10 @@ async fn ensure_day_open(
 #[cfg(test)]
 mod tests {
     use dzybills_domain::{
-        BusinessDate, DrugSchedule, ExpenseCategory, ExpenseDraft, ExpenseMode, InvoiceDraft,
-        MedicineDraft, Money, OnboardingDraft, PackConfiguration, PaymentMode, SaleLineDraft,
-        SignatureMethod, StockReceipt,
+        BusinessDate, DayBookKind, DrugSchedule, ExpenseCategory, ExpenseDraft, ExpenseMode,
+        InvoiceDraft, MedicineDraft, Money, OnboardingDraft, PackConfiguration, PaymentMode,
+        PurchaseBillDraft, PurchaseBillLineDraft, SaleLineDraft, SignatureMethod, StockReceipt,
+        SupplierDraft,
     };
 
     use super::Database;
@@ -676,6 +677,47 @@ mod tests {
             payment_mode: PaymentMode::Cash,
             lines: vec![SaleLineDraft::new(medicine_id, 2)],
         }
+    }
+
+    #[tokio::test]
+    async fn purchase_bill_day_book_uses_grand_total() {
+        let (_directory, database, medicine_id, date) = configured().await;
+        let supplier = database
+            .create_supplier(&SupplierDraft {
+                name: "Day Book Supplier".to_owned(),
+                phone: None,
+                gstin: None,
+            })
+            .await
+            .unwrap();
+        database
+            .post_purchase_bill(
+                &PurchaseBillDraft {
+                    supplier_id: supplier,
+                    invoice_number: "PUR-DAY-1".to_owned(),
+                    invoice_date: date,
+                    notes: None,
+                    lines: vec![PurchaseBillLineDraft {
+                        medicine_id,
+                        units: 1,
+                        unit_cost: Money::from_paise(100),
+                        mrp: Money::from_paise(200),
+                        batch_number: "PUR-DAY-BATCH".to_owned(),
+                        expiry: BusinessDate::parse("2999-12-31").unwrap(),
+                        gst_rate_percent: 12,
+                        inter_state: false,
+                    }],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let entries = database.day_book(date, None).await.unwrap();
+        let purchase = entries
+            .iter()
+            .find(|entry| entry.kind == DayBookKind::PurchaseBill)
+            .unwrap();
+        assert_eq!(purchase.amount, Money::from_paise(-112));
     }
 
     #[tokio::test]
@@ -848,6 +890,10 @@ mod cash_assumption_tests {
                 phone: "9876543210".to_owned(),
                 address: None,
                 gstin: None,
+                kind: dzybills_domain::CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
                 is_active: true,
             })
             .await

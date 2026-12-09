@@ -60,6 +60,7 @@ export struct MedicineView {
     gst-hsn: string,
     expiry: string,
     barcode: string,
+    location: string,
     stock-state: string,
     expiry-state: string,
 }
@@ -271,6 +272,9 @@ export global PrintUi {
     in-out property <string> network-port: "9100";
     in-out property <bool> cut-paper: true;
     in-out property <bool> open-cash-drawer: false;
+    in-out property <string> label-format: "svg";
+    in-out property <string> label-width: "50";
+    in-out property <string> label-height: "25";
     in-out property <bool> loaded: false;
     in-out property <bool> editable: false;
     in-out property <string> error;
@@ -280,6 +284,7 @@ export global PrintUi {
     callback preview();
     callback save();
     callback test-print();
+    callback test-label();
 }
 
 component PrintMultiline inherits Rectangle {
@@ -370,6 +375,17 @@ component PrintDelivery inherits Card {
             CheckBox { text: "Kick cash drawer"; checked <=> PrintUi.open-cash-drawer; enabled: PrintUi.loaded && PrintUi.editable; toggled => { PrintUi.preview(); } }
         }
         Text { text: "Direct modes print English ASCII; ₹ becomes Rs. and unsupported Tamil glyphs become ?. Test print uses the sample receipt."; color: ClinicalPalette.muted; font-size: 11px; wrap: word-wrap; }
+        Text { text: "Label language"; color: ClinicalPalette.muted; font-size: Type.caption; }
+        HorizontalLayout { spacing: 8px;
+            for format in ["svg", "tspl", "zpl"]: ActionButton { text: format == "svg" ? "SVG" : format == "tspl" ? "TSPL" : "ZPL"; selected: PrintUi.label-format == format; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.label-format = format; PrintUi.preview(); } }
+        }
+        HorizontalLayout { spacing: 8px;
+            Text { text: "Label size mm"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
+            Entry { width: 72px; text <=> PrintUi.label-width; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
+            Text { text: "×"; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { width: 72px; text <=> PrintUi.label-height; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
+            Text { text: "Direct TSPL/ZPL uses the delivery below; SVG is always saved/opened."; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+        }
     }
 }
 
@@ -391,7 +407,8 @@ component PrintSettingsPage inherits VerticalBox {
             Text { text: "Print settings"; color: ClinicalPalette.ink; font-size: Type.page; font-weight: 600; }
             Text { text: PrintUi.editable ? "Customize local customer receipts." : "Read only · an administrator can save changes."; color: ClinicalPalette.muted; font-size: Type.body; }
         }
-        ActionButton { text: "Test print"; enabled: PrintUi.loaded && PrintUi.output-mode != "text_file"; clicked => { PrintUi.test-print(); } }
+        ActionButton { text: "Test receipt"; enabled: PrintUi.loaded && PrintUi.output-mode != "text_file"; clicked => { PrintUi.test-print(); } }
+        ActionButton { text: "Test label"; enabled: PrintUi.loaded && PrintUi.output-mode != "text_file" && PrintUi.label-format != "svg"; clicked => { PrintUi.test-label(); } }
         ActionButton { text: "Reload"; clicked => { PrintUi.load(); } }
         ActionButton { text: "Save settings"; primary: true; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.save(); } }
     }
@@ -425,12 +442,35 @@ export struct ReturnLineView {
     price: string,
 }
 
+export struct GstDoctorView {
+    doctor: string,
+    registration: string,
+    bills: string,
+    taxable: string,
+    cgst: string,
+    sgst: string,
+    igst: string,
+    total: string,
+}
+
 export struct GstRateView {
     rate: string,
     taxable: string,
     cgst: string,
     sgst: string,
+    igst: string,
     total: string,
+}
+
+export struct Gstr2RowView {
+    supplier: string,
+    invoice: string,
+    date: string,
+    status: string,
+    book: string,
+    portal: string,
+    difference: string,
+    note: string,
 }
 
 export struct PoLineView {
@@ -496,6 +536,8 @@ export struct CustomerView {
     id: string,
     name: string,
     phone: string,
+    kind: string,
+    trade: string,
     outstanding: string,
     status: string,
     active: bool,
@@ -522,6 +564,54 @@ export struct DayBookView {
     negative: bool,
 }
 
+export struct DoctorView {
+    id: string,
+    name: string,
+    registration: string,
+    specialty: string,
+    commission: string,
+    status: string,
+}
+
+export struct DoctorCommissionView {
+    id: string,
+    name: string,
+    earned: string,
+    paid: string,
+    outstanding: string,
+}
+
+export struct MrpHistoryView {
+    date: string,
+    batch: string,
+    mrp: string,
+    source: string,
+}
+
+export struct StockTransferView {
+    id: string,
+    number: string,
+    route: string,
+    direction: string,
+    units: string,
+    status: string,
+    date: string,
+    direction-code: string,
+    status-code: string,
+}
+
+export struct StockTransferItemView {
+    medicine: string,
+    batch: string,
+    expiry: string,
+    units: string,
+}
+
+export struct TransferCartView {
+    name: string,
+    units: string,
+}
+
 export struct BranchReportView {
     branch: string,
     bills: string,
@@ -544,6 +634,7 @@ export struct ReportGstView {
     taxable: string,
     cgst: string,
     sgst: string,
+    igst: string,
     total: string,
 }
 
@@ -714,8 +805,9 @@ component ReportGstCard inherits Card {
             GridCell { text: "Units"; strong: true; align-right: true; width: 60px; }
             GridCell { text: "Taxable"; strong: true; align-right: true; width: 108px; }
             GridCell { text: "CGST"; strong: true; align-right: true; width: 96px; }
-            GridCell { text: "SGST"; strong: true; align-right: true; width: 96px; }
-            GridCell { text: "Total"; strong: true; align-right: true; width: 108px; }
+            GridCell { text: "SGST"; strong: true; align-right: true; width: 90px; }
+            GridCell { text: "IGST"; strong: true; align-right: true; width: 90px; }
+            GridCell { text: "Total"; strong: true; align-right: true; width: 100px; }
         } }
         for row[index] in root.rows: GridRow {
             alternate: mod(index, 2) == 1;
@@ -726,8 +818,9 @@ component ReportGstCard inherits Card {
                 GridCell { text: row.units; numeric: true; align-right: true; width: 60px; }
                 GridCell { text: row.taxable; numeric: true; align-right: true; width: 108px; }
                 GridCell { text: row.cgst; numeric: true; align-right: true; width: 96px; }
-                GridCell { text: row.sgst; numeric: true; align-right: true; width: 96px; }
-                GridCell { text: row.total; numeric: true; strong: true; align-right: true; width: 108px; }
+                GridCell { text: row.sgst; numeric: true; align-right: true; width: 90px; }
+                GridCell { text: row.igst; numeric: true; align-right: true; width: 90px; }
+                GridCell { text: row.total; numeric: true; strong: true; align-right: true; width: 100px; }
             }
         }
         if root.rows.length == 0: ReportEmpty {
@@ -852,9 +945,11 @@ component CustomerTableCard inherits Card {
         ReportCardHeader { title: "Customers"; meta: root.rows.length == 1 ? "1 customer" : root.rows.length + " customers"; }
         GridHeader { HorizontalLayout { spacing: 0px;
             GridCell { text: "Name"; strong: true; horizontal-stretch: 1; }
-            GridCell { text: "Phone"; strong: true; width: 116px; }
-            GridCell { text: "Outstanding"; strong: true; align-right: true; width: 110px; }
-            GridCell { text: "Status"; strong: true; width: 88px; }
+            GridCell { text: "Type"; strong: true; width: 82px; }
+            GridCell { text: "Trade"; strong: true; align-right: true; width: 58px; }
+            GridCell { text: "Phone"; strong: true; width: 102px; }
+            GridCell { text: "Outstanding"; strong: true; align-right: true; width: 104px; }
+            GridCell { text: "Status"; strong: true; width: 80px; }
         } }
         if root.rows.length == 0: ReportEmpty { text: "No customers yet. Add the first account to start tracking credit sales."; }
         for row[index] in root.rows: GridRow {
@@ -863,9 +958,11 @@ component CustomerTableCard inherits Card {
             activated => { root.activated(index); }
             HorizontalLayout { spacing: 0px;
                 GridCell { text: row.name; strong: true; horizontal-stretch: 1; }
-                GridCell { text: row.phone; numeric: true; width: 116px; }
-                GridCell { text: row.outstanding; numeric: true; align-right: true; width: 110px; }
-                Rectangle { width: 88px; StatusBadge { x: 6px; y: 4px; text: row.status; warning: !row.active; } }
+                GridCell { text: row.kind; width: 82px; }
+                GridCell { text: row.trade; numeric: true; align-right: true; width: 58px; }
+                GridCell { text: row.phone; numeric: true; width: 102px; }
+                GridCell { text: row.outstanding; numeric: true; align-right: true; width: 104px; }
+                Rectangle { width: 80px; StatusBadge { x: 6px; y: 4px; text: row.status; warning: !row.active; } }
             }
         }
     }
@@ -897,6 +994,61 @@ component OfferTableCard inherits Card {
                 GridCell { text: row.benefit; width: 150px; }
                 GridCell { text: row.validity; width: 190px; numeric: true; }
                 Rectangle { width: 84px; StatusBadge { x: 6px; y: 4px; text: row.status; warning: row.status != "Active"; } }
+            }
+        }
+    }
+}
+
+component DoctorTableCard inherits Card {
+    in property <[DoctorView]> rows;
+    in property <int> selected-index: -1;
+    callback activated(int);
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+        ReportCardHeader { title: "Doctors"; meta: root.rows.length == 1 ? "1 doctor" : root.rows.length + " doctors"; }
+        GridHeader { HorizontalLayout { spacing: 0px;
+            GridCell { text: "Doctor"; strong: true; horizontal-stretch: 1; }
+            GridCell { text: "Registration"; strong: true; width: 140px; }
+            GridCell { text: "Specialty"; strong: true; width: 160px; }
+            GridCell { text: "Commission"; strong: true; align-right: true; width: 100px; }
+            GridCell { text: "Status"; strong: true; width: 84px; }
+        } }
+        if root.rows.length == 0: ReportEmpty { text: "No doctors yet. Add a referring doctor to track commission."; }
+        for row[index] in root.rows: GridRow {
+            alternate: mod(index, 2) == 1;
+            selected: index == root.selected-index;
+            activated => { root.activated(index); }
+            HorizontalLayout { spacing: 0px;
+                GridCell { text: row.name; strong: true; horizontal-stretch: 1; }
+                GridCell { text: row.registration; numeric: true; width: 140px; }
+                GridCell { text: row.specialty; width: 160px; }
+                GridCell { text: row.commission; numeric: true; align-right: true; width: 100px; }
+                Rectangle { width: 84px; StatusBadge { x: 6px; y: 4px; text: row.status; warning: row.status != "Active"; } }
+            }
+        }
+    }
+}
+
+component DoctorCommissionTableCard inherits Card {
+    in property <[DoctorCommissionView]> rows;
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+        ReportCardHeader { title: "Referral commission · all time"; meta: "Earned minus paid"; }
+        GridHeader { HorizontalLayout { spacing: 0px;
+            GridCell { text: "Doctor"; strong: true; horizontal-stretch: 1; }
+            GridCell { text: "Earned"; strong: true; align-right: true; width: 120px; }
+            GridCell { text: "Paid"; strong: true; align-right: true; width: 110px; }
+            GridCell { text: "Outstanding"; strong: true; align-right: true; width: 120px; }
+        } }
+        if root.rows.length == 0: ReportEmpty { text: "No doctor commission yet."; }
+        for row in root.rows: GridRow {
+            HorizontalLayout { spacing: 0px;
+                GridCell { text: row.name; strong: true; horizontal-stretch: 1; }
+                GridCell { text: row.earned; numeric: true; align-right: true; width: 120px; }
+                GridCell { text: row.paid; numeric: true; align-right: true; width: 110px; }
+                GridCell { text: row.outstanding; numeric: true; align-right: true; width: 120px; }
             }
         }
     }
@@ -1039,11 +1191,194 @@ component MobileCartTableCard inherits Card {
     }
 }
 
+component Gstr2Panel inherits Card {
+    in-out property <[Gstr2RowView]> rows: [];
+    in-out property <string> summary: "";
+    in-out property <string> status: "";
+    in-out property <string> file: "";
+    in property <string> from: "";
+    in property <string> to: "";
+    callback import-file(string, string, string);
+    callback export-file(string, string, string);
+    VerticalLayout { padding: 0px; spacing: 0px;
+        ReportCardHeader { title: "GSTR-2B / 2A purchase reconciliation"; meta: "Portal statement vs purchase bills"; }
+        VerticalBox { padding: 12px; spacing: 8px; alignment: start;
+            Text { text: "Choose the portal GSTR-2B or GSTR-2A JSON. Blank path uses LOCALAPPDATA\\DzyBills\\import\\gstr2b.json. Matching uses supplier GSTIN and invoice number across all posted bills; the selected month limits missing-in-portal checks."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+            HorizontalBox { spacing: 8px;
+                Entry { horizontal-stretch: 1; text <=> file; placeholder-text: "Portal JSON path (blank = default)"; }
+                ActionButton { text: "Import + reconcile"; clicked => { root.import-file(from, to, file); } }
+                ActionButton { text: "Export CSV"; clicked => { root.export-file(from, to, file); } }
+            }
+            if summary != "": Text { text: summary; color: ClinicalPalette.ink; font-size: Type.body; font-weight: 600; wrap: word-wrap; }
+            Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+        }
+        Rectangle {
+            height: 28px;
+            background: ClinicalPalette.grid-header;
+            HorizontalLayout { padding-left: 6px; padding-right: 6px; spacing: 0px;
+                Text { width: 110px; text: "Status"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Text { width: 170px; text: "Supplier"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Text { width: 110px; text: "Invoice"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Text { width: 78px; text: "Date"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Text { width: 84px; text: "Book ₹"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                Text { width: 84px; text: "Portal ₹"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                Text { width: 74px; text: "Diff ₹"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                Text { width: 220px; text: "Note"; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            }
+        }
+        if rows.length == 0: ReportEmpty { text: "No reconciliation loaded."; }
+        for row[index] in rows: Rectangle {
+            height: 34px;
+            background: mod(index, 2) == 1 ? ClinicalPalette.row-alt : ClinicalPalette.surface;
+            HorizontalLayout { padding-left: 6px; padding-right: 6px; spacing: 0px;
+                Text { width: 110px; text: row.status; color: ClinicalPalette.ink; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+                Text { width: 170px; text: row.supplier; color: ClinicalPalette.ink; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+                Text { width: 110px; text: row.invoice; color: ClinicalPalette.ink; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+                Text { width: 78px; text: row.date; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+                Text { width: 84px; text: row.book; color: ClinicalPalette.ink; font-size: Type.caption; font-family: Type.numeric; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                Text { width: 84px; text: row.portal; color: ClinicalPalette.ink; font-size: Type.caption; font-family: Type.numeric; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                Text { width: 74px; text: row.difference; color: ClinicalPalette.ink; font-size: Type.caption; font-family: Type.numeric; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                Text { width: 220px; text: row.note; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
+        }
+    }
+}
+
+component EinvoicePanel inherits Rectangle {
+    in-out property <string> invoice-number: "";
+    in property <string> status: "";
+    callback generate(string);
+    background: transparent;
+    VerticalBox { padding: 0px; spacing: 8px; alignment: start;
+        Text { text: "E-invoice / IRN · offline + IRP"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+        Text { text: "Generate the INV-01 JSON and deterministic IRN hash offline, or submit through the configured IRP/GSP adapter. Nothing is filed without a portal."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+        HorizontalBox { spacing: 8px;
+            Entry { width: 280px; text <=> invoice-number; placeholder-text: "Invoice number"; }
+            ActionButton { text: "Generate JSON + IRN"; clicked => { root.generate(invoice-number); } }
+        }
+        if status != "": Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+    }
+}
+
+component IrpPortalPanel inherits Rectangle {
+    in-out property <string> endpoint: "";
+    in-out property <string> token: "";
+    in property <string> invoice-number: "";
+    in property <string> status: "";
+    in-out property <string> cancel-reason: "2";
+    in-out property <string> cancel-remark: "";
+    callback save(string, string);
+    callback submit(string);
+    callback cancel(string, string, string);
+    callback export-qr(string);
+    background: transparent;
+    VerticalBox { padding: 0px; spacing: 8px; alignment: start;
+        HorizontalBox { spacing: 8px;
+            Entry { width: 320px; text <=> endpoint; placeholder-text: "IRP/GSP endpoint URL"; }
+            Entry { width: 220px; text <=> token; placeholder-text: "Bearer token"; }
+            ActionButton { text: "Save IRP config"; clicked => { root.save(endpoint, token); } }
+        }
+        HorizontalBox { spacing: 8px;
+            ActionButton { text: "Submit e-invoice to IRP"; clicked => { root.submit(invoice-number); } }
+            ActionButton { text: "Save signed QR"; clicked => { root.export-qr(invoice-number); } }
+            Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; vertical-alignment: center; }
+        }
+        HorizontalBox { spacing: 8px;
+            Entry { width: 88px; text <=> cancel-reason; placeholder-text: "Reason 1-4"; }
+            Entry { width: 260px; text <=> cancel-remark; placeholder-text: "Cancel remark"; }
+            ActionButton { text: "Cancel e-invoice"; clicked => { root.cancel(invoice-number, cancel-reason, cancel-remark); } }
+        }
+    }
+}
+
+component EwayPortalPanel inherits Rectangle {
+    in-out property <string> endpoint: "";
+    in-out property <string> token: "";
+    in property <string> invoice-number: "";
+    in property <string> status: "";
+    in-out property <string> cancel-reason: "2";
+    in-out property <string> cancel-remark: "";
+    callback save(string, string);
+    callback submit(string);
+    callback cancel(string, string, string);
+    callback update-vehicle(string);
+    background: transparent;
+    VerticalBox { padding: 0px; spacing: 8px; alignment: start;
+        HorizontalBox { spacing: 8px;
+            Entry { width: 320px; text <=> endpoint; placeholder-text: "GSP e-way endpoint URL"; }
+            Entry { width: 220px; text <=> token; placeholder-text: "Bearer token"; }
+            ActionButton { text: "Save portal config"; clicked => { root.save(endpoint, token); } }
+        }
+        HorizontalBox { spacing: 8px;
+            ActionButton { text: "Submit e-way to portal"; clicked => { root.submit(invoice-number); } }
+            Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; vertical-alignment: center; }
+        }
+        HorizontalBox { spacing: 8px;
+            Entry { width: 88px; text <=> cancel-reason; placeholder-text: "Reason 1-4"; }
+            Entry { width: 260px; text <=> cancel-remark; placeholder-text: "Cancel remark"; }
+            ActionButton { text: "Cancel e-way"; clicked => { root.cancel(invoice-number, cancel-reason, cancel-remark); } }
+            ActionButton { text: "Update Part B"; clicked => { root.update-vehicle(invoice-number); } }
+        }
+    }
+}
+
+component EwayPanel inherits Rectangle {
+    in-out property <string> invoice-number: "";
+    in-out property <string> transporter-id: "";
+    in-out property <string> vehicle: "";
+    in-out property <string> distance: "";
+    in-out property <string> doc-number: "";
+    in-out property <string> doc-date: "";
+    in-out property <string> portal-endpoint: "";
+    in-out property <string> portal-token: "";
+    in property <string> status: "";
+    in property <string> submit-status: "";
+    in-out property <string> cancel-reason: "2";
+    in-out property <string> cancel-remark: "";
+    callback load(string);
+    callback generate(string);
+    callback save-portal(string, string);
+    callback submit(string);
+    callback cancel(string, string, string);
+    callback update-vehicle(string);
+    background: transparent;
+    VerticalBox { padding: 0px; spacing: 8px; alignment: start;
+        Text { text: "E-way bill · Part B"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+        Text { text: "Enter the invoice number, then optionally transporter, vehicle and distance. Saved Part B values reload with the invoice number. Blank transport emits a marked draft."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+        HorizontalBox { spacing: 8px;
+            Entry { width: 240px; text <=> invoice-number; placeholder-text: "Invoice number"; accepted => { root.load(invoice-number); } }
+            ActionButton { text: "Load saved Part B"; clicked => { root.load(invoice-number); } }
+            ActionButton { text: "Generate e-way JSON"; clicked => { root.generate(invoice-number); } }
+        }
+        HorizontalBox { spacing: 8px;
+            Entry { width: 200px; text <=> transporter-id; placeholder-text: "Transporter GSTIN / ID"; }
+            Entry { width: 160px; text <=> vehicle; placeholder-text: "Vehicle number"; }
+            Entry { width: 100px; text <=> distance; placeholder-text: "Distance km"; }
+            Entry { width: 150px; text <=> doc-number; placeholder-text: "Transport doc no."; }
+            Entry { width: 130px; text <=> doc-date; placeholder-text: "Doc date YYYY-MM-DD"; }
+        }
+        EwayPortalPanel {
+            endpoint <=> portal-endpoint;
+            token <=> portal-token;
+            invoice-number: invoice-number;
+            status: submit-status;
+            cancel-reason <=> cancel-reason;
+            cancel-remark <=> cancel-remark;
+            save(endpoint, token) => { root.save-portal(endpoint, token); }
+            submit(number) => { root.submit(number); }
+            cancel(number, reason, remark) => { root.cancel(number, reason, remark); }
+            update-vehicle(number) => { root.update-vehicle(number); }
+        }
+        if status != "": Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+    }
+}
+
 export component MainWindow inherits Window {
     in-out property <bool> installation-exists: false;
     in-out property <bool> authenticated: false;
     in-out property <bool> show-add-form: false;
-    private property <int> inventory-medicine-index: 0;
+    in-out property <int> inventory-medicine-index: 0;
     private property <string> inventory-detail: inventory-medicine-index >= 0 && inventory-medicine-index < medicines.length ? medicines[inventory-medicine-index].name + " · " + medicines[inventory-medicine-index].detail : "";
     private property <string> inventory-stock-state: inventory-medicine-index >= 0 && inventory-medicine-index < medicines.length ? medicines[inventory-medicine-index].stock-state : "";
     private property <string> inventory-expiry-state: inventory-medicine-index >= 0 && inventory-medicine-index < medicines.length ? medicines[inventory-medicine-index].expiry-state : "";
@@ -1117,12 +1452,14 @@ export component MainWindow inherits Window {
     in-out property <string> bill-registration: "";
     in-out property <string> bill-prescription: "";
     in-out property <int> bill-payment: 0;
+    in-out property <string> bill-place-of-supply: "";
     in-out property <string> billing-customer-query: "";
     in-out property <[string]> billing-customer-choices: [];
     in-out property <int> billing-customer-index: -1;
     in-out property <string> bill-taxable: "₹0.00";
     in-out property <string> bill-cgst: "₹0.00";
     in-out property <string> bill-sgst: "₹0.00";
+    in-out property <string> bill-igst: "₹0.00";
     in-out property <string> bill-round-off: "₹0.00";
     in-out property <string> bill-total: "₹0.00";
     in-out property <int> bill-subtotal-paise: 0;
@@ -1166,11 +1503,39 @@ export component MainWindow inherits Window {
     in-out property <[string]> return-choices: [];
     in-out property <string> return-summary: "";
     in-out property <[GstRateView]> gst-rates: [];
+    in-out property <[GstDoctorView]> gst-doctors: [];
+    in-out property <string> gst-wholesale-revenue: "₹0.00";
+    in-out property <string> gst-wholesale-cost: "₹0.00";
+    in-out property <string> gst-wholesale-margin: "₹0.00";
     in-out property <string> gst-invoices: "0";
     in-out property <string> gst-taxable: "₹0.00";
     in-out property <string> gst-cgst: "₹0.00";
     in-out property <string> gst-sgst: "₹0.00";
+    in-out property <string> gst-igst: "₹0.00";
     in-out property <string> gst-total: "₹0.00";
+    in-out property <string> einvoice-number: "";
+    in-out property <string> einvoice-status: "";
+    in-out property <string> irp-portal-endpoint: "";
+    in-out property <string> irp-portal-token: "";
+    in-out property <string> irp-status: "";
+    in-out property <string> irp-cancel-reason: "2";
+    in-out property <string> irp-cancel-remark: "";
+    in-out property <string> eway-number: "";
+    in-out property <string> eway-transporter-id: "";
+    in-out property <string> eway-vehicle: "";
+    in-out property <string> eway-distance: "";
+    in-out property <string> eway-doc-number: "";
+    in-out property <string> eway-doc-date: "";
+    in-out property <string> eway-portal-endpoint: "";
+    in-out property <string> eway-portal-token: "";
+    in-out property <string> eway-status: "";
+    in-out property <string> eway-submit-status: "";
+    in-out property <string> eway-cancel-reason: "2";
+    in-out property <string> eway-cancel-remark: "";
+    in-out property <string> gstr2-file: "";
+    in-out property <string> gstr2-status: "Import a GSTR-2B or GSTR-2A JSON file for this month.";
+    in-out property <string> gstr2-summary: "";
+    in-out property <[Gstr2RowView]> gstr2-rows: [];
     in-out property <[PoLineView]> po-lines: [];
     in-out property <[string]> supplier-choices: [];
     in-out property <[string]> open-po-choices: [];
@@ -1201,6 +1566,8 @@ export component MainWindow inherits Window {
     in-out property <string> purchase-expiry: "";
     in-out property <string> purchase-cost: "";
     in-out property <string> purchase-mrp: "";
+    in-out property <string> purchase-tax-rate: "0";
+    in-out property <int> purchase-tax-mode: 0;
     in-out property <string> purchase-line-total: "—";
     in-out property <[PurchaseReceiptView]> purchase-lines: [];
     in-out property <string> purchase-total: "₹0.00";
@@ -1235,6 +1602,12 @@ export component MainWindow inherits Window {
     in-out property <string> customer-payment-amount: "";
     in-out property <string> customer-payment-note: "";
     in-out property <string> customer-notice: "";
+    in-out property <int> customer-kind-index: 0;
+    in-out property <string> customer-trade-input: "";
+    in-out property <string> customer-credit-limit-input: "";
+    in-out property <string> customer-minimum-input: "";
+    in-out property <string> billing-account-type: "Retail account";
+    in-out property <int> bill-qty-mode: 0;
     in-out property <[OfferView]> offers: [];
     in-out property <int> offer-selection: -1;
     in-out property <[string]> offer-medicine-choices: [];
@@ -1248,6 +1621,41 @@ export component MainWindow inherits Window {
     in-out property <string> offer-to-input: "";
     in-out property <bool> offer-active-input: true;
     in-out property <string> offer-notice: "";
+    in-out property <[DoctorView]> doctors: [];
+    in-out property <int> doctor-selection: -1;
+    in-out property <string> doctor-name-input: "";
+    in-out property <string> doctor-registration-input: "";
+    in-out property <string> doctor-specialty-input: "";
+    in-out property <string> doctor-phone-input: "";
+    in-out property <string> doctor-commission-input: "";
+    in-out property <bool> doctor-active-input: true;
+    in-out property <string> doctor-notice: "";
+    in-out property <[DoctorCommissionView]> doctor-commissions: [];
+    in-out property <string> doctor-payout-amount: "";
+    in-out property <int> doctor-payout-mode: 0;
+    in-out property <string> doctor-payout-reference: "";
+    in-out property <string> doctor-payout-note: "";
+    in-out property <string> doctor-payout-notice: "";
+    in-out property <[string]> billing-doctor-choices: ["No referral doctor"];
+    in-out property <int> billing-doctor-index: 0;
+    in-out property <string> inventory-rack-input: "";
+    in-out property <string> inventory-bin-input: "";
+    in-out property <string> inventory-ptr-input: "";
+    in-out property <bool> inventory-detail-loaded: false;
+    in-out property <[MrpHistoryView]> mrp-history: [];
+    in-out property <string> mrp-history-title: "MRP history";
+    in-out property <[StockTransferView]> stock-transfers: [];
+    in-out property <int> transfer-selection: -1;
+    in-out property <string> transfer-notice: "";
+    in-out property <string> transfer-error: "";
+    in-out property <[string]> transfer-branch-choices: [];
+    in-out property <int> transfer-destination-index: 0;
+    in-out property <string> transfer-notes: "";
+    in-out property <int> transfer-medicine-index: 0;
+    in-out property <string> transfer-units: "";
+    in-out property <[TransferCartView]> transfer-cart: [];
+    in-out property <[StockTransferItemView]> transfer-items: [];
+    in-out property <string> transfer-items-label: "Select a transfer.";
     in-out property <[string]> user-choices: [];
     in-out property <[string]> role-choices: [];
     in-out property <string> signed-in-user: "";
@@ -1370,16 +1778,29 @@ export component MainWindow inherits Window {
         string,
         string,
         string,
+        string,
+        string,
+        string,
         string
     );
     callback receive-stock(int, string, string, string, string, string);
+    callback save-location(string, string, string);
+    callback load-medicine-detail(int);
+    callback load-medicine-detail-by-name(string);
+    callback load-transfers();
+    callback select-transfer(int);
+    callback add-transfer-line(int, string);
+    callback remove-transfer-line(int);
+    callback send-transfer(int, string);
+    callback receive-transfer();
+    callback cancel-transfer();
     callback return-stock(int, string, string, string);
     callback find-barcode(string);
     callback refresh-inventory();
     pure callback matches-filter(string, string) -> bool;
     callback search-bill-medicines(string);
-    callback add-bill-line(string, string) -> bool;
-    callback add-bill-medicine(string, string) -> bool;
+    callback add-bill-line(string, string, int) -> bool;
+    callback add-bill-medicine(string, string, int) -> bool;
     callback select-bill-line(int);
     callback apply-bill-discount(int, string);
     callback clear-bill();
@@ -1395,6 +1816,24 @@ export component MainWindow inherits Window {
     callback record-return(int, string, string);
     callback load-gst(string, string);
     callback export-gst(string, string);
+    callback export-gstr1(string, string);
+    callback export-gstr3b(string, string);
+    callback export-gstr9(string, string);
+    callback save-gstr9c(string, string, string, string, string, string, string, string, string);
+    callback export-gstr9c(string, string);
+    callback import-gstr2(string, string, string);
+    callback export-gstr2(string, string, string);
+    callback generate-einvoice(string);
+    callback save-irp-portal(string, string);
+    callback submit-einvoice(string);
+    callback cancel-einvoice(string, string, string);
+    callback export-irp-qr(string);
+    callback generate-eway(string);
+    callback load-eway(string);
+    callback save-eway-portal(string, string);
+    callback submit-eway(string);
+    callback cancel-eway(string, string, string);
+    callback update-eway-vehicle(string);
     callback print-last-bill();
     callback print-register();
     callback add-supplier(string, string, string);
@@ -1430,12 +1869,18 @@ export component MainWindow inherits Window {
     callback add-terminal(int, string, string);
     callback load-customers();
     callback select-customer(int);
-    callback save-customer(string, string, string, string);
+    callback save-customer(string, string, string, string, int, string, string, string);
+    callback recalculate-bill();
     callback record-customer-payment(string, string);
     callback load-offers();
     callback select-offer(int);
     callback save-offer(string, int, int, string, string, string, string, string, bool);
     callback reset-offer();
+    callback load-doctors();
+    callback select-doctor(int);
+    callback save-doctor(string, string, string, string, string, bool);
+    callback reset-doctor();
+    callback pay-doctor(string, int, string, string);
     callback billing-customer-selected(string);
     callback apply-loyalty-points(string);
     callback add-user(string, string, string, int);
@@ -1670,8 +2115,9 @@ export component MainWindow inherits Window {
                 }
                 Text { text: I18n.tr("Counter", "விற்பனை"); color: ClinicalPalette.muted; font-size: Type.caption; height: 28px; vertical-alignment: center; }
                 NavButton { text: I18n.tr("Home", "முகப்பு"); icon: @image-url("icons/layout-dashboard.svg"); selected: screen == 13; clicked => { screen = 13; refresh-home(); } }
-                if can-bill: NavButton { text: I18n.tr("Billing", "விற்பனை"); icon: @image-url("icons/receipt.svg"); selected: screen == 0; clicked => { screen = 0; } }
+                if can-bill: NavButton { text: I18n.tr("Billing", "விற்பனை"); icon: @image-url("icons/receipt.svg"); selected: screen == 0; clicked => { screen = 0; load-doctors(); } }
                 if can-inventory: NavButton { text: I18n.tr("Inventory", "இருப்பு"); icon: @image-url("icons/package.svg"); selected: screen == 1; clicked => { screen = 1; } }
+                if can-inventory: NavButton { text: I18n.tr("Transfers", "மாற்றம்"); icon: @image-url("icons/refresh-cw.svg"); selected: screen == 21; clicked => { screen = 21; load-transfers(); } }
                 if can-purchase: NavButton { text: I18n.tr("Purchasing", "கொள்முதல்"); icon: @image-url("icons/clipboard-list.svg"); selected: screen == 6; clicked => { screen = 6; open-purchasing(); } }
                 if can-reports || can-bill: Text { text: I18n.tr("Records", "பதிவுகள்"); color: ClinicalPalette.muted; font-size: Type.caption; height: 28px; vertical-alignment: center; }
                 if can-reports: NavButton { text: I18n.tr("Prescriptions", "மருந்துச் சீட்டு"); icon: @image-url("icons/stethoscope.svg"); selected: screen == 2; clicked => { screen = 2; } }
@@ -1681,10 +2127,10 @@ export component MainWindow inherits Window {
                 if can-reports: NavButton { text: I18n.tr("Reports", "அறிக்கை"); icon: @image-url("icons/file-text.svg"); selected: screen == 10; clicked => { screen = 10; } }
                 Text { text: I18n.tr("Admin", "நிர்வாகம்"); color: ClinicalPalette.muted; font-size: Type.caption; height: 28px; vertical-alignment: center; }
                 if can-administer || can-inventory: NavButton {
-                    text: I18n.tr("Masters", "முதன்மை"); icon: @image-url("icons/settings.svg"); selected: screen == 7 || screen == 8 || screen == 9 || screen == 17 || screen == 18;
+                    text: I18n.tr("Masters", "முதன்மை"); icon: @image-url("icons/settings.svg"); selected: screen == 7 || screen == 8 || screen == 9 || screen == 17 || screen == 18 || screen == 20;
                     clicked => { masters-menu.show(); }
                     masters-menu := PopupWindow {
-                        x: 190px; y: -80px; width: 196px; height: 16px + (root.can-administer ? 108px : 0px) + (root.can-inventory ? 36px : 0px) + (root.can-bill ? 36px : 0px);
+                        x: 190px; y: -80px; width: 196px; height: 16px + (root.can-administer ? 144px : 0px) + (root.can-inventory ? 36px : 0px) + (root.can-bill ? 36px : 0px);
                         Rectangle {
                             background: ClinicalPalette.surface; border-color: ClinicalPalette.divider; border-width: 1px; border-radius: ClinicalPalette.panel-radius;
                             VerticalBox { padding: 8px; spacing: 4px;
@@ -1693,6 +2139,7 @@ export component MainWindow inherits Window {
                                 if root.can-administer: ActionButton { text: I18n.tr("Users", "பயனர்கள்"); horizontal-stretch: 1; clicked => { root.screen = 9; masters-menu.close(); } }
             if root.can-bill: ActionButton { text: I18n.tr("Customers", "வாடிக்கையாளர்"); horizontal-stretch: 1; clicked => { root.screen = 17; root.load-customers(); masters-menu.close(); } }
                                 if root.can-administer: ActionButton { text: I18n.tr("Offers", "சலுகைகள்"); horizontal-stretch: 1; clicked => { root.screen = 18; root.load-offers(); masters-menu.close(); } }
+                                if root.can-administer: ActionButton { text: I18n.tr("Doctors", "மருத்துவர்கள்"); horizontal-stretch: 1; clicked => { root.screen = 20; root.load-doctors(); masters-menu.close(); } }
                             }
                         }
                     }
@@ -1716,7 +2163,7 @@ export component MainWindow inherits Window {
             Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
             HorizontalBox { padding: 20px; padding-top: 6px; padding-bottom: 6px; spacing: 12px;
                 VerticalBox { padding: 0px; spacing: 1px; min-width: 100px; horizontal-stretch: 1;
-                    Text { text: screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : screen == 18 ? "Offers" : screen == 19 ? "Backup" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
+                    Text { text: screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : screen == 18 ? "Offers" : screen == 19 ? "Backup" : screen == 20 ? "Doctors" : screen == 21 ? "Transfers" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
                     Text { text: screen == 0 ? I18n.tr("Counter sale", "விற்பனைப் பதிவு") : pharmacy-display-name; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
                 }
                 Text { text: active-branch-name + " · " + terminal-label; color: ClinicalPalette.muted; font-size: Type.caption; max-width: 180px; vertical-alignment: center; overflow: elide; }
@@ -2192,7 +2639,7 @@ export component MainWindow inherits Window {
                     if home-loaded: HomeTopMedicines { rows: home-top-medicines; allowed: can-reports; }
                     if home-loaded: HomeRecentBills { rows: home-recent-bills; allowed: can-reports; }
                     HorizontalBox { padding: 0px; spacing: 8px;
-                        if can-bill: ActionButton { text: bill-lines.length > 0 ? I18n.tr("Resume current bill", "ரசீதைத் தொடர்க") : I18n.tr("Start a new bill", "புதிய ரசீது"); primary: true; horizontal-stretch: 1; clicked => { bill-held = false; screen = 0; } }
+                        if can-bill: ActionButton { text: bill-lines.length > 0 ? I18n.tr("Resume current bill", "ரசீதைத் தொடர்க") : I18n.tr("Start a new bill", "புதிய ரசீது"); primary: true; horizontal-stretch: 1; clicked => { bill-held = false; screen = 0; load-doctors(); } }
                         if can-purchase: ActionButton { text: I18n.tr("Purchase entry", "கொள்முதல் பதிவு"); horizontal-stretch: 1; clicked => { screen = 6; open-purchasing(); } }
                         if can-reports: ActionButton { text: "Daily ledger"; clicked => { screen = 3; load-ledger(""); } }
                     }
@@ -2257,6 +2704,211 @@ export component MainWindow inherits Window {
                                 HorizontalBox { spacing: 8px;
                                     ActionButton { text: I18n.tr("Restart now", "மறுதொடக்கம்"); primary: true; horizontal-stretch: 1; clicked => { backup-restart(); } }
                                     ActionButton { text: I18n.tr("Cancel restore", "ரத்து"); horizontal-stretch: 1; clicked => { backup-cancel-restore(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if screen == 20: VerticalBox {
+            padding: 0px;
+            spacing: 12px;
+            vertical-stretch: 1;
+
+            AdminPageHead {
+                title: I18n.tr("Doctors and referral commission", "மருத்துவர்கள்");
+                caption: "Referring doctors, council registration and all-time commission balances.";
+                meta: doctors.length == 1 ? "1 doctor" : doctors.length + " doctors";
+            }
+
+            HorizontalBox {
+                padding: 0px;
+                spacing: 12px;
+                vertical-stretch: 0;
+
+                VerticalBox {
+                    horizontal-stretch: 1;
+                    spacing: 12px;
+                    alignment: start;
+                    DoctorTableCard { rows: doctors; selected-index: doctor-selection; activated(index) => { root.select-doctor(index); } }
+                    DoctorCommissionTableCard { rows: doctor-commissions; }
+                }
+
+                VerticalBox {
+                    width: 400px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Card {
+                        VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                            Text {
+                                text: doctor-selection >= 0 && doctor-selection < doctors.length ? "Edit doctor" : "New doctor";
+                                color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600;
+                            }
+                            Text { text: "Name *"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> doctor-name-input; placeholder-text: "Dr. Priya"; }
+                            Text { text: "Council registration"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> doctor-registration-input; placeholder-text: "TN-MC-1234"; }
+                            Text { text: "Specialty"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> doctor-specialty-input; placeholder-text: "General medicine"; }
+                            Text { text: "Mobile"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> doctor-phone-input; placeholder-text: "10-digit mobile"; }
+                            Text { text: "Referral commission % · 0 to 50"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> doctor-commission-input; placeholder-text: "5"; }
+                            CheckBox { text: "Active"; checked <=> doctor-active-input; }
+                            ActionButton {
+                                text: I18n.tr("Save doctor", "சேமி"); primary: true; horizontal-stretch: 1;
+                                clicked => { save-doctor(doctor-name-input, doctor-registration-input, doctor-specialty-input, doctor-phone-input, doctor-commission-input, doctor-active-input); }
+                            }
+                            ActionButton { text: I18n.tr("Clear form", "அழி"); horizontal-stretch: 1; clicked => { reset-doctor(); } }
+                            if doctor-notice != "": Text { text: doctor-notice; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                            Text { text: "Pay referral commission"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                            Text {
+                                text: doctor-selection >= 0 && doctor-selection < doctors.length
+                                    ? doctors[doctor-selection].name + " · outstanding " + (doctor-selection < doctor-commissions.length ? doctor-commissions[doctor-selection].outstanding : "—")
+                                    : "Select a doctor in the table first.";
+                                color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap;
+                            }
+                            HorizontalBox { spacing: 8px;
+                                Entry { horizontal-stretch: 1; text <=> doctor-payout-amount; placeholder-text: "Amount ₹"; }
+                                Choice { width: 96px; model: ["Cash", "Bank", "UPI"]; current-index <=> doctor-payout-mode; }
+                            }
+                            Entry { text <=> doctor-payout-reference; placeholder-text: "Bank / UPI reference"; }
+                            Entry { text <=> doctor-payout-note; placeholder-text: "Note"; }
+                            ActionButton {
+                                text: I18n.tr("Record payout", "பணம் பதிவு"); horizontal-stretch: 1;
+                                enabled: doctor-selection >= 0 && doctor-selection < doctors.length;
+                                clicked => { pay-doctor(doctor-payout-amount, doctor-payout-mode, doctor-payout-reference, doctor-payout-note); }
+                            }
+                            if doctor-payout-notice != "": Text { text: doctor-payout-notice; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+        }
+
+        if screen == 21: VerticalBox {
+            padding: 0px;
+            spacing: 12px;
+            vertical-stretch: 1;
+
+            AdminPageHead {
+                title: I18n.tr("Inter-branch stock transfers", "கிளை இருப்பு மாற்றம்");
+                caption: "Send lots to another branch, receive them there, or cancel in-transit stock.";
+                meta: stock-transfers.length == 1 ? "1 transfer" : stock-transfers.length + " transfers";
+            }
+
+            HorizontalBox {
+                padding: 0px;
+                spacing: 12px;
+                vertical-stretch: 0;
+
+                Card {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        padding: 0px; spacing: 0px;
+                        ReportCardHeader { title: "Transfers"; meta: "Incoming and outgoing · last 100"; }
+                        GridHeader { HorizontalLayout { spacing: 0px;
+                            GridCell { text: "Number"; strong: true; width: 120px; }
+                            GridCell { text: "Route"; strong: true; horizontal-stretch: 1; }
+                            GridCell { text: "Direction"; strong: true; width: 84px; }
+                            GridCell { text: "Units"; strong: true; align-right: true; width: 60px; }
+                            GridCell { text: "Status"; strong: true; width: 100px; }
+                            GridCell { text: "Sent"; strong: true; width: 76px; }
+                        } }
+                        if stock-transfers.length == 0: ReportEmpty { text: "No transfers yet. Send medicine stock to another branch."; }
+                        for row[index] in stock-transfers: GridRow {
+                            alternate: mod(index, 2) == 1;
+                            selected: transfer-selection == index;
+                            activated => { transfer-selection = index; select-transfer(index); }
+                            HorizontalLayout { spacing: 0px;
+                                GridCell { text: row.number; strong: true; width: 120px; }
+                                GridCell { text: row.route; horizontal-stretch: 1; }
+                                GridCell { text: row.direction; width: 84px; }
+                                GridCell { text: row.units; numeric: true; align-right: true; width: 60px; }
+                                Rectangle { width: 100px; StatusBadge { x: 6px; y: 4px; text: row.status; warning: row.status == "In transit"; } }
+                                GridCell { text: row.date; numeric: true; width: 76px; }
+                            }
+                        }
+                    }
+                }
+
+                VerticalBox {
+                    width: 410px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Card {
+                        VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                            Text { text: "Send stock"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                            Text { text: "Destination branch *"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Choice { model: transfer-branch-choices; current-index <=> transfer-destination-index; }
+                            Text { text: "Notes"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> transfer-notes; placeholder-text: "Optional transfer notes"; }
+
+                            HorizontalBox { spacing: 8px;
+                                Choice { model: medicine-choices; current-index <=> transfer-medicine-index; horizontal-stretch: 1; }
+                                Entry { width: 76px; text <=> transfer-units; placeholder-text: "Units"; }
+                                ActionButton { text: "Add"; clicked => { add-transfer-line(transfer-medicine-index, transfer-units); } }
+                            }
+
+                            if transfer-cart.length == 0: Text { text: "Add at least one medicine to the transfer."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                            for row[index] in transfer-cart: HorizontalBox { height: 26px; spacing: 6px;
+                                Text { text: row.name; color: ClinicalPalette.ink; font-size: Type.caption; height: 18px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                Text { text: row.units; color: ClinicalPalette.ink; font-size: Type.caption; height: 18px; width: 48px; horizontal-alignment: right; vertical-alignment: center; }
+                                ActionButton { text: "Remove"; clicked => { remove-transfer-line(index); } }
+                            }
+                            ActionButton {
+                                text: I18n.tr("Send transfer", "அனுப்பு");
+                                primary: true;
+                                horizontal-stretch: 1;
+                                enabled: transfer-cart.length > 0 && transfer-branch-choices.length > 0;
+                                clicked => { send-transfer(transfer-destination-index, transfer-notes); }
+                            }
+                            if transfer-notice != "": Text { text: transfer-notice; color: transfer-error == "" ? ClinicalPalette.muted : ClinicalPalette.error; font-size: Type.caption; wrap: word-wrap; }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                            Text { text: "Transfer detail"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                            Text { text: transfer-items-label; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                            if transfer-items.length > 0: GridHeader { HorizontalLayout { spacing: 0px;
+                                GridCell { text: "Medicine"; strong: true; horizontal-stretch: 1; }
+                                GridCell { text: "Batch"; strong: true; width: 82px; }
+                                GridCell { text: "Expiry"; strong: true; width: 62px; }
+                                GridCell { text: "Units"; strong: true; align-right: true; width: 44px; }
+                            } }
+                            for row in transfer-items: HorizontalBox { height: 24px; spacing: 0px;
+                                Text { text: row.medicine; color: ClinicalPalette.ink; font-size: Type.caption; height: 18px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                Text { text: row.batch; color: ClinicalPalette.muted; font-size: Type.caption; height: 18px; width: 82px; vertical-alignment: center; overflow: elide; }
+                                Text { text: row.expiry; color: ClinicalPalette.muted; font-size: Type.caption; height: 18px; width: 62px; vertical-alignment: center; }
+                                Text { text: row.units; color: ClinicalPalette.ink; font-size: Type.caption; height: 18px; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
+                            }
+                            HorizontalBox { spacing: 8px;
+                                ActionButton {
+                                    text: I18n.tr("Receive here", "இங்கே பெறு");
+                                    horizontal-stretch: 1;
+                                    enabled: transfer-selection >= 0 && transfer-selection < stock-transfers.length
+                                        && stock-transfers[transfer-selection].status-code == "in_transit"
+                                        && stock-transfers[transfer-selection].direction-code == "incoming";
+                                    clicked => { receive-transfer(); }
+                                }
+                                ActionButton {
+                                    text: "Cancel in transit";
+                                    horizontal-stretch: 1;
+                                    enabled: transfer-selection >= 0 && transfer-selection < stock-transfers.length
+                                        && stock-transfers[transfer-selection].status-code == "in_transit"
+                                        && stock-transfers[transfer-selection].direction-code == "outgoing";
+                                    clicked => { cancel-transfer(); }
                                 }
                             }
                         }
@@ -2331,7 +2983,7 @@ export component MainWindow inherits Window {
                 // constructs the customer card after the workspace initializer
                 // returns, keeping the Windows main-thread stack bounded.
                 if authenticated: Card {
-                    height: 154px;
+                    height: 212px;
                     VerticalBox { padding: 12px; spacing: 6px;
                         HorizontalBox { height: 20px; padding: 0px; spacing: 10px;
                             Text { text: I18n.tr("Customer & prescription", "வாடிக்கையாளர் & மருந்துச் சீட்டு"); color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
@@ -2343,6 +2995,7 @@ export component MainWindow inherits Window {
                             customer-name := Entry { text <=> bill-customer; placeholder-text: "Customer / patient name"; }
                             Text { text: "Mobile"; color: ClinicalPalette.muted; vertical-alignment: center; }
                             customer-phone := Entry { text <=> bill-mobile; placeholder-text: "Mobile number"; width: 184px; }
+                            StatusBadge { text: billing-account-type; warning: billing-account-type != "Retail account"; }
                         }
                         HorizontalBox { padding: 0px; spacing: 8px;
                             Text { text: "Doctor"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
@@ -2355,6 +3008,16 @@ export component MainWindow inherits Window {
                         HorizontalBox { padding: 0px; spacing: 8px;
                             Text { text: "Address"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
                             patient-address := Entry { text <=> bill-address; placeholder-text: "Patient address · required for scheduled medicines"; }
+                        }
+                        HorizontalBox { padding: 0px; spacing: 8px;
+                            Text { text: "Referral"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
+                            Choice { model: billing-doctor-choices; current-index <=> billing-doctor-index; horizontal-stretch: 1; }
+                            Text { text: "Doctor master commission applies to this bill"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
+                        }
+                        HorizontalBox { padding: 0px; spacing: 8px;
+                            Text { text: "Place of supply"; width: 96px; color: ClinicalPalette.muted; vertical-alignment: center; }
+                            Entry { width: 96px; text <=> bill-place-of-supply; placeholder-text: "State code"; accepted => { recalculate-bill(); } }
+                            Text { text: "Blank = customer GSTIN state, else Tamil Nadu; a different state charges IGST"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
                         }
                     }
                 }
@@ -2396,8 +3059,9 @@ export component MainWindow inherits Window {
                                     }
                                 }
                                 Text { text: "Qty"; color: ClinicalPalette.muted; vertical-alignment: center; }
+                                Choice { width: 82px; model: ["Units", "Strips", "Boxes"]; current-index <=> bill-qty-mode; }
                                 bill-units := Entry {
-                                    text: "1"; placeholder-text: "Units"; width: 52px;
+                                    text: "1"; placeholder-text: "Qty"; width: 52px;
                                     accepted => { add-item.clicked(); }
                                     key-pressed(event) => {
                                         if event.text == Key.UpArrow { self.text = "\{max(1, floor(self.text.to-float()) + 1)}"; return accept; }
@@ -2409,7 +3073,7 @@ export component MainWindow inherits Window {
                                     text: I18n.tr("Add · Enter", "சேர் · Enter");
                                     clicked => {
                                         bill-search-delay.running = false;
-                                        if add-bill-line(bill-query, bill-units.text) {
+                                        if add-bill-line(bill-query, bill-units.text, bill-qty-mode) {
                                             bill-held = false; bill-query = ""; bill-units.text = "1"; bill-search-open = false;
                                         }
                                         bill-barcode.focus();
@@ -2427,7 +3091,7 @@ export component MainWindow inherits Window {
                                     }
                                     TouchArea { clicked => {
                                         bill-search-delay.running = false;
-                                        if add-bill-medicine(suggestion.id, bill-units.text) {
+                                        if add-bill-medicine(suggestion.id, bill-units.text, bill-qty-mode) {
                                             bill-held = false; bill-query = ""; bill-units.text = "1"; bill-search-open = false;
                                         }
                                         bill-barcode.focus();
@@ -2524,6 +3188,7 @@ export component MainWindow inherits Window {
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "Taxable value"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-taxable; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "CGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-cgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "SGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-sgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+                                HorizontalBox { height: 20px; padding: 0px; Text { text: "IGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-igst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                                 HorizontalBox { height: 20px; padding: 0px; Text { text: "Round-off"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-round-off; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
                             }
                             Rectangle { height: 66px; background: ClinicalPalette.accent-soft; border-radius: 8px;
@@ -2653,6 +3318,7 @@ export component MainWindow inherits Window {
                                 GridCell { text: "Name"; strong: true; horizontal-stretch: 1; }
                                 GridCell { text: "Schedule"; strong: true; width: 72px; }
                                 GridCell { text: "GST · HSN"; strong: true; width: 112px; }
+                                GridCell { text: "Rack · Bin"; strong: true; width: 92px; }
                                 GridCell { text: "Stock"; strong: true; align-right: true; width: 52px; }
                                 GridCell { text: "Expiry"; strong: true; width: 60px; }
                                 GridCell { text: "Status"; strong: true; width: 120px; }
@@ -2663,12 +3329,13 @@ export component MainWindow inherits Window {
                             matches: matches-filter(medicine.name + " " + medicine.barcode, inventory-search.text);
                             alternate: mod(index, 2) == 1;
                             selected: inventory-medicine-index == index;
-                            activated => { inventory-medicine-index = index; }
+                            activated => { inventory-medicine-index = index; load-medicine-detail(index); }
                             HorizontalLayout {
                                 spacing: 0px;
                                 GridCell { text: medicine.name; strong: true; horizontal-stretch: 1; }
                                 Rectangle { width: 64px; StatusBadge { text: medicine.schedule == "Schedule H1" ? "H1" : medicine.schedule == "Schedule H" ? "H" : medicine.schedule == "Schedule X" ? "X" : "Gen"; warning: medicine.schedule != "General"; } }
                                 GridCell { text: medicine.gst-hsn; width: 112px; }
+                                GridCell { text: medicine.location; width: 92px; }
                                 GridCell { text: medicine.stock; numeric: true; align-right: true; width: 52px; }
                                 GridCell { text: medicine.expiry; width: 60px; }
                                 HorizontalBox { width: 120px; padding-left: 6px; padding-right: 6px; spacing: 4px;
@@ -2832,6 +3499,28 @@ export component MainWindow inherits Window {
 
                     HorizontalBox {
                         spacing: 8px;
+                        VerticalBox {
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            Text { text: "Rack"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            new-rack := Entry { placeholder-text: "e.g. R-01"; }
+                        }
+                        VerticalBox {
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            Text { text: "Bin"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            new-bin := Entry { placeholder-text: "e.g. B-02"; }
+                        }
+                        VerticalBox {
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            Text { text: "PTR ₹ (pre-GST)"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            new-ptr := Entry { placeholder-text: "PTR per unit pre-GST"; }
+                        }
+                    }
+
+                    HorizontalBox {
+                        spacing: 8px;
                         save-new-medicine := ActionButton {
                             text: I18n.tr("Save medicine", "மருந்தைச் சேமி");
                             primary: true;
@@ -2849,7 +3538,10 @@ export component MainWindow inherits Window {
                                     new-barcode.text,
                                     new-units-per-strip.text,
                                     new-strips-per-box.text,
-                                    new-reorder.text
+                                    new-reorder.text,
+                                    new-rack.text,
+                                    new-bin.text,
+                                    new-ptr.text
                                 );
                             }
                         }
@@ -2892,6 +3584,7 @@ export component MainWindow inherits Window {
                         receipt-medicine := Choice {
                             model: medicine-choices;
                             current-index <=> inventory-medicine-index;
+                            selected(value) => { load-medicine-detail-by-name(value); }
                         }
                         Text { text: inventory-detail == "" ? "Select a grid row or choose a medicine below." : inventory-detail; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
                         HorizontalBox { height: 20px; spacing: 4px;
@@ -2899,6 +3592,21 @@ export component MainWindow inherits Window {
                             if inventory-expiry-state != "": StatusBadge { text: inventory-expiry-state; warning: inventory-expiry-state == "Near"; danger: inventory-expiry-state == "Expired"; }
                             if inventory-barcode != "": Text { text: "Barcode · " + inventory-barcode; color: ClinicalPalette.muted; font-size: Type.caption; horizontal-stretch: 1; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
                         }
+                        HorizontalBox { spacing: 6px;
+                            VerticalBox { spacing: 3px; horizontal-stretch: 1; preferred-width: 0px;
+                                Text { text: "Rack"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                Entry { text <=> inventory-rack-input; placeholder-text: "Rack"; }
+                            }
+                            VerticalBox { spacing: 3px; horizontal-stretch: 1; preferred-width: 0px;
+                                Text { text: "Bin"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                Entry { text <=> inventory-bin-input; placeholder-text: "Bin"; }
+                            }
+                            VerticalBox { spacing: 3px; horizontal-stretch: 1; preferred-width: 0px;
+                                Text { text: "PTR ₹ pre-GST"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                Entry { text <=> inventory-ptr-input; placeholder-text: "PTR"; }
+                            }
+                        }
+                        ActionButton { text: "Save location"; horizontal-stretch: 1; enabled: inventory-detail-loaded; clicked => { save-location(inventory-rack-input, inventory-bin-input, inventory-ptr-input); } }
                         Text { text: "Units received *"; color: ClinicalPalette.muted; font-size: Type.caption; }
                         receipt-units := Entry {
                             placeholder-text: "Units received";
@@ -3003,6 +3711,16 @@ export component MainWindow inherits Window {
                                     print-label(receipt-medicine.current-index);
                                 }
                             }
+                        }
+
+                        Rectangle { height: 1px; background: ClinicalPalette.divider; horizontal-stretch: 1; }
+                        Text { text: mrp-history-title; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                        if mrp-history.length == 0: Text { text: "Select a medicine to see MRP changes."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                        for row in mrp-history: HorizontalBox { height: 20px; spacing: 6px;
+                            Text { text: row.date; color: ClinicalPalette.muted; font-size: Type.caption; height: 16px; width: 74px; vertical-alignment: center; }
+                            Text { text: row.batch; color: ClinicalPalette.ink; font-size: Type.caption; height: 16px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.mrp; color: ClinicalPalette.ink; font-size: Type.caption; height: 16px; width: 62px; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: row.source; color: ClinicalPalette.muted; font-size: Type.caption; height: 16px; width: 66px; vertical-alignment: center; overflow: elide; }
                         }
                     }
                 }
@@ -3233,7 +3951,7 @@ export component MainWindow inherits Window {
             }
 
             Card {
-                height: 96px;
+                height: 144px;
                 VerticalBox { padding: 12px; spacing: 8px;
                     HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
                         StatusBadge { text: active-branch-name; }
@@ -3241,7 +3959,22 @@ export component MainWindow inherits Window {
                         gst-to := Entry { width: 156px; placeholder-text: "To (YYYY-MM-DD)"; }
                         ActionButton { text: I18n.tr("Load report", "அறிக்கையை ஏற்று"); clicked => { load-gst(gst-from.text, gst-to.text); } }
                         ActionButton { text: I18n.tr("Export CSV", "CSV ஏற்றுமதி"); clicked => { export-gst(gst-from.text, gst-to.text); } }
+                        ActionButton { text: "GSTR-1"; clicked => { export-gstr1(gst-from.text, gst-to.text); } }
+                        ActionButton { text: "GSTR-3B"; clicked => { export-gstr3b(gst-from.text, gst-to.text); } }
+                        ActionButton { text: "GSTR-9"; clicked => { export-gstr9(gst-from.text, gst-to.text); } }
+                        ActionButton { text: "Export GSTR-9C"; clicked => { export-gstr9c(gst-from.text, gst-to.text); } }
                         Rectangle { horizontal-stretch: 1; background: transparent; }
+                    }
+                    HorizontalBox { height: 32px; padding: 0px; spacing: 6px;
+                        Text { text: "Audited books"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
+                        gstr9c-turnover := Entry { width: 100px; placeholder-text: "Turnover"; }
+                        gstr9c-cgst := Entry { width: 80px; placeholder-text: "CGST"; }
+                        gstr9c-sgst := Entry { width: 80px; placeholder-text: "SGST"; }
+                        gstr9c-igst := Entry { width: 80px; placeholder-text: "IGST"; }
+                        gstr9c-itc-cgst := Entry { width: 88px; placeholder-text: "ITC CGST"; }
+                        gstr9c-itc-sgst := Entry { width: 88px; placeholder-text: "ITC SGST"; }
+                        gstr9c-itc-igst := Entry { width: 88px; placeholder-text: "ITC IGST"; }
+                        ActionButton { text: "Save 9C inputs"; clicked => { save-gstr9c(gst-from.text, gst-to.text, gstr9c-turnover.text, gstr9c-cgst.text, gstr9c-sgst.text, gstr9c-igst.text, gstr9c-itc-cgst.text, gstr9c-itc-sgst.text, gstr9c-itc-igst.text); } }
                     }
                     HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
                         Text { text: "Slab filter"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
@@ -3251,15 +3984,25 @@ export component MainWindow inherits Window {
                 }
             }
 
+            Gstr2Panel {
+                rows <=> gstr2-rows;
+                summary <=> gstr2-summary;
+                status <=> gstr2-status;
+                file <=> gstr2-file;
+                from: gst-from.text;
+                to: gst-to.text;
+                import-file(from, to, path) => { import-gstr2(from, to, path); }
+                export-file(from, to, path) => { export-gstr2(from, to, path); }
+            }
+
             Card {
                 VerticalLayout { padding: 0px; spacing: 0px;
                     ReportCardHeader { title: "GST slabs"; meta: "Taxable and tax in ₹"; }
                     GridHeader { HorizontalLayout { spacing: 0px;
                         GridCell { text: "GST slab"; strong: true; horizontal-stretch: 1; }
                         GridCell { text: "Taxable ₹"; strong: true; align-right: true; width: 180px; }
-                        GridCell { text: "CGST ₹"; strong: true; align-right: true; width: 180px; }
-                        GridCell { text: "SGST ₹"; strong: true; align-right: true; width: 180px; }
-                        GridCell { text: "Total ₹"; strong: true; align-right: true; width: 180px; }
+                        GridCell { text: "CGST / SGST / IGST ₹"; strong: true; align-right: true; width: 280px; }
+                        GridCell { text: "Total ₹"; strong: true; align-right: true; width: 160px; }
                     } }
                     if gst-rates.length == 0: ReportEmpty { text: "No completed bills in this range."; }
                     for row[index] in gst-rates: GridRow {
@@ -3268,18 +4011,94 @@ export component MainWindow inherits Window {
                         HorizontalLayout { spacing: 0px;
                             GridCell { text: row.rate; strong: true; horizontal-stretch: 1; }
                             GridCell { text: row.taxable; numeric: true; align-right: true; width: 180px; }
-                            GridCell { text: row.cgst; numeric: true; align-right: true; width: 180px; }
-                            GridCell { text: row.sgst; numeric: true; align-right: true; width: 180px; }
-                            GridCell { text: row.total; numeric: true; strong: true; align-right: true; width: 180px; }
+                            GridCell { text: row.cgst + " / " + row.sgst + " / " + row.igst; numeric: true; align-right: true; width: 280px; }
+                            GridCell { text: row.total; numeric: true; strong: true; align-right: true; width: 160px; }
                         }
                     }
                     GridHeader { HorizontalLayout { spacing: 0px;
                         GridCell { text: "Range totals"; strong: true; horizontal-stretch: 1; }
                         GridCell { text: gst-taxable; numeric: true; strong: true; align-right: true; width: 180px; }
-                        GridCell { text: gst-cgst; numeric: true; strong: true; align-right: true; width: 180px; }
-                        GridCell { text: gst-sgst; numeric: true; strong: true; align-right: true; width: 180px; }
-                        GridCell { text: gst-total; numeric: true; strong: true; align-right: true; width: 180px; }
+                        GridCell { text: gst-cgst + " / " + gst-sgst + " / " + gst-igst; numeric: true; strong: true; align-right: true; width: 280px; }
+                        GridCell { text: gst-total; numeric: true; strong: true; align-right: true; width: 160px; }
                     } }
+                }
+            }
+            Card {
+                VerticalLayout { padding: 0px; spacing: 0px;
+                    ReportCardHeader { title: "Doctor-wise sales"; meta: "Taxable and GST in ₹"; }
+                    GridHeader { HorizontalLayout { spacing: 0px;
+                        GridCell { text: "Doctor"; strong: true; horizontal-stretch: 1; }
+                        GridCell { text: "Registration"; strong: true; width: 130px; }
+                        GridCell { text: "Bills"; strong: true; align-right: true; width: 56px; }
+                        GridCell { text: "Taxable ₹"; strong: true; align-right: true; width: 110px; }
+                        GridCell { text: "CGST / SGST / IGST ₹"; strong: true; align-right: true; width: 210px; }
+                        GridCell { text: "Total ₹"; strong: true; align-right: true; width: 100px; }
+                    } }
+                    if gst-doctors.length == 0: ReportEmpty { text: "No doctor-attributed bills in this range."; }
+                    for row in gst-doctors: GridRow {
+                        HorizontalLayout { spacing: 0px;
+                            GridCell { text: row.doctor; strong: true; horizontal-stretch: 1; }
+                            GridCell { text: row.registration; numeric: true; width: 130px; }
+                            GridCell { text: row.bills; numeric: true; align-right: true; width: 56px; }
+                            GridCell { text: row.taxable; numeric: true; align-right: true; width: 110px; }
+                            GridCell { text: row.cgst + " / " + row.sgst + " / " + row.igst; numeric: true; align-right: true; width: 210px; }
+                            GridCell { text: row.total; numeric: true; align-right: true; width: 100px; }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                    Text { text: "Wholesale margin"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
+                    Text { text: "Taxable revenue minus landed cost for wholesale bills in this range. Free units are costed."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                    HorizontalBox { spacing: 24px;
+                        Text { text: "Revenue " + gst-wholesale-revenue; color: ClinicalPalette.ink; font-size: Type.body; }
+                        Text { text: "Cost " + gst-wholesale-cost; color: ClinicalPalette.muted; font-size: Type.body; }
+                        Text { text: "Margin " + gst-wholesale-margin; color: ClinicalPalette.accent; font-size: Type.body; font-weight: 600; }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
+                    EinvoicePanel {
+                        invoice-number <=> einvoice-number;
+                        status: einvoice-status;
+                        generate(number) => { generate-einvoice(number); }
+                    }
+                    IrpPortalPanel {
+                        endpoint <=> irp-portal-endpoint;
+                        token <=> irp-portal-token;
+                        invoice-number: einvoice-number;
+                        status: irp-status;
+                        cancel-reason <=> irp-cancel-reason;
+                        cancel-remark <=> irp-cancel-remark;
+                        save(endpoint, token) => { save-irp-portal(endpoint, token); }
+                        submit(number) => { submit-einvoice(number); }
+                        cancel(number, reason, remark) => { cancel-einvoice(number, reason, remark); }
+                        export-qr(number) => { export-irp-qr(number); }
+                    }
+                    EwayPanel {
+                        invoice-number <=> eway-number;
+                        transporter-id <=> eway-transporter-id;
+                        vehicle <=> eway-vehicle;
+                        distance <=> eway-distance;
+                        doc-number <=> eway-doc-number;
+                        doc-date <=> eway-doc-date;
+                        portal-endpoint <=> eway-portal-endpoint;
+                        portal-token <=> eway-portal-token;
+                        status: eway-status;
+                        submit-status: eway-submit-status;
+                        cancel-reason <=> eway-cancel-reason;
+                        cancel-remark <=> eway-cancel-remark;
+                        load(number) => { load-eway(number); }
+                        generate(number) => { generate-eway(number); }
+                        save-portal(endpoint, token) => { save-eway-portal(endpoint, token); }
+                        submit(number) => { submit-eway(number); }
+                        cancel(number, reason, remark) => { cancel-eway(number, reason, remark); }
+                        update-vehicle(number) => { update-eway-vehicle(number); }
+                    }
                 }
             }
         }
@@ -3428,7 +4247,7 @@ export component MainWindow inherits Window {
                 Card {
                     horizontal-stretch: 1;
                     VerticalLayout { padding: 0px; spacing: 0px;
-                    ReportCardHeader { title: "Supplier invoice · purchase entry"; meta: "Landed cost and batch details"; }
+                    ReportCardHeader { title: "Supplier invoice · purchase entry"; meta: "Taxable cost and batch details"; }
                     VerticalBox {
                         padding: 16px;
                         spacing: 12px;
@@ -3602,24 +4421,34 @@ export component MainWindow inherits Window {
                                 spacing: Space.sm;
                                 VerticalBox {
                                     preferred-width: 0px;
-                                    Text { text: "Landed unit cost * · ₹"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Text { text: "Taxable unit cost (pre-GST) * · ₹"; color: ClinicalPalette.muted; font-size: Type.caption; }
                                     purchase-cost-entry := PurchaseEntry { text <=> purchase-cost; enabled: !purchase-busy; edited => { preview-purchase-line(); } accepted => { purchase-mrp-entry.focus(); } }
                                 }
                                 VerticalBox {
                                     preferred-width: 0px;
                                     Text { text: "Actual unit MRP * · ₹"; color: ClinicalPalette.muted; font-size: Type.caption; }
-                                    purchase-mrp-entry := PurchaseEntry { text <=> purchase-mrp; enabled: !purchase-busy; accepted => { purchase-add-line.focus(); } }
+                                    purchase-mrp-entry := PurchaseEntry { text <=> purchase-mrp; enabled: !purchase-busy; accepted => { purchase-tax-rate-entry.focus(); } }
                                 }
                                 VerticalBox {
                                     preferred-width: 0px;
-                                    Text { text: "Line total"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Text { text: "Line total incl. GST"; color: ClinicalPalette.muted; font-size: Type.caption; }
                                     Text { text: purchase-line-total; color: ClinicalPalette.ink; font-family: Type.numeric; }
+                                }
+                            }
+                            HorizontalBox { spacing: Space.sm;
+                                VerticalBox { preferred-width: 0px;
+                                    Text { text: "Purchase GST % * · 0/5/12/18"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    purchase-tax-rate-entry := PurchaseEntry { text <=> purchase-tax-rate; enabled: !purchase-busy; accepted => { purchase-tax-mode-choice.focus(); } }
+                                }
+                                VerticalBox { preferred-width: 0px;
+                                    Text { text: "Tax type"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    purchase-tax-mode-choice := PurchaseChoice { model: ["Intra · CGST+SGST", "Inter · IGST"]; current-index <=> purchase-tax-mode; enabled: !purchase-busy; selected => { purchase-add-line.focus(); } }
                                 }
                                 purchase-add-line := ActionButton { text: "Add line"; enabled: !purchase-busy; clicked => { add-purchase-line(); } }
                             }
                         }
                         Rule {}
-                        SectionHead { title: "Bill lines"; meta: "Landed cost · money right-aligned"; }
+                        SectionHead { title: "Bill lines"; meta: "Taxable cost · money right-aligned"; }
                         GridHeader { HorizontalLayout { spacing: 0px;
                             GridCell { text: "Medicine"; strong: true; horizontal-stretch: 1; }
                             GridCell { text: "Receipt detail"; strong: true; width: 290px; }
@@ -4119,6 +4948,20 @@ export component MainWindow inherits Window {
                             Entry { text <=> customer-address-input; placeholder-text: "Street, area, city"; }
                             Text { text: "GSTIN · optional"; color: ClinicalPalette.muted; font-size: Type.caption; }
                             Entry { text <=> customer-gstin-input; placeholder-text: "15 characters"; }
+                            HorizontalBox { spacing: 8px;
+                                VerticalBox { spacing: 4px; horizontal-stretch: 1;
+                                    Text { text: "Account type"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Choice { model: ["Retail", "Wholesale"]; current-index <=> customer-kind-index; }
+                                }
+                                VerticalBox { spacing: 4px; horizontal-stretch: 1;
+                                    Text { text: "Trade discount %"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Entry { text <=> customer-trade-input; placeholder-text: "0"; enabled: customer-kind-index == 1; }
+                                }
+                            }
+                            Text { text: "Credit limit ₹ · blank means no limit"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> customer-credit-limit-input; placeholder-text: "e.g. 50000"; }
+                            Text { text: "Wholesale minimum bill ₹ · blank means none"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                            Entry { text <=> customer-minimum-input; placeholder-text: "e.g. 1000"; }
                             ActionButton {
                                 text: I18n.tr("Save customer", "சேமி");
                                 primary: true;
@@ -4128,7 +4971,11 @@ export component MainWindow inherits Window {
                                         customer-name-input,
                                         customer-phone-input,
                                         customer-address-input,
-                                        customer-gstin-input
+                                        customer-gstin-input,
+                                        customer-kind-index,
+                                        customer-trade-input,
+                                        customer-credit-limit-input,
+                                        customer-minimum-input
                                     );
                                 }
                             }
@@ -4141,6 +4988,10 @@ export component MainWindow inherits Window {
                                     customer-phone-input = "";
                                     customer-address-input = "";
                                     customer-gstin-input = "";
+                                    customer-kind-index = 0;
+                                    customer-trade-input = "";
+                                    customer-credit-limit-input = "";
+                                    customer-minimum-input = "";
                                     customer-payment-amount = "";
                                     customer-payment-note = "";
                                     customer-notice = "";

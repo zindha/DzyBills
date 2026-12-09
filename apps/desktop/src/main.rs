@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -10,23 +11,26 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use dzybills_bridge::{BridgeConfig, BridgeHandle, MobileDevice, start_bridge};
 use dzybills_domain::{
-    BranchDraft, BusinessDate, CashReconciliation, CrossBranchReport, CustomerDraft, DayBookEntry,
-    DrugSchedule, ExpenseCategory, ExpenseDraft, ExpenseMode, InvoiceDraft, Label,
+    BranchDraft, BusinessDate, CashReconciliation, CrossBranchReport, CustomerDraft, CustomerKind,
+    DayBookEntry, DoctorDraft, DoctorPayoutDraft, DoctorPayoutMode, DoctorRecord, DrugSchedule,
+    ExpenseCategory, ExpenseDraft, ExpenseMode, InvoiceDraft, Label, LabelFormat,
     MEDICINE_CSV_HEADER, MedicineDraft, Money, OfferDraft, OfferKind, OfferRecord, OnboardingDraft,
     PackConfiguration, PaymentMode, Permission, PrescriptionSheet, PrintOutput, PrintSettings,
     PurchaseBillDraft, PurchaseOrderDraft, PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt,
     ReceiptLine, RegisterEntry, ReportFilter, Role, SaleLineDraft, SignatureMethod,
-    StockAuditDraft, StockAuditLineDraft, StockReceipt, SupplierDraft, SupplierPaymentDraft,
-    SupplierPaymentMode, SyncConflict, SyncConflictResolution, TerminalDraft, UserDraft,
-    parse_medicine_csv, permits_any, render_label_svg, render_prescription_sheet,
-    render_receipt_escpos, render_receipt_with_options,
+    StockAuditDraft, StockAuditLineDraft, StockReceipt, StockTransferDraft, StockTransferLineDraft,
+    StockTransferStatus, SupplierDraft, SupplierPaymentDraft, SupplierPaymentMode, SyncConflict,
+    SyncConflictResolution, TerminalDraft, UserDraft, generate_eway_bill, parse_gstr2,
+    parse_medicine_csv, permits_any, render_label_svg, render_label_tspl, render_label_zpl,
+    render_prescription_sheet, render_receipt_escpos, render_receipt_with_options,
 };
 use dzybills_storage::{
     ActiveBranch, AuditEntry, AuditFilter, BranchRecord, CompletedInvoice, CustomerOutstanding,
-    Database, GstReport, InvoiceDetail, InvoiceDetailLine, LedgerDay, MedicineRecord,
-    MobileBillUpload, MobileCartAddition, PharmacistRecord, PrescriptionRecord,
-    PurchaseOrderRecord, Quote, StockAuditRecord, StorageError, SupplierRecord, UserRecord,
-    audit_entries_csv, gst_report_csv, reports_csv,
+    Database, EwayPortalConfig, GstReport, Gstr2Reconciliation, Gstr9cInput, InvoiceDetail,
+    InvoiceDetailLine, IrpPortalConfig, LedgerDay, MedicineRecord, MobileBillUpload,
+    MobileCartAddition, MrpHistoryRecord, PharmacistRecord, PrescriptionRecord,
+    PurchaseOrderRecord, Quote, StockAuditRecord, StockTransferRecord, StorageError,
+    SupplierRecord, UserRecord, audit_entries_csv, gst_report_csv, gstr2_csv, reports_csv,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
@@ -37,6 +41,13 @@ mod remote_ui;
 mod ui_support;
 
 slint::include_modules!();
+
+#[derive(Clone, PartialEq, Eq)]
+struct TransferCartLine {
+    medicine_id: String,
+    name: String,
+    units: i64,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 struct CartLine {
@@ -103,6 +114,11 @@ fn main() -> Result<()> {
     let branches: Rc<RefCell<Vec<BranchRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let customers: Rc<RefCell<Vec<CustomerOutstanding>>> = Rc::new(RefCell::new(Vec::new()));
     let offers: Rc<RefCell<Vec<OfferRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let doctors: Rc<RefCell<Vec<DoctorRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let billing_doctors: Rc<RefCell<Vec<DoctorRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let stock_transfers: Rc<RefCell<Vec<StockTransferRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let transfer_branches: Rc<RefCell<Vec<BranchRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let transfer_cart: Rc<RefCell<Vec<TransferCartLine>>> = Rc::new(RefCell::new(Vec::new()));
     let billing_customers: Rc<RefCell<Vec<CustomerOutstanding>>> =
         Rc::new(RefCell::new(Vec::new()));
     let sync_conflicts: Rc<RefCell<Vec<SyncConflict>>> = Rc::new(RefCell::new(Vec::new()));
@@ -402,7 +418,10 @@ fn main() -> Result<()> {
               barcode,
               units_per_strip,
               strips_per_box,
-              reorder_level| {
+              reorder_level,
+              rack,
+              bin,
+              ptr| {
             let attempt = (|| -> Result<MedicineDraft, String> {
                 Ok(MedicineDraft {
                     name: name.to_string(),
@@ -433,7 +452,23 @@ fn main() -> Result<()> {
                 }
             };
 
-            match callback_runtime.block_on(callback_database.create_medicine(&draft)) {
+            let ptr = if ptr.trim().is_empty() {
+                None
+            } else {
+                match Money::parse_rupees(ptr.trim()) {
+                    Ok(value) => Some(value),
+                    Err(_) => {
+                        window.set_error_message("PTR must be a rupee amount.".into());
+                        return;
+                    }
+                }
+            };
+            match callback_runtime.block_on(callback_database.create_medicine_with_terms(
+                &draft,
+                optional_text(&rack).as_deref(),
+                optional_text(&bin).as_deref(),
+                ptr,
+            )) {
                 Ok(_) => {
                     window.set_error_message("".into());
                     window.set_status_message(
@@ -553,6 +588,425 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_medicines = Rc::clone(&medicines);
+    let callback_user = Rc::clone(&session_user);
+    window.on_save_location(move |rack, bin, ptr| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_inventory_detail_loaded() {
+            window.set_error_message("Select a medicine before saving its location.".into());
+            return;
+        }
+        let Some(medicine) = usize::try_from(window.get_inventory_medicine_index())
+            .ok()
+            .and_then(|index| callback_medicines.borrow().get(index).cloned())
+        else {
+            window.set_error_message("Select a medicine before saving its location.".into());
+            return;
+        };
+        let actor = callback_user.borrow().clone();
+        let rack = optional_text(&rack);
+        let bin = optional_text(&bin);
+        let ptr = if ptr.trim().is_empty() {
+            None
+        } else {
+            match Money::parse_rupees(ptr.trim()) {
+                Ok(value) => Some(value),
+                Err(_) => {
+                    window.set_error_message("PTR must be a rupee amount.".into());
+                    return;
+                }
+            }
+        };
+        match callback_runtime.block_on(callback_database.update_medicine_terms(
+            &medicine.id,
+            rack.as_deref(),
+            bin.as_deref(),
+            ptr,
+            actor.as_deref(),
+        )) {
+            Ok(()) => {
+                window.set_error_message("".into());
+                window.set_status_message(format!("Location saved for {}.", medicine.name).into());
+                if let Err(message) = refresh_inventory(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_medicines,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_error_message(inventory_error_message(&error).into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_medicines = Rc::clone(&medicines);
+    window.on_load_medicine_detail(move |index| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(medicine) = usize::try_from(index)
+            .ok()
+            .and_then(|index| callback_medicines.borrow().get(index).cloned())
+        else {
+            clear_medicine_detail(&window);
+            return;
+        };
+        apply_medicine_detail(&window, &callback_database, &callback_runtime, &medicine);
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_medicines = Rc::clone(&medicines);
+    window.on_load_medicine_detail_by_name(move |name| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let medicine = callback_medicines
+            .borrow()
+            .iter()
+            .find(|medicine| medicine_choice(medicine) == name.as_str())
+            .cloned();
+        match medicine {
+            Some(medicine) => {
+                apply_medicine_detail(&window, &callback_database, &callback_runtime, &medicine)
+            }
+            None => clear_medicine_detail(&window),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_transfers = Rc::clone(&stock_transfers);
+    let callback_transfer_branches = Rc::clone(&transfer_branches);
+    window.on_load_transfers(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_inventory() {
+            return;
+        }
+        if let Err(message) = refresh_stock_transfers(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &callback_transfers,
+            &callback_transfer_branches,
+        ) {
+            window.set_error_message(message.into());
+        } else {
+            window.set_error_message("".into());
+            window.set_transfer_selection(-1);
+            window.set_transfer_items(ModelRc::new(VecModel::from(
+                Vec::<StockTransferItemView>::new(),
+            )));
+            window.set_transfer_items_label("Select a transfer.".into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_transfers = Rc::clone(&stock_transfers);
+    window.on_select_transfer(move |index| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(record) = usize::try_from(index)
+            .ok()
+            .and_then(|index| callback_transfers.borrow().get(index).cloned())
+        else {
+            window.set_transfer_selection(-1);
+            return;
+        };
+        window.set_transfer_selection(i32::try_from(index).unwrap_or(-1));
+        let status = StockTransferStatus::from_code(&record.status_code)
+            .map_or(record.status_code.as_str(), |status| status.label());
+        window.set_transfer_items_label(
+            format!(
+                "{} · {} → {} · {}",
+                record.transfer_number, record.from_branch_name, record.to_branch_name, status
+            )
+            .into(),
+        );
+        match callback_runtime.block_on(callback_database.stock_transfer_items(&record.id)) {
+            Ok(items) => {
+                let views = items
+                    .into_iter()
+                    .map(|item| StockTransferItemView {
+                        medicine: item.medicine_name.into(),
+                        batch: item.batch_number.into(),
+                        expiry: item.expiry.into(),
+                        units: item.units.to_string().into(),
+                    })
+                    .collect::<Vec<_>>();
+                window.set_transfer_items(ModelRc::new(VecModel::from(views)));
+                window.set_error_message("".into());
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_medicines = Rc::clone(&medicines);
+    let callback_transfer_cart = Rc::clone(&transfer_cart);
+    window.on_add_transfer_line(move |index, units| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(medicine) = usize::try_from(index)
+            .ok()
+            .and_then(|index| callback_medicines.borrow().get(index).cloned())
+        else {
+            window.set_transfer_notice("Choose a medicine.".into());
+            window.set_transfer_error("1".into());
+            return;
+        };
+        let units = match parse_count(&units, "Transfer units") {
+            Ok(units) if units > 0 => units,
+            Ok(_) => {
+                window.set_transfer_notice("Transfer units must be greater than zero.".into());
+                window.set_transfer_error("1".into());
+                return;
+            }
+            Err(message) => {
+                window.set_transfer_notice(message.into());
+                window.set_transfer_error("1".into());
+                return;
+            }
+        };
+        {
+            let mut cart = callback_transfer_cart.borrow_mut();
+            if let Some(line) = cart.iter_mut().find(|line| line.medicine_id == medicine.id) {
+                line.units = match line.units.checked_add(units) {
+                    Some(total) => total,
+                    None => {
+                        window.set_transfer_notice("Transfer units overflowed.".into());
+                        window.set_transfer_error("1".into());
+                        return;
+                    }
+                };
+            } else {
+                cart.push(TransferCartLine {
+                    medicine_id: medicine.id,
+                    name: medicine.name,
+                    units,
+                });
+            }
+        }
+        apply_transfer_cart(&window, &callback_transfer_cart.borrow());
+        window.set_transfer_units("".into());
+        window.set_transfer_notice("".into());
+        window.set_transfer_error("".into());
+    });
+
+    let weak_window = window.as_weak();
+    let callback_transfer_cart = Rc::clone(&transfer_cart);
+    window.on_remove_transfer_line(move |index| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if let Ok(index) = usize::try_from(index) {
+            let mut cart = callback_transfer_cart.borrow_mut();
+            if index < cart.len() {
+                cart.remove(index);
+            }
+        }
+        apply_transfer_cart(&window, &callback_transfer_cart.borrow());
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    let callback_transfers = Rc::clone(&stock_transfers);
+    let callback_transfer_branches = Rc::clone(&transfer_branches);
+    let callback_transfer_cart = Rc::clone(&transfer_cart);
+    let callback_medicines = Rc::clone(&medicines);
+    window.on_send_transfer(move |destination, notes| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(branch) = usize::try_from(destination)
+            .ok()
+            .and_then(|index| callback_transfer_branches.borrow().get(index).cloned())
+        else {
+            window.set_transfer_notice("Choose a destination branch.".into());
+            window.set_transfer_error("1".into());
+            return;
+        };
+        let cart = callback_transfer_cart.borrow().clone();
+        if cart.is_empty() {
+            window.set_transfer_notice("Add at least one medicine.".into());
+            window.set_transfer_error("1".into());
+            return;
+        }
+        let draft = StockTransferDraft {
+            to_branch_id: branch.id,
+            notes: optional_text(&notes),
+            lines: cart
+                .iter()
+                .map(|line| StockTransferLineDraft {
+                    medicine_id: line.medicine_id.clone(),
+                    units: line.units,
+                })
+                .collect(),
+        };
+        let actor = callback_user.borrow().clone();
+        match callback_runtime
+            .block_on(callback_database.send_stock_transfer(&draft, actor.as_deref()))
+        {
+            Ok(_) => {
+                callback_transfer_cart.borrow_mut().clear();
+                apply_transfer_cart(&window, &callback_transfer_cart.borrow());
+                window.set_transfer_notes("".into());
+                window.set_transfer_notice("Transfer sent and stock deducted.".into());
+                window.set_transfer_error("".into());
+                if let Err(message) = refresh_inventory(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_medicines,
+                ) {
+                    window.set_error_message(message.into());
+                }
+                if let Err(message) = refresh_stock_transfers(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_transfers,
+                    &callback_transfer_branches,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => {
+                window.set_transfer_notice(error.to_string().into());
+                window.set_transfer_error("1".into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    let callback_transfers = Rc::clone(&stock_transfers);
+    let callback_transfer_branches = Rc::clone(&transfer_branches);
+    let callback_medicines = Rc::clone(&medicines);
+    window.on_receive_transfer(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(record) = usize::try_from(window.get_transfer_selection())
+            .ok()
+            .and_then(|index| callback_transfers.borrow().get(index).cloned())
+        else {
+            window.set_transfer_notice("Select an incoming transfer first.".into());
+            window.set_transfer_error("1".into());
+            return;
+        };
+        let actor = callback_user.borrow().clone();
+        match callback_runtime
+            .block_on(callback_database.receive_stock_transfer(&record.id, actor.as_deref()))
+        {
+            Ok(()) => {
+                window.set_transfer_notice(
+                    format!("{} received into this branch.", record.transfer_number).into(),
+                );
+                window.set_transfer_error("".into());
+                if let Err(message) = refresh_inventory(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_medicines,
+                ) {
+                    window.set_error_message(message.into());
+                }
+                if let Err(message) = refresh_stock_transfers(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_transfers,
+                    &callback_transfer_branches,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => {
+                window.set_transfer_notice(error.to_string().into());
+                window.set_transfer_error("1".into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    let callback_transfers = Rc::clone(&stock_transfers);
+    let callback_transfer_branches = Rc::clone(&transfer_branches);
+    let callback_medicines = Rc::clone(&medicines);
+    window.on_cancel_transfer(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(record) = usize::try_from(window.get_transfer_selection())
+            .ok()
+            .and_then(|index| callback_transfers.borrow().get(index).cloned())
+        else {
+            window.set_transfer_notice("Select an outgoing transfer first.".into());
+            window.set_transfer_error("1".into());
+            return;
+        };
+        let actor = callback_user.borrow().clone();
+        match callback_runtime
+            .block_on(callback_database.cancel_stock_transfer(&record.id, actor.as_deref()))
+        {
+            Ok(()) => {
+                window.set_transfer_notice(
+                    format!(
+                        "{} cancelled; source lots restored.",
+                        record.transfer_number
+                    )
+                    .into(),
+                );
+                window.set_transfer_error("".into());
+                if let Err(message) = refresh_inventory(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_medicines,
+                ) {
+                    window.set_error_message(message.into());
+                }
+                if let Err(message) = refresh_stock_transfers(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_transfers,
+                    &callback_transfer_branches,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => {
+                window.set_transfer_notice(error.to_string().into());
+                window.set_transfer_error("1".into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
     window.on_find_barcode(move |barcode| {
         let Some(window) = weak_window.upgrade() else {
             return;
@@ -621,7 +1075,8 @@ fn main() -> Result<()> {
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
     let callback_bill = Rc::clone(&bill_lines);
-    window.on_add_bill_medicine(move |medicine_id, units| {
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    window.on_add_bill_medicine(move |medicine_id, units, qty_mode| {
         let Some(window) = weak_window.upgrade() else {
             return false;
         };
@@ -639,11 +1094,21 @@ fn main() -> Result<()> {
         };
 
         let current = callback_bill.borrow().clone();
+        let customer_id = usize::try_from(window.get_billing_customer_index())
+            .ok()
+            .and_then(|index| {
+                callback_billing_customers
+                    .borrow()
+                    .get(index)
+                    .map(|customer| customer.customer_id.clone())
+            });
         match callback_runtime.block_on(prepare_bill_addition_by_id(
             &callback_database,
             &current,
             &medicine_id,
             units,
+            customer_id.as_deref(),
+            qty_mode,
         )) {
             Ok((candidate, quote, name)) => {
                 window.set_bill_selected_line(
@@ -672,7 +1137,7 @@ fn main() -> Result<()> {
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
     let callback_user = Rc::clone(&session_user);
-    window.on_add_bill_line(move |query, units| {
+    window.on_add_bill_line(move |query, units, qty_mode| {
         let Some(window) = weak_window.upgrade() else {
             return false;
         };
@@ -703,7 +1168,11 @@ fn main() -> Result<()> {
                 });
                 let choice = ui_support::billing_search_choice(&query, &results, selected);
                 if let Some(index) = choice {
-                    window.invoke_add_bill_medicine(results[index].id.clone().into(), units)
+                    window.invoke_add_bill_medicine(
+                        results[index].id.clone().into(),
+                        units,
+                        qty_mode,
+                    )
                 } else {
                     window.set_error_message("".into());
                     window.set_status_message("".into());
@@ -739,6 +1208,7 @@ fn main() -> Result<()> {
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
     let callback_bill = Rc::clone(&bill_lines);
+    let callback_billing_customers = Rc::clone(&billing_customers);
     window.on_apply_bill_discount(move |index, percent| {
         let Some(window) = weak_window.upgrade() else {
             return;
@@ -754,8 +1224,19 @@ fn main() -> Result<()> {
                 .and_then(|index| candidate.get_mut(index))
                 .ok_or_else(|| "Select a bill line before editing its discount.".to_owned())?;
             line.discount_bp = discount_bp;
+            let customer_id = usize::try_from(window.get_billing_customer_index())
+                .ok()
+                .and_then(|index| {
+                    callback_billing_customers
+                        .borrow()
+                        .get(index)
+                        .map(|customer| customer.customer_id.clone())
+                });
             let quote = callback_runtime
-                .block_on(callback_database.quote_invoice(&cart_draft(&candidate)))
+                .block_on(
+                    callback_database
+                        .quote_invoice(&cart_draft(&candidate, customer_id.as_deref())),
+                )
                 .map_err(|error| invoice_error_message(&error).to_owned())?;
             Ok::<_, String>((candidate, quote))
         })();
@@ -793,6 +1274,7 @@ fn main() -> Result<()> {
     let callback_user = Rc::clone(&session_user);
     let callback_last_invoice = Rc::clone(&last_invoice);
     let callback_billing_customers = Rc::clone(&billing_customers);
+    let callback_billing_doctors = Rc::clone(&billing_doctors);
     let callback_customers = Rc::clone(&customers);
     window.on_complete_bill(
         move |customer_name,
@@ -858,6 +1340,16 @@ fn main() -> Result<()> {
             let loyalty_points = loyalty_points
                 .min(balance)
                 .min(i64::from(window.get_bill_subtotal_paise().max(0)) / 100);
+            let doctor_id = usize::try_from(window.get_billing_doctor_index())
+                .ok()
+                .filter(|index| *index > 0)
+                .and_then(|index| {
+                    callback_billing_doctors
+                        .borrow()
+                        .get(index - 1)
+                        .map(|doctor| doctor.id.clone())
+                });
+            let place_of_supply = optional_text(&window.get_bill_place_of_supply());
             let draft = InvoiceDraft {
                 customer_id,
                 customer_name: optional_text(&customer_name),
@@ -878,11 +1370,23 @@ fn main() -> Result<()> {
             };
             let actor = callback_user.borrow().clone();
 
-            match callback_runtime.block_on(callback_database.create_invoice_with_loyalty(
-                &draft,
-                loyalty_points,
-                actor.as_deref(),
-            )) {
+            let result = if let Some(doctor_id) = doctor_id.as_deref() {
+                callback_runtime.block_on(callback_database.create_invoice_with_doctor_and_place(
+                    &draft,
+                    doctor_id,
+                    loyalty_points,
+                    place_of_supply.as_deref(),
+                    actor.as_deref(),
+                ))
+            } else {
+                callback_runtime.block_on(callback_database.create_invoice_with_loyalty_and_place(
+                    &draft,
+                    loyalty_points,
+                    place_of_supply.as_deref(),
+                    actor.as_deref(),
+                ))
+            };
+            match result {
                 Ok(completed) => {
                     window.set_error_message("".into());
                     window.set_has_last_bill(true);
@@ -905,6 +1409,7 @@ fn main() -> Result<()> {
                     clear_bill_display(&window);
                     window.set_billing_customer_query("".into());
                     window.set_billing_customer_index(-1);
+                    window.set_billing_doctor_index(0);
                     window.set_billing_customer_choices(ModelRc::new(VecModel::from(Vec::<
                         slint::SharedString,
                     >::new(
@@ -1770,11 +2275,9 @@ fn main() -> Result<()> {
         };
 
         match print_label(&callback_database, &callback_runtime, &medicine) {
-            Ok(path) => {
+            Ok(message) => {
                 window.set_error_message("".into());
-                window.set_status_message(
-                    format!("Barcode label saved to {} and opened.", path.display()).into(),
-                );
+                window.set_status_message(message.into());
             }
             Err(message) => {
                 window.set_status_message("".into());
@@ -1816,6 +2319,785 @@ fn main() -> Result<()> {
                 window.set_status_message("".into());
                 window.set_error_message(message.into());
             }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_export_gstr1(move |from, to| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let from = match resolve_date(&callback_database, &callback_runtime, &from) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        let to = match resolve_date(&callback_database, &callback_runtime, &to) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        match callback_runtime.block_on(callback_database.gstr1_report(from, to)) {
+            Ok(report) => {
+                let stem = format!(
+                    "gstr1-{}-to-{}",
+                    safe_file_name(&report.from),
+                    safe_file_name(&report.to)
+                );
+                let json = write_file("exports", &format!("{stem}.json"), &report.json());
+                let csv = write_file("exports", &format!("{stem}.csv"), &report.csv());
+                match (json, csv) {
+                    (Ok(json), Ok(csv)) => {
+                        window.set_error_message("".into());
+                        window.set_status_message(
+                            format!("GSTR-1 saved: {} and {}.", json.display(), csv.display())
+                                .into(),
+                        );
+                    }
+                    (Err(message), _) | (_, Err(message)) => {
+                        window.set_error_message(message.into());
+                    }
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_export_gstr3b(move |from, to| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let from = match resolve_date(&callback_database, &callback_runtime, &from) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        let to = match resolve_date(&callback_database, &callback_runtime, &to) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        match callback_runtime.block_on(callback_database.gstr3b_report(from, to)) {
+            Ok(report) => {
+                let stem = format!("gstr3b-{}", safe_file_name(&report.period));
+                let json = write_file("exports", &format!("{stem}.json"), &report.json());
+                let csv = write_file("exports", &format!("{stem}.csv"), &report.csv());
+                match (json, csv) {
+                    (Ok(json), Ok(csv)) => {
+                        window.set_error_message("".into());
+                        window.set_status_message(
+                            format!(
+                                "GSTR-3B outward summary saved: {} and {}.",
+                                json.display(),
+                                csv.display()
+                            )
+                            .into(),
+                        );
+                    }
+                    (Err(message), _) | (_, Err(message)) => {
+                        window.set_error_message(message.into());
+                    }
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_save_gstr9c(
+        move |from, to, turnover, cgst, sgst, igst, itc_cgst, itc_sgst, itc_igst| {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+            let from = match resolve_date(&callback_database, &callback_runtime, &from) {
+                Ok(date) => date,
+                Err(message) => {
+                    window.set_error_message(message.into());
+                    return;
+                }
+            };
+            let _ = to;
+            let parse = |text: &str| Money::parse_rupees(text).map_err(|error| error.to_string());
+            let input = match (
+                parse(&turnover),
+                parse(&cgst),
+                parse(&sgst),
+                parse(&igst),
+                parse(&itc_cgst),
+                parse(&itc_sgst),
+                parse(&itc_igst),
+            ) {
+                (
+                    Ok(turnover),
+                    Ok(cgst),
+                    Ok(sgst),
+                    Ok(igst),
+                    Ok(itc_cgst),
+                    Ok(itc_sgst),
+                    Ok(itc_igst),
+                ) => Gstr9cInput {
+                    turnover,
+                    cgst,
+                    sgst,
+                    igst,
+                    itc_cgst,
+                    itc_sgst,
+                    itc_igst,
+                },
+                _ => {
+                    window.set_error_message(
+                        "GSTR-9C audited values must be non-negative rupees.".into(),
+                    );
+                    return;
+                }
+            };
+            let financial_year =
+                dzybills_domain::fiscal_year_label(dzybills_domain::fiscal_year_start(from));
+            match callback_runtime.block_on(callback_database.save_gstr9c_inputs(
+                &financial_year,
+                input,
+                callback_user.borrow().as_deref(),
+            )) {
+                Ok(()) => {
+                    window.set_error_message("".into());
+                    window.set_status_message(
+                        format!("GSTR-9C audited inputs saved for FY {financial_year}.").into(),
+                    );
+                }
+                Err(error) => window.set_error_message(error.to_string().into()),
+            }
+        },
+    );
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_export_gstr9c(move |from, to| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let from = match resolve_date(&callback_database, &callback_runtime, &from) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        let to = match resolve_date(&callback_database, &callback_runtime, &to) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        match callback_runtime.block_on(callback_database.gstr9c_report(
+            from,
+            to,
+            callback_user.borrow().as_deref(),
+        )) {
+            Ok(report) => {
+                let stem = format!("gstr9c-{}", safe_file_name(&report.financial_year));
+                let json = write_file("exports", &format!("{stem}.json"), &report.json());
+                let csv = write_file("exports", &format!("{stem}.csv"), &report.csv());
+                match (json, csv) {
+                    (Ok(json), Ok(csv)) => {
+                        window.set_error_message("".into());
+                        window.set_status_message(
+                            format!(
+                                "GSTR-9C FY {} working reconciliation saved: {} and {}.",
+                                report.financial_year,
+                                json.display(),
+                                csv.display()
+                            )
+                            .into(),
+                        );
+                    }
+                    (Err(message), _) | (_, Err(message)) => {
+                        window.set_error_message(message.into())
+                    }
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_export_gstr9(move |from, to| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let from = match resolve_date(&callback_database, &callback_runtime, &from) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        let to = match resolve_date(&callback_database, &callback_runtime, &to) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        match callback_runtime.block_on(callback_database.gstr9_report(from, to)) {
+            Ok(report) => {
+                let stem = format!("gstr9-{}", safe_file_name(&report.financial_year));
+                let json = write_file("exports", &format!("{stem}.json"), &report.json());
+                let csv = write_file("exports", &format!("{stem}.csv"), &report.csv());
+                match (json, csv) {
+                    (Ok(json), Ok(csv)) => {
+                        window.set_error_message("".into());
+                        window.set_status_message(
+                            format!(
+                                "GSTR-9 FY {} working summary saved: {} and {}.",
+                                report.financial_year,
+                                json.display(),
+                                csv.display()
+                            )
+                            .into(),
+                        );
+                    }
+                    (Err(message), _) | (_, Err(message)) => {
+                        window.set_error_message(message.into());
+                    }
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_save_irp_portal(move |endpoint, token| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let config = IrpPortalConfig {
+            endpoint: endpoint.trim().to_owned(),
+            token: token.trim().to_owned(),
+        };
+        match callback_runtime.block_on(
+            callback_database.save_irp_portal_config(&config, callback_user.borrow().as_deref()),
+        ) {
+            Ok(()) => {
+                window.set_irp_status("IRP configuration saved.".into());
+                window.set_error_message("".into());
+            }
+            Err(error) => window.set_irp_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_cancel_einvoice(move |invoice_number, reason_code, remark| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        let Ok(reason_code) = reason_code.trim().parse::<i64>() else {
+            window.set_irp_status("Cancel reason must be 1-4.".into());
+            return;
+        };
+        match callback_runtime.block_on(callback_database.cancel_einvoice(
+            &invoice_number,
+            reason_code,
+            Some(remark.trim()),
+            callback_user.borrow().as_deref(),
+        )) {
+            Ok(message) => {
+                window.set_error_message("".into());
+                window.set_irp_status(message.into());
+            }
+            Err(error) => window.set_irp_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_submit_einvoice(move |invoice_number| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        if invoice_number.is_empty() {
+            window.set_irp_status("Enter a completed B2B invoice number.".into());
+            return;
+        }
+        match callback_runtime.block_on(
+            callback_database.submit_einvoice(&invoice_number, callback_user.borrow().as_deref()),
+        ) {
+            Ok(submission) => {
+                let message = if submission.status == "submitted" {
+                    format!(
+                        "Submitted · IRN {}{}{}",
+                        submission.irn.unwrap_or_default(),
+                        submission
+                            .ack_no
+                            .map(|ack| format!(" · ack {ack}"))
+                            .unwrap_or_default(),
+                        submission
+                            .ack_date
+                            .map(|date| format!(" · {date}"))
+                            .unwrap_or_default()
+                    )
+                } else {
+                    format!(
+                        "IRP submission failed: {}",
+                        submission.message.unwrap_or_default()
+                    )
+                };
+                window.set_irp_status(message.into());
+            }
+            Err(error) => window.set_irp_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_export_irp_qr(move |invoice_number| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        match callback_runtime.block_on(callback_database.irp_submission(invoice_number.trim())) {
+            Ok(Some(submission)) => match submission.signed_qr {
+                Some(qr) => match signed_qr_svg(&qr) {
+                    Ok(svg) => {
+                        let file_name =
+                            format!("irp-qr-{}.svg", safe_file_name(invoice_number.trim()));
+                        match write_file("exports", &file_name, &svg) {
+                            Ok(path) => window.set_irp_status(
+                                format!("Signed QR saved to {}.", path.display()).into(),
+                            ),
+                            Err(message) => window.set_irp_status(message.into()),
+                        }
+                    }
+                    Err(message) => window.set_irp_status(message.into()),
+                },
+                None => window.set_irp_status("No signed QR is stored for that invoice.".into()),
+            },
+            Ok(None) => window.set_irp_status("No IRP submission for that invoice.".into()),
+            Err(error) => window.set_irp_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_save_eway_portal(move |endpoint, token| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let config = EwayPortalConfig {
+            endpoint: endpoint.trim().to_owned(),
+            token: token.trim().to_owned(),
+        };
+        match callback_runtime.block_on(
+            callback_database.save_eway_portal_config(&config, callback_user.borrow().as_deref()),
+        ) {
+            Ok(()) => {
+                window.set_eway_submit_status("E-way portal configuration saved.".into());
+                window.set_error_message("".into());
+            }
+            Err(error) => window.set_eway_submit_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_submit_eway(move |invoice_number| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        if invoice_number.is_empty() {
+            window.set_eway_submit_status("Enter a completed invoice number.".into());
+            return;
+        }
+        match callback_runtime.block_on(
+            callback_database.submit_eway_bill(&invoice_number, callback_user.borrow().as_deref()),
+        ) {
+            Ok(submission) => {
+                let message = if submission.status == "submitted" {
+                    format!(
+                        "Submitted · e-way bill {}{}",
+                        submission.eway_bill_no.unwrap_or_default(),
+                        submission
+                            .valid_upto
+                            .map(|valid| format!(" · valid to {valid}"))
+                            .unwrap_or_default()
+                    )
+                } else {
+                    format!(
+                        "Submission failed: {}",
+                        submission.message.unwrap_or_default()
+                    )
+                };
+                window.set_eway_submit_status(message.into());
+            }
+            Err(error) => window.set_eway_submit_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_cancel_eway(move |invoice_number, reason_code, remark| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        let Ok(reason_code) = reason_code.trim().parse::<i64>() else {
+            window.set_eway_submit_status("Cancel reason must be 1-4.".into());
+            return;
+        };
+        if invoice_number.is_empty() {
+            window.set_eway_submit_status("Enter a completed invoice number.".into());
+            return;
+        }
+        match callback_runtime.block_on(callback_database.cancel_eway_bill(
+            &invoice_number,
+            reason_code,
+            Some(remark.trim()),
+            callback_user.borrow().as_deref(),
+        )) {
+            Ok(action) => window.set_eway_submit_status(
+                if action.status == "submitted" {
+                    "E-way bill cancelled.".to_owned()
+                } else {
+                    format!("Cancel failed: {}", action.message.unwrap_or_default())
+                }
+                .into(),
+            ),
+            Err(error) => window.set_eway_submit_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_update_eway_vehicle(move |invoice_number| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        if invoice_number.is_empty() {
+            window.set_eway_submit_status("Enter a completed invoice number.".into());
+            return;
+        }
+        match callback_runtime.block_on(
+            callback_database
+                .update_eway_vehicle(&invoice_number, callback_user.borrow().as_deref()),
+        ) {
+            Ok(action) => window.set_eway_submit_status(
+                if action.status == "submitted" {
+                    "Part B vehicle updated.".to_owned()
+                } else {
+                    format!("Update failed: {}", action.message.unwrap_or_default())
+                }
+                .into(),
+            ),
+            Err(error) => window.set_eway_submit_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_load_eway(move |invoice_number| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        if invoice_number.is_empty() {
+            window.set_eway_status("Enter a completed invoice number.".into());
+            return;
+        }
+        match callback_runtime.block_on(callback_database.eway_transport(&invoice_number)) {
+            Ok(Some(transport)) => {
+                window.set_eway_transporter_id(transport.transporter_id.unwrap_or_default().into());
+                window.set_eway_vehicle(transport.vehicle_number.into());
+                window.set_eway_distance(transport.distance_km.to_string().into());
+                window.set_eway_doc_number(
+                    transport
+                        .transport_document_number
+                        .unwrap_or_default()
+                        .into(),
+                );
+                window.set_eway_doc_date(
+                    transport
+                        .transport_document_date
+                        .map(|date| date.to_iso())
+                        .unwrap_or_default()
+                        .into(),
+                );
+                window.set_eway_status("Saved Part B transport loaded.".into());
+            }
+            Ok(None) => {
+                window.set_eway_status("No saved Part B transport for that invoice.".into())
+            }
+            Err(error) => window.set_eway_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_generate_eway(move |invoice_number| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        if invoice_number.is_empty() {
+            window.set_eway_status("Enter a completed invoice number.".into());
+            return;
+        }
+        let vehicle = window.get_eway_vehicle().trim().to_owned();
+        let distance_text = window.get_eway_distance().trim().to_owned();
+        let document_number = optional_text(&window.get_eway_doc_number());
+        let document_date_text = window.get_eway_doc_date().trim().to_owned();
+        let document_date = if document_date_text.is_empty() {
+            None
+        } else {
+            match BusinessDate::parse(&document_date_text) {
+                Ok(date) => Some(date),
+                Err(_) => {
+                    window.set_eway_status("Transport document date must be YYYY-MM-DD.".into());
+                    return;
+                }
+            }
+        };
+        if document_number.is_some() != document_date.is_some() {
+            window.set_eway_status(
+                "Enter both the transport document number and date, or neither.".into(),
+            );
+            return;
+        }
+        if document_number.is_some() && vehicle.is_empty() && distance_text.is_empty() {
+            window.set_eway_status(
+                "Enter vehicle number and distance before a transport document.".into(),
+            );
+            return;
+        }
+        let transport = if vehicle.is_empty() && distance_text.is_empty() {
+            None
+        } else if vehicle.is_empty() || distance_text.is_empty() {
+            window.set_eway_status(
+                "Enter both the vehicle number and distance for Part B.".into(),
+            );
+            return;
+        } else {
+            let distance_km = match distance_text.parse::<i64>() {
+                Ok(distance) => distance,
+                Err(_) => {
+                    window.set_eway_status("Distance must be a whole number of km.".into());
+                    return;
+                }
+            };
+            let transport = dzybills_domain::EwayTransport {
+                transporter_id: optional_text(&window.get_eway_transporter_id()),
+                vehicle_number: vehicle,
+                distance_km,
+                transport_document_number: document_number,
+                transport_document_date: document_date,
+            };
+            if let Err(error) = transport.validate() {
+                window.set_eway_status(error.to_string().into());
+                return;
+            }
+            match callback_runtime.block_on(callback_database.save_eway_transport(
+                &invoice_number,
+                &transport,
+                callback_user.borrow().as_deref(),
+            )) {
+                Ok(true) => Some(transport),
+                Ok(false) => {
+                    window.set_eway_status("No completed invoice with that number.".into());
+                    return;
+                }
+                Err(error) => {
+                    window.set_eway_status(error.to_string().into());
+                    return;
+                }
+            }
+        };
+        match callback_runtime.block_on(callback_database.einvoice_data(&invoice_number)) {
+            Ok(Some(data)) => match generate_eway_bill(&data, transport.as_ref()) {
+                Ok(generated) => {
+                    let file_name = format!("eway-{}.json", safe_file_name(&invoice_number));
+                    match write_file("exports", &file_name, &generated.json) {
+                        Ok(path) => {
+                            window.set_error_message("".into());
+                            window.set_eway_status(
+                                format!(
+                                    "E-way bill part-A draft saved {}. Add transporter and vehicle details before filing.",
+                                    path.display()
+                                )
+                                .into(),
+                            );
+                        }
+                        Err(message) => window.set_eway_status(message.into()),
+                    }
+                }
+                Err(error) => window.set_eway_status(error.to_string().into()),
+            },
+            Ok(None) => window.set_eway_status("No completed invoice with that number.".into()),
+            Err(error) => window.set_eway_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_import_gstr2(move |from, to, path| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let from = match resolve_date(&callback_database, &callback_runtime, &from) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_gstr2_status(message.into());
+                return;
+            }
+        };
+        let to = match resolve_date(&callback_database, &callback_runtime, &to) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_gstr2_status(message.into());
+                return;
+            }
+        };
+        match reconcile_gstr2_file(&callback_database, &callback_runtime, from, to, &path) {
+            Ok((report, path)) => {
+                window.set_gstr2_rows(ModelRc::new(VecModel::from(gstr2_rows(&report))));
+                window.set_gstr2_summary(gstr2_summary(&report).into());
+                window.set_gstr2_status(
+                    format!(
+                        "{} · {} rows · {}.",
+                        report.source,
+                        report.rows.len(),
+                        path.display()
+                    )
+                    .into(),
+                );
+                window.set_error_message("".into());
+            }
+            Err(message) => {
+                window.set_gstr2_summary("".into());
+                window.set_gstr2_rows(ModelRc::new(VecModel::from(Vec::new())));
+                window.set_gstr2_status(message.into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_export_gstr2(move |from, to, path| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let from = match resolve_date(&callback_database, &callback_runtime, &from) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_gstr2_status(message.into());
+                return;
+            }
+        };
+        let to = match resolve_date(&callback_database, &callback_runtime, &to) {
+            Ok(date) => date,
+            Err(message) => {
+                window.set_gstr2_status(message.into());
+                return;
+            }
+        };
+        match reconcile_gstr2_file(&callback_database, &callback_runtime, from, to, &path) {
+            Ok((report, _source_path)) => {
+                let file_name = format!(
+                    "gstr2-reconciliation-{}.csv",
+                    safe_file_name(&report.period)
+                );
+                match write_and_open("exports", &file_name, &gstr2_csv(&report)) {
+                    Ok(path) => {
+                        window.set_gstr2_status(
+                            format!("Reconciliation CSV saved to {}.", path.display()).into(),
+                        );
+                        window.set_error_message("".into());
+                    }
+                    Err(message) => window.set_gstr2_status(message.into()),
+                }
+            }
+            Err(message) => window.set_gstr2_status(message.into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_generate_einvoice(move |invoice_number| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let invoice_number = invoice_number.trim().to_owned();
+        if invoice_number.is_empty() {
+            window.set_einvoice_status("Enter a completed invoice number.".into());
+            return;
+        }
+        match callback_runtime.block_on(callback_database.einvoice_data(&invoice_number)) {
+            Ok(Some(data)) => match dzybills_domain::generate_einvoice(&data) {
+                Ok(generated) => {
+                    let file_name = format!("einvoice-{}.json", safe_file_name(&invoice_number));
+                    match write_file("exports", &file_name, &generated.json) {
+                        Ok(path) => {
+                            window.set_error_message("".into());
+                            window.set_einvoice_status(
+                                format!(
+                                    "IRN {} · saved {}. Offline preview only; not filed with the IRP.",
+                                    generated.irn,
+                                    path.display()
+                                )
+                                .into(),
+                            );
+                        }
+                        Err(message) => window.set_einvoice_status(message.into()),
+                    }
+                }
+                Err(error) => window.set_einvoice_status(error.to_string().into()),
+            },
+            Ok(None) => window.set_einvoice_status("No completed invoice with that number.".into()),
+            Err(error) => window.set_einvoice_status(error.to_string().into()),
         }
     });
 
@@ -2017,6 +3299,211 @@ fn main() -> Result<()> {
         if let Ok(date) = callback_runtime.block_on(callback_database.business_date()) {
             window.set_offer_from_input(date.to_iso().into());
             window.set_offer_to_input(date.to_iso().into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_doctors = Rc::clone(&doctors);
+    let callback_billing_doctors = Rc::clone(&billing_doctors);
+    window.on_load_doctors(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        match refresh_doctors(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &callback_doctors,
+            &callback_billing_doctors,
+        ) {
+            Ok(()) => {
+                window.set_error_message("".into());
+                window.invoke_reset_doctor();
+            }
+            Err(message) => window.set_error_message(message.into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_doctors = Rc::clone(&doctors);
+    window.on_select_doctor(move |index| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(record) = usize::try_from(index)
+            .ok()
+            .and_then(|index| callback_doctors.borrow().get(index).cloned())
+        else {
+            window.set_doctor_selection(-1);
+            return;
+        };
+        window.set_doctor_selection(i32::try_from(index).unwrap_or(-1));
+        window.set_doctor_name_input(record.name.into());
+        window.set_doctor_registration_input(record.registration_number.into());
+        window.set_doctor_specialty_input(record.specialty.into());
+        window.set_doctor_phone_input(record.phone.into());
+        window.set_doctor_commission_input(doctor_commission_label(record.commission_bp).into());
+        window.set_doctor_active_input(record.is_active);
+        window.set_doctor_notice("".into());
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_doctors = Rc::clone(&doctors);
+    let callback_billing_doctors = Rc::clone(&billing_doctors);
+    let callback_user = Rc::clone(&session_user);
+    window.on_save_doctor(
+        move |name, registration, specialty, phone, commission, active| {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+            let commission_bp = match ui_support::billing_discount_bp(&commission) {
+                Ok(basis_points) => basis_points,
+                Err(_) => {
+                    window.set_doctor_notice("Enter commission as 0–50%, e.g. 5 or 7.5.".into());
+                    return;
+                }
+            };
+            let draft = DoctorDraft {
+                name: name.to_string(),
+                registration_number: registration.to_string(),
+                specialty: specialty.to_string(),
+                phone: phone.to_string(),
+                commission_bp,
+                is_active: active,
+            };
+            let actor = callback_user.borrow().clone();
+            let selection = window.get_doctor_selection();
+            let result = if selection >= 0 {
+                usize::try_from(selection)
+                    .ok()
+                    .and_then(|index| {
+                        callback_doctors
+                            .borrow()
+                            .get(index)
+                            .map(|doctor| doctor.id.clone())
+                    })
+                    .ok_or_else(|| "Reload the doctor list before saving.".to_owned())
+                    .and_then(|id| {
+                        callback_runtime
+                            .block_on(callback_database.update_doctor(
+                                &id,
+                                &draft,
+                                actor.as_deref(),
+                            ))
+                            .map_err(|error| doctor_error_message(&error))
+                    })
+            } else {
+                callback_runtime
+                    .block_on(callback_database.create_doctor(&draft, actor.as_deref()))
+                    .map(|_| ())
+                    .map_err(|error| doctor_error_message(&error))
+            };
+            match result {
+                Ok(()) => {
+                    window.set_error_message("".into());
+                    window.set_doctor_notice("Doctor saved.".into());
+                    window.set_doctor_selection(-1);
+                    if let Err(message) = refresh_doctors(
+                        &window,
+                        &callback_database,
+                        &callback_runtime,
+                        &callback_doctors,
+                        &callback_billing_doctors,
+                    ) {
+                        window.set_error_message(message.into());
+                    }
+                }
+                Err(message) => window.set_doctor_notice(message.into()),
+            }
+        },
+    );
+
+    let weak_window = window.as_weak();
+    window.on_reset_doctor(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        window.set_doctor_selection(-1);
+        window.set_doctor_name_input("".into());
+        window.set_doctor_registration_input("".into());
+        window.set_doctor_specialty_input("".into());
+        window.set_doctor_phone_input("".into());
+        window.set_doctor_commission_input("".into());
+        window.set_doctor_active_input(true);
+        window.set_doctor_notice("".into());
+        window.set_doctor_payout_amount("".into());
+        window.set_doctor_payout_mode(0);
+        window.set_doctor_payout_reference("".into());
+        window.set_doctor_payout_note("".into());
+        window.set_doctor_payout_notice("".into());
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_doctors = Rc::clone(&doctors);
+    let callback_billing_doctors = Rc::clone(&billing_doctors);
+    let callback_user = Rc::clone(&session_user);
+    window.on_pay_doctor(move |amount, mode_index, reference, note| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(doctor_id) = usize::try_from(window.get_doctor_selection())
+            .ok()
+            .and_then(|index| {
+                callback_doctors
+                    .borrow()
+                    .get(index)
+                    .map(|doctor| doctor.id.clone())
+            })
+        else {
+            window.set_doctor_payout_notice("Select a doctor in the table first.".into());
+            return;
+        };
+        let Ok(amount) = Money::parse_rupees(amount.trim()) else {
+            window.set_doctor_payout_notice("Enter the payout in rupees, e.g. 250.".into());
+            return;
+        };
+        let Ok(paid_on) = callback_runtime.block_on(callback_database.business_date()) else {
+            window.set_doctor_payout_notice("Unable to read the business date.".into());
+            return;
+        };
+        let amount_paid = amount;
+        let draft = DoctorPayoutDraft {
+            doctor_id,
+            amount,
+            mode: doctor_payout_mode_from_index(mode_index),
+            reference: optional_text(&reference),
+            note: optional_text(&note),
+            paid_on,
+        };
+        let actor = callback_user.borrow().clone();
+        match callback_runtime
+            .block_on(callback_database.record_doctor_payout(&draft, actor.as_deref()))
+        {
+            Ok(_payment) => {
+                window.set_error_message("".into());
+                window.set_doctor_payout_notice(
+                    format!("Payout of {} recorded.", money_text(amount_paid)).into(),
+                );
+                window.set_doctor_payout_amount("".into());
+                window.set_doctor_payout_reference("".into());
+                window.set_doctor_payout_note("".into());
+                if let Err(message) = refresh_doctors(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_doctors,
+                    &callback_billing_doctors,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_doctor_payout_notice(doctor_error_message(&error).into()),
         }
     });
 
@@ -2453,10 +3940,20 @@ fn main() -> Result<()> {
         window.set_loyalty_redeem("".into());
         let Some(customer) = customer else {
             window.set_loyalty_balance("—".into());
+            window.set_billing_account_type("Retail account".into());
             apply_loyalty_display(&window);
+            window.invoke_recalculate_bill();
             return;
         };
         let actor = callback_user.borrow().clone();
+        window.set_billing_account_type(
+            if customer.kind == CustomerKind::Wholesale {
+                format!("Wholesale · {}% trade", customer.trade_discount_bp / 100)
+            } else {
+                "Retail account".to_owned()
+            }
+            .into(),
+        );
         match callback_runtime.block_on(
             callback_database.customer_loyalty_points(&customer.customer_id, actor.as_deref()),
         ) {
@@ -2467,6 +3964,60 @@ fn main() -> Result<()> {
             Err(error) => window.set_error_message(error.to_string().into()),
         }
         apply_loyalty_display(&window);
+        window.invoke_recalculate_bill();
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_bill = Rc::clone(&bill_lines);
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    window.on_recalculate_bill(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let cart = callback_bill.borrow().clone();
+        if cart.is_empty() {
+            return;
+        }
+        let customer_id = usize::try_from(window.get_billing_customer_index())
+            .ok()
+            .and_then(|index| {
+                callback_billing_customers
+                    .borrow()
+                    .get(index)
+                    .map(|customer| customer.customer_id.clone())
+            });
+        let draft = InvoiceDraft {
+            customer_id,
+            customer_name: optional_text(&window.get_bill_customer()),
+            customer_phone: optional_text(&window.get_bill_mobile()),
+            patient_address: optional_text(&window.get_bill_address()),
+            doctor_name: optional_text(&window.get_bill_doctor()),
+            prescriber_registration_number: optional_text(&window.get_bill_registration()),
+            prescription_number: optional_text(&window.get_bill_prescription()),
+            payment_mode: PaymentMode::Cash,
+            lines: cart
+                .iter()
+                .map(|line| SaleLineDraft {
+                    medicine_id: line.medicine_id.clone(),
+                    units: line.units,
+                    discount_bp: line.discount_bp,
+                })
+                .collect(),
+        };
+        let place_of_supply = optional_text(&window.get_bill_place_of_supply());
+        match callback_runtime.block_on(callback_database.quote_invoice_with_loyalty_and_place(
+            &draft,
+            0,
+            place_of_supply.as_deref(),
+        )) {
+            Ok(quote) => {
+                apply_bill(&window, &cart, &quote);
+                window.set_error_message("".into());
+            }
+            Err(error) => window.set_error_message(invoice_error_message(&error).into()),
+        }
     });
 
     let weak_window = window.as_weak();
@@ -2522,6 +4073,31 @@ fn main() -> Result<()> {
         {
             window.set_customer_address_input(full.address.unwrap_or_default().into());
             window.set_customer_gstin_input(full.gstin.unwrap_or_default().into());
+            window.set_customer_kind_index(if full.kind == CustomerKind::Wholesale {
+                1
+            } else {
+                0
+            });
+            window.set_customer_trade_input(
+                if full.kind == CustomerKind::Wholesale {
+                    format!("{}", full.trade_discount_bp as f64 / 100.0)
+                } else {
+                    String::new()
+                }
+                .into(),
+            );
+            window.set_customer_credit_limit_input(
+                full.credit_limit
+                    .map(|limit| money_text(limit).trim_start_matches('₹').to_owned())
+                    .unwrap_or_default()
+                    .into(),
+            );
+            window.set_customer_minimum_input(
+                full.minimum_order
+                    .map(|value| money_text(value).trim_start_matches('₹').to_owned())
+                    .unwrap_or_default()
+                    .into(),
+            );
         }
     });
 
@@ -2529,60 +4105,109 @@ fn main() -> Result<()> {
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
     let callback_customers = Rc::clone(&customers);
-    window.on_save_customer(move |name, phone, address, gstin| {
-        let Some(window) = weak_window.upgrade() else {
-            return;
-        };
-        let draft = CustomerDraft {
-            name: name.to_string(),
-            phone: phone.to_string(),
-            address: optional_text(&address),
-            gstin: optional_text(&gstin),
-            is_active: true,
-        };
-        let selected = usize::try_from(window.get_customer_selection())
-            .ok()
-            .and_then(|index| callback_customers.borrow().get(index).cloned());
-
-        let result = if let Some(existing) = selected {
-            // Preserve the account's current active flag; this form does not
-            // manage deactivation.
-            let is_active = callback_runtime
-                .block_on(callback_database.customer(&existing.customer_id))
-                .ok()
-                .flatten()
-                .is_none_or(|record| record.is_active);
-            callback_runtime.block_on(
-                callback_database
-                    .update_customer(&existing.customer_id, &CustomerDraft { is_active, ..draft }),
-            )
-        } else {
-            callback_runtime
-                .block_on(callback_database.create_customer(&draft))
-                .map(|_| ())
-        };
-
-        match result {
-            Ok(()) => {
-                window.set_error_message("".into());
-                window.set_customer_notice("Customer saved.".into());
-                window.set_customer_selection(-1);
-                window.set_customer_name_input("".into());
-                window.set_customer_phone_input("".into());
-                window.set_customer_address_input("".into());
-                window.set_customer_gstin_input("".into());
-                if let Err(message) = refresh_customers(
-                    &window,
-                    &callback_database,
-                    &callback_runtime,
-                    &callback_customers,
-                ) {
-                    window.set_error_message(message.into());
+    window.on_save_customer(
+        move |name, phone, address, gstin, kind_index, trade, credit_limit, minimum_order| {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+            let trade_discount_bp = if kind_index == 1 {
+                match ui_support::billing_discount_bp(&trade) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        window.set_customer_notice(
+                            "Trade discount must be 0–50%, e.g. 5 or 7.5.".into(),
+                        );
+                        return;
+                    }
                 }
+            } else {
+                0
+            };
+            let credit_limit = if credit_limit.trim().is_empty() {
+                None
+            } else {
+                match Money::parse_rupees(credit_limit.trim()) {
+                    Ok(value) => Some(value),
+                    Err(_) => {
+                        window.set_customer_notice("Credit limit must be rupees.".into());
+                        return;
+                    }
+                }
+            };
+            let minimum_order = if minimum_order.trim().is_empty() {
+                None
+            } else {
+                match Money::parse_rupees(minimum_order.trim()) {
+                    Ok(value) => Some(value),
+                    Err(_) => {
+                        window.set_customer_notice("Wholesale minimum must be rupees.".into());
+                        return;
+                    }
+                }
+            };
+            let draft = CustomerDraft {
+                name: name.to_string(),
+                phone: phone.to_string(),
+                address: optional_text(&address),
+                gstin: optional_text(&gstin),
+                kind: if kind_index == 1 {
+                    CustomerKind::Wholesale
+                } else {
+                    CustomerKind::Retail
+                },
+                trade_discount_bp,
+                credit_limit,
+                minimum_order,
+                is_active: true,
+            };
+            let selected = usize::try_from(window.get_customer_selection())
+                .ok()
+                .and_then(|index| callback_customers.borrow().get(index).cloned());
+
+            let result =
+                if let Some(existing) = selected {
+                    // Preserve the account's current active flag; this form does not
+                    // manage deactivation.
+                    let is_active = callback_runtime
+                        .block_on(callback_database.customer(&existing.customer_id))
+                        .ok()
+                        .flatten()
+                        .is_none_or(|record| record.is_active);
+                    callback_runtime.block_on(callback_database.update_customer(
+                        &existing.customer_id,
+                        &CustomerDraft { is_active, ..draft },
+                    ))
+                } else {
+                    callback_runtime
+                        .block_on(callback_database.create_customer(&draft))
+                        .map(|_| ())
+                };
+
+            match result {
+                Ok(()) => {
+                    window.set_error_message("".into());
+                    window.set_customer_notice("Customer saved.".into());
+                    window.set_customer_selection(-1);
+                    window.set_customer_name_input("".into());
+                    window.set_customer_phone_input("".into());
+                    window.set_customer_address_input("".into());
+                    window.set_customer_gstin_input("".into());
+                    window.set_customer_kind_index(0);
+                    window.set_customer_trade_input("".into());
+                    window.set_customer_credit_limit_input("".into());
+                    if let Err(message) = refresh_customers(
+                        &window,
+                        &callback_database,
+                        &callback_runtime,
+                        &callback_customers,
+                    ) {
+                        window.set_error_message(message.into());
+                    }
+                }
+                Err(error) => window.set_error_message(error.to_string().into()),
             }
-            Err(error) => window.set_error_message(error.to_string().into()),
-        }
-    });
+        },
+    );
 
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
@@ -2642,6 +4267,9 @@ fn main() -> Result<()> {
     let callback_suppliers = Rc::clone(&suppliers);
     let callback_orders = Rc::clone(&purchase_orders);
     let callback_audits = Rc::clone(&stock_audits);
+    let callback_doctors = Rc::clone(&doctors);
+    let callback_billing_doctors = Rc::clone(&billing_doctors);
+    let callback_transfer_cart = Rc::clone(&transfer_cart);
     let callback_user = Rc::clone(&session_user);
     window.on_switch_branch(move |branch_index| {
         let Some(window) = weak_window.upgrade() else {
@@ -2698,6 +4326,22 @@ fn main() -> Result<()> {
                 ) {
                     window.set_error_message(message.into());
                 }
+                window.set_billing_doctor_index(0);
+                if let Err(message) = refresh_doctors(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_doctors,
+                    &callback_billing_doctors,
+                ) {
+                    window.set_error_message(message.into());
+                }
+                window.invoke_reset_doctor();
+                callback_transfer_cart.borrow_mut().clear();
+                apply_transfer_cart(&window, &[]);
+                window.set_transfer_notice("".into());
+                window.set_transfer_error("".into());
+                window.invoke_load_transfers();
             }
             Err(error) => {
                 window.set_status_message("".into());
@@ -3085,6 +4729,22 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn quantity_in_units(medicine: &MedicineRecord, quantity: i64, mode: i32) -> Result<i64, String> {
+    if quantity <= 0 {
+        return Err("Units must be a positive whole number.".to_owned());
+    }
+    let units = match mode {
+        1 => quantity.checked_mul(medicine.units_per_strip),
+        2 => quantity
+            .checked_mul(medicine.units_per_strip)
+            .and_then(|value| value.checked_mul(medicine.strips_per_box)),
+        _ => Some(quantity),
+    };
+    units
+        .filter(|value| *value > 0)
+        .ok_or_else(|| "Quantity is too large.".to_owned())
+}
+
 // Both barcode entry and the phone queue use this same candidate/quote path.
 // A successful quote does not reserve stock or post an invoice.
 async fn prepare_bill_addition(
@@ -3093,6 +4753,7 @@ async fn prepare_bill_addition(
     barcode: &str,
     units: i64,
     expected_medicine: Option<&str>,
+    customer_id: Option<&str>,
 ) -> Result<(Vec<CartLine>, Quote, String), String> {
     let medicine = database
         .medicine_by_barcode(barcode)
@@ -3102,7 +4763,7 @@ async fn prepare_bill_addition(
     if expected_medicine.is_some_and(|id| id != medicine.id) {
         return Err("The barcode now maps to a different medicine. Leave this scan pending and verify the master.".to_owned());
     }
-    quote_bill_addition(database, current, medicine, units).await
+    quote_bill_addition(database, current, medicine, units, customer_id).await
 }
 
 // Resolve an active branch medicine by stable ID, including masters without barcodes.
@@ -3111,6 +4772,8 @@ async fn prepare_bill_addition_by_id(
     current: &[CartLine],
     medicine_id: &str,
     units: i64,
+    customer_id: Option<&str>,
+    qty_mode: i32,
 ) -> Result<(Vec<CartLine>, Quote, String), String> {
     let medicine = database
         .medicines()
@@ -3121,7 +4784,8 @@ async fn prepare_bill_addition_by_id(
         .ok_or_else(|| {
             "This medicine is no longer active in this branch. Search again.".to_owned()
         })?;
-    quote_bill_addition(database, current, medicine, units).await
+    let units = quantity_in_units(&medicine, units, qty_mode)?;
+    quote_bill_addition(database, current, medicine, units, customer_id).await
 }
 
 async fn quote_bill_addition(
@@ -3129,6 +4793,7 @@ async fn quote_bill_addition(
     current: &[CartLine],
     medicine: MedicineRecord,
     units: i64,
+    customer_id: Option<&str>,
 ) -> Result<(Vec<CartLine>, Quote, String), String> {
     if units <= 0 {
         return Err("Units must be a positive whole number.".to_owned());
@@ -3151,7 +4816,7 @@ async fn quote_bill_addition(
         });
     }
     let quote = database
-        .quote_invoice(&cart_draft(&candidate))
+        .quote_invoice(&cart_draft(&candidate, customer_id))
         .await
         .map_err(|error| invoice_error_message(&error).to_owned())?;
     Ok((candidate, quote, medicine.name))
@@ -4531,6 +6196,7 @@ impl DesktopBridge {
                     &row.barcode,
                     row.qty,
                     Some(&row.medicine_id),
+                    None,
                 )
                 .await?;
                 self.emit(MobileUpdate::Prepared {
@@ -4760,6 +6426,13 @@ fn refresh_inventory(
         .map_err(|error| inventory_error_message(&error))?;
     let today = runtime.block_on(database.business_date()).ok();
     apply_inventory_records_on(window, medicines, records, today.as_ref());
+    let selected = usize::try_from(window.get_inventory_medicine_index())
+        .ok()
+        .and_then(|index| medicines.borrow().get(index).cloned());
+    match selected {
+        Some(medicine) => apply_medicine_detail(window, database, runtime, &medicine),
+        None => clear_medicine_detail(window),
+    }
     Ok(())
 }
 
@@ -4777,13 +6450,14 @@ fn apply_inventory_records_on(
     records: Vec<MedicineRecord>,
     today: Option<&BusinessDate>,
 ) {
+    clear_medicine_detail(window);
     let views = records
         .iter()
         .map(|record| medicine_view(record, today))
         .collect::<Vec<_>>();
-    let choices = records
-        .iter()
-        .map(|record| medicine_choice(record).into())
+    let choices = ui_support::medicine_choice_labels(&records)
+        .into_iter()
+        .map(Into::into)
         .collect::<Vec<slint::SharedString>>();
     *medicines.borrow_mut() = records;
     window.set_medicines(ModelRc::new(VecModel::from(views)));
@@ -5225,11 +6899,14 @@ fn print_label(
     database: &Database,
     runtime: &Runtime,
     medicine: &MedicineRecord,
-) -> Result<PathBuf, String> {
+) -> Result<String, String> {
     let installation = runtime
         .block_on(database.installation())
         .map_err(|error| invoice_error_message(&error))?
         .ok_or_else(|| "The pharmacy setup is missing.".to_owned())?;
+    let settings = runtime
+        .block_on(database.print_settings(None))
+        .map_err(|error| error.to_string())?;
     let barcode = medicine.barcodes.first().cloned().ok_or_else(|| {
         "Register a barcode for this medicine before printing a label.".to_owned()
     })?;
@@ -5242,14 +6919,51 @@ fn print_label(
         batch_number: None,
         expiry: medicine.nearest_expiry.clone(),
     };
-    let svg = render_label_svg(&label).map_err(|error| error.to_string())?;
-    let path = write_file(
-        "labels",
-        &format!("{}.svg", safe_file_name(&medicine.name)),
-        &svg,
-    )?;
-    open_path(&path)?;
-    Ok(path)
+    let stem = safe_file_name(&medicine.name);
+    match settings.label_format {
+        LabelFormat::Svg => {
+            let svg = render_label_svg(&label).map_err(|error| error.to_string())?;
+            let path = write_file("labels", &format!("{stem}.svg"), &svg)?;
+            open_path(&path)?;
+            Ok(format!(
+                "Barcode label saved to {} and opened.",
+                path.display()
+            ))
+        }
+        LabelFormat::Tspl | LabelFormat::Zpl => {
+            let (commands, extension) = if settings.label_format == LabelFormat::Tspl {
+                (
+                    render_label_tspl(&label, settings.label_width_mm, settings.label_height_mm)
+                        .map_err(|error| error.to_string())?,
+                    "tspl",
+                )
+            } else {
+                (
+                    render_label_zpl(&label, settings.label_width_mm, settings.label_height_mm)
+                        .map_err(|error| error.to_string())?,
+                    "zpl",
+                )
+            };
+            if settings.output == PrintOutput::TextFile {
+                let path = write_file("labels", &format!("{stem}.{extension}"), &commands)?;
+                open_path(&path)?;
+                Ok(format!(
+                    "{} label commands saved to {} and opened.",
+                    settings.label_format.label(),
+                    path.display()
+                ))
+            } else {
+                let target = printer::print_raw(&settings, commands.as_bytes())
+                    .map_err(|error| error.replace("receipt", "label"))?;
+                Ok(format!(
+                    "{} label sent to {} ({} copies).",
+                    settings.label_format.label(),
+                    target.label(),
+                    settings.copies
+                ))
+            }
+        }
+    }
 }
 
 fn refresh_branches(
@@ -5322,6 +7036,13 @@ fn refresh_customers(
                 record.phone.clone()
             }
             .into(),
+            kind: record.kind.label().into(),
+            trade: if record.kind == CustomerKind::Wholesale {
+                format!("{}%", record.trade_discount_bp / 100)
+            } else {
+                "—".to_owned()
+            }
+            .into(),
             outstanding: money_text(record.outstanding).into(),
             status: "Active".into(),
             active: true,
@@ -5330,6 +7051,240 @@ fn refresh_customers(
     *customers.borrow_mut() = records;
     window.set_customers(ModelRc::new(VecModel::from(views)));
     Ok(())
+}
+
+fn clear_medicine_detail(window: &MainWindow) {
+    window.set_inventory_detail_loaded(false);
+    window.set_inventory_rack_input("".into());
+    window.set_inventory_bin_input("".into());
+    window.set_inventory_ptr_input("".into());
+    window.set_mrp_history(ModelRc::new(VecModel::from(Vec::<MrpHistoryView>::new())));
+    window.set_mrp_history_title("MRP history".into());
+}
+
+fn apply_medicine_detail(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    medicine: &MedicineRecord,
+) {
+    window.set_inventory_detail_loaded(true);
+    window.set_inventory_rack_input(medicine.rack.clone().unwrap_or_default().into());
+    window.set_inventory_bin_input(medicine.bin.clone().unwrap_or_default().into());
+    window.set_inventory_ptr_input(
+        medicine
+            .ptr_per_unit
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    let history = runtime
+        .block_on(database.mrp_history(&medicine.id))
+        .unwrap_or_default();
+    apply_mrp_history(window, &medicine.name, history);
+}
+
+fn apply_mrp_history(window: &MainWindow, medicine: &str, history: Vec<MrpHistoryRecord>) {
+    let views = history
+        .into_iter()
+        .take(6)
+        .map(|row| MrpHistoryView {
+            date: transfer_date(row.created_at).into(),
+            batch: row.batch_number.into(),
+            mrp: money_text(row.mrp_per_unit).into(),
+            source: match row.source.as_str() {
+                "receipt" => "Receipt",
+                "purchase" => "Purchase",
+                "transfer_in" => "Transfer in",
+                other => other,
+            }
+            .into(),
+        })
+        .collect::<Vec<_>>();
+    window.set_mrp_history(ModelRc::new(VecModel::from(views)));
+    window.set_mrp_history_title(format!("MRP history · {medicine}").into());
+}
+
+fn apply_transfer_cart(window: &MainWindow, cart: &[TransferCartLine]) {
+    let views = cart
+        .iter()
+        .map(|line| TransferCartView {
+            name: line.name.clone().into(),
+            units: line.units.to_string().into(),
+        })
+        .collect::<Vec<_>>();
+    window.set_transfer_cart(ModelRc::new(VecModel::from(views)));
+}
+
+fn refresh_stock_transfers(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    transfers: &RefCell<Vec<StockTransferRecord>>,
+    branches: &RefCell<Vec<BranchRecord>>,
+) -> Result<(), String> {
+    let records = runtime
+        .block_on(database.stock_transfers())
+        .map_err(|error| error.to_string())?;
+    let active = runtime
+        .block_on(database.active_branch())
+        .map_err(|error| error.to_string())?;
+    let all_branches = runtime
+        .block_on(database.branches())
+        .map_err(|error| error.to_string())?;
+    let destinations = all_branches
+        .iter()
+        .filter(|branch| branch.id != active.branch_id)
+        .cloned()
+        .collect::<Vec<_>>();
+    let views = records
+        .iter()
+        .map(|record| StockTransferView {
+            id: record.id.clone().into(),
+            number: record.transfer_number.clone().into(),
+            route: format!("{} → {}", record.from_branch_name, record.to_branch_name).into(),
+            direction: record.direction.label().into(),
+            units: record.total_units.to_string().into(),
+            status: StockTransferStatus::from_code(&record.status_code)
+                .map_or(record.status_code.clone(), |status| {
+                    status.label().to_owned()
+                })
+                .into(),
+            date: transfer_date(record.created_at).into(),
+            direction_code: record.direction.code().into(),
+            status_code: record.status_code.clone().into(),
+        })
+        .collect::<Vec<_>>();
+    let choices = destinations
+        .iter()
+        .map(|branch| format!("{} ({})", branch.name, branch.code).into())
+        .collect::<Vec<slint::SharedString>>();
+    *transfers.borrow_mut() = records;
+    *branches.borrow_mut() = destinations;
+    window.set_stock_transfers(ModelRc::new(VecModel::from(views)));
+    window.set_transfer_branch_choices(ModelRc::new(VecModel::from(choices)));
+    if window.get_transfer_destination_index()
+        >= i32::try_from(branches.borrow().len()).unwrap_or(i32::MAX)
+    {
+        window.set_transfer_destination_index(0);
+    }
+    window.set_transfer_selection(-1);
+    window.set_transfer_items(ModelRc::new(VecModel::from(
+        Vec::<StockTransferItemView>::new(),
+    )));
+    window.set_transfer_items_label("Select a transfer.".into());
+    Ok(())
+}
+
+fn transfer_date(timestamp: i64) -> String {
+    chrono::DateTime::from_timestamp(timestamp, 0)
+        .map_or_else(|| "—".to_owned(), |time| time.format("%d %b").to_string())
+}
+
+fn location_label(rack: Option<&str>, bin: Option<&str>) -> String {
+    match (rack, bin) {
+        (Some(rack), Some(bin)) => format!("{rack} / {bin}"),
+        (Some(rack), None) => rack.to_owned(),
+        (None, Some(bin)) => bin.to_owned(),
+        (None, None) => "—".to_owned(),
+    }
+}
+
+fn refresh_doctors(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    doctors: &RefCell<Vec<DoctorRecord>>,
+    billing_doctors: &RefCell<Vec<DoctorRecord>>,
+) -> Result<(), String> {
+    let records = runtime
+        .block_on(database.doctors(None))
+        .map_err(|error| error.to_string())?;
+    let summaries = runtime
+        .block_on(database.doctor_summaries(None))
+        .map_err(|error| error.to_string())?;
+    let views = records
+        .iter()
+        .map(|record| DoctorView {
+            id: record.id.clone().into(),
+            name: record.name.clone().into(),
+            registration: if record.registration_number.is_empty() {
+                "—".to_owned()
+            } else {
+                record.registration_number.clone()
+            }
+            .into(),
+            specialty: if record.specialty.is_empty() {
+                "—".to_owned()
+            } else {
+                record.specialty.clone()
+            }
+            .into(),
+            commission: format!("{}%", doctor_commission_label(record.commission_bp)).into(),
+            status: if record.is_active {
+                "Active".to_owned()
+            } else {
+                "Inactive".to_owned()
+            }
+            .into(),
+        })
+        .collect::<Vec<_>>();
+    let commission_views = summaries
+        .iter()
+        .map(|summary| DoctorCommissionView {
+            id: summary.id.clone().into(),
+            name: summary.name.clone().into(),
+            earned: money_text(summary.earned).into(),
+            paid: money_text(summary.paid).into(),
+            outstanding: money_text(summary.outstanding).into(),
+        })
+        .collect::<Vec<_>>();
+    let active = records
+        .iter()
+        .filter(|record| record.is_active)
+        .cloned()
+        .collect::<Vec<_>>();
+    let choices = std::iter::once("No referral doctor".to_owned())
+        .chain(active.iter().map(|record| {
+            if record.registration_number.is_empty() {
+                record.name.clone()
+            } else {
+                format!("{} · {}", record.name, record.registration_number)
+            }
+        }))
+        .map(Into::into)
+        .collect::<Vec<slint::SharedString>>();
+    *doctors.borrow_mut() = records;
+    *billing_doctors.borrow_mut() = active;
+    window.set_doctors(ModelRc::new(VecModel::from(views)));
+    window.set_doctor_commissions(ModelRc::new(VecModel::from(commission_views)));
+    window.set_billing_doctor_choices(ModelRc::new(VecModel::from(choices)));
+    if window.get_billing_doctor_index()
+        >= i32::try_from(billing_doctors.borrow().len() + 1).unwrap_or(i32::MAX)
+    {
+        window.set_billing_doctor_index(0);
+    }
+    Ok(())
+}
+
+fn doctor_commission_label(basis_points: u16) -> String {
+    if basis_points % 100 == 0 {
+        (basis_points / 100).to_string()
+    } else {
+        format!("{}.{:02}", basis_points / 100, basis_points % 100)
+    }
+}
+
+fn doctor_payout_mode_from_index(index: i32) -> DoctorPayoutMode {
+    match index {
+        1 => DoctorPayoutMode::Bank,
+        2 => DoctorPayoutMode::Upi,
+        _ => DoctorPayoutMode::Cash,
+    }
+}
+
+fn doctor_error_message(error: &StorageError) -> String {
+    error.to_string()
 }
 
 fn refresh_offers(
@@ -5719,14 +7674,39 @@ fn load_gst_view(
             taxable: money_text(row.taxable).into(),
             cgst: money_text(row.cgst).into(),
             sgst: money_text(row.sgst).into(),
+            igst: money_text(row.igst).into(),
             total: money_text(row.total).into(),
         })
         .collect::<Vec<_>>();
     window.set_gst_rates(ModelRc::new(VecModel::from(rows)));
+    let doctor_rows = report
+        .doctors
+        .iter()
+        .map(|row| GstDoctorView {
+            doctor: row.doctor.clone().into(),
+            registration: if row.registration.is_empty() {
+                "—".to_owned()
+            } else {
+                row.registration.clone()
+            }
+            .into(),
+            bills: row.invoice_count.to_string().into(),
+            taxable: money_text(row.taxable).into(),
+            cgst: money_text(row.cgst).into(),
+            sgst: money_text(row.sgst).into(),
+            igst: money_text(row.igst).into(),
+            total: money_text(row.total).into(),
+        })
+        .collect::<Vec<_>>();
+    window.set_gst_doctors(ModelRc::new(VecModel::from(doctor_rows)));
+    window.set_gst_wholesale_revenue(money_text(report.wholesale_margin.taxable).into());
+    window.set_gst_wholesale_cost(money_text(report.wholesale_margin.cost).into());
+    window.set_gst_wholesale_margin(money_text(report.wholesale_margin.margin).into());
     window.set_gst_invoices(report.invoice_count.to_string().into());
     window.set_gst_taxable(money_text(report.taxable).into());
     window.set_gst_cgst(money_text(report.cgst).into());
     window.set_gst_sgst(money_text(report.sgst).into());
+    window.set_gst_igst(money_text(report.igst).into());
     window.set_gst_total(money_text(report.total).into());
     Ok(report)
 }
@@ -5841,6 +7821,7 @@ fn load_cross_report_view(
             taxable: money_text(row.taxable).into(),
             cgst: money_text(row.cgst).into(),
             sgst: money_text(row.sgst).into(),
+            igst: money_text(row.igst).into(),
             total: money_text(row.total).into(),
         })
         .collect::<Vec<_>>();
@@ -5852,6 +7833,7 @@ fn load_cross_report_view(
         taxable: money_text(row.taxable).into(),
         cgst: money_text(row.cgst).into(),
         sgst: money_text(row.sgst).into(),
+        igst: money_text(row.igst).into(),
         total: money_text(row.total).into(),
     }));
     window.set_report_gst_rows(ModelRc::new(VecModel::from(gst_rows)));
@@ -6290,6 +8272,68 @@ fn install_print_settings(
         }
     });
     let weak = window.as_weak();
+    window.global::<PrintUi>().on_test_label(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let ui = window.global::<PrintUi>();
+        ui.set_success("".into());
+        let settings = match print_settings_from_form(&window) {
+            Ok(settings) => settings,
+            Err(message) => {
+                ui.set_error(message.into());
+                return;
+            }
+        };
+        if settings.output == PrintOutput::TextFile {
+            ui.set_error("Choose Windows printer or Network printer before testing.".into());
+            return;
+        }
+        let label = Label {
+            pharmacy_name: settings.pharmacy_name.clone(),
+            medicine_name: "Printer test".to_owned(),
+            strength: Some("50 mg".to_owned()),
+            barcode: "TEST123".to_owned(),
+            price: None,
+            batch_number: None,
+            expiry: None,
+        };
+        let rendered = match settings.label_format {
+            LabelFormat::Tspl => {
+                render_label_tspl(&label, settings.label_width_mm, settings.label_height_mm)
+            }
+            LabelFormat::Zpl => {
+                render_label_zpl(&label, settings.label_width_mm, settings.label_height_mm)
+            }
+            LabelFormat::Svg => {
+                ui.set_error("Choose TSPL or ZPL for a direct label test.".into());
+                return;
+            }
+        };
+        let rendered = match rendered {
+            Ok(rendered) => rendered,
+            Err(error) => {
+                ui.set_error(format!("Test label could not be rendered: {error}").into());
+                return;
+            }
+        };
+        match printer::print_raw(&settings, rendered.as_bytes()) {
+            Ok(target) => ui.set_success(
+                format!(
+                    "Test {} label sent to {} ({} {}).",
+                    settings.label_format.label(),
+                    target.label(),
+                    settings.copies,
+                    if settings.copies == 1 {
+                        "copy"
+                    } else {
+                        "copies"
+                    }
+                )
+                .into(),
+            ),
+            Err(message) => ui.set_error(format!("Test label failed: {message}").into()),
+        }
+    });
+    let weak = window.as_weak();
     window.global::<PrintUi>().on_test_print(move || {
         let Some(window) = weak.upgrade() else { return };
         let ui = window.global::<PrintUi>();
@@ -6345,6 +8389,9 @@ fn apply_print_settings(window: &MainWindow, settings: &PrintSettings) {
     ui.set_network_port(settings.network_port.to_string().into());
     ui.set_cut_paper(settings.cut_paper);
     ui.set_open_cash_drawer(settings.open_cash_drawer);
+    ui.set_label_format(settings.label_format.code().into());
+    ui.set_label_width(settings.label_width_mm.to_string().into());
+    ui.set_label_height(settings.label_height_mm.to_string().into());
     ui.set_loaded(true);
 }
 
@@ -6382,6 +8429,18 @@ fn print_settings_from_form(window: &MainWindow) -> Result<PrintSettings, String
             network_port,
             cut_paper: ui.get_cut_paper(),
             open_cash_drawer: ui.get_open_cash_drawer(),
+            label_format: LabelFormat::from_code(&ui.get_label_format())
+                .ok_or_else(|| "Choose SVG, TSPL or ZPL for labels.".to_owned())?,
+            label_width_mm: ui
+                .get_label_width()
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| "Label width must be 20 to 120 mm.".to_owned())?,
+            label_height_mm: ui
+                .get_label_height()
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| "Label height must be 20 to 120 mm.".to_owned())?,
         },
         &ui.get_paper_width(),
         &ui.get_copies(),
@@ -6483,6 +8542,7 @@ fn print_receipt(
         taxable: completed.invoice.taxable,
         cgst: completed.invoice.cgst,
         sgst: completed.invoice.sgst,
+        igst: completed.invoice.igst,
         round_off: completed.invoice.round_off,
         loyalty_discount: completed.invoice.loyalty_discount,
         loyalty_points_redeemed: completed.invoice.loyalty_points_redeemed,
@@ -6566,6 +8626,93 @@ fn print_register_sheet(
         safe_file_name(&state.to.to_iso())
     );
     write_and_open("registers", &file_name, &render_prescription_sheet(&sheet))
+}
+
+fn reconcile_gstr2_file(
+    database: &Database,
+    runtime: &Runtime,
+    from: BusinessDate,
+    to: BusinessDate,
+    path: &str,
+) -> Result<(Gstr2Reconciliation, PathBuf), String> {
+    let path = gstr2_path(path)?;
+    let text = std::fs::read_to_string(&path).map_err(|error| {
+        format!(
+            "Could not read {}: {error}. Place the portal GSTR-2B/2A JSON there, or enter its path.",
+            path.display()
+        )
+    })?;
+    let statement = parse_gstr2(&text).map_err(|error| error.to_string())?;
+    let report = runtime
+        .block_on(database.gstr2_reconciliation(from, to, &statement))
+        .map_err(|error| error.to_string())?;
+    Ok((report, path))
+}
+
+fn gstr2_path(input: &str) -> Result<PathBuf, String> {
+    let input = input.trim();
+    if !input.is_empty() {
+        return Ok(PathBuf::from(input));
+    }
+    let root = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .ok_or_else(|| "Could not find a local application data directory.".to_owned())?;
+    Ok(root.join("DzyBills").join("import").join("gstr2b.json"))
+}
+
+fn gstr2_summary(report: &Gstr2Reconciliation) -> String {
+    let summary = &report.summary;
+    format!(
+        "Matched {} · Mismatch {} · Missing in books {} · Missing in portal {} · GSTIN missing {} · Notes {} · ITC review {}",
+        summary.matched,
+        summary.mismatched,
+        summary.missing_in_books,
+        summary.missing_in_portal,
+        summary.gstin_missing,
+        summary.notes,
+        summary.itc_blocked
+    )
+}
+
+fn gstr2_rows(report: &Gstr2Reconciliation) -> Vec<Gstr2RowView> {
+    report
+        .rows
+        .iter()
+        .map(|row| Gstr2RowView {
+            supplier: if row.supplier_gstin.is_empty() {
+                row.supplier_name.clone()
+            } else {
+                format!("{} · {}", row.supplier_name, row.supplier_gstin)
+            }
+            .into(),
+            invoice: row.invoice_number.clone().into(),
+            date: row.invoice_date.clone().into(),
+            status: {
+                let base = match row.kind {
+                    dzybills_domain::Gstr2DocumentKind::CreditNote => "Credit note",
+                    dzybills_domain::Gstr2DocumentKind::DebitNote => "Debit note",
+                    _ => row.status.label(),
+                };
+                if row.itc_blocked()
+                    && !matches!(
+                        row.kind,
+                        dzybills_domain::Gstr2DocumentKind::CreditNote
+                            | dzybills_domain::Gstr2DocumentKind::DebitNote
+                    )
+                {
+                    format!("{base} · ITC review")
+                } else {
+                    base.to_owned()
+                }
+            }
+            .into(),
+            book: money_text(row.book_total).into(),
+            portal: money_text(row.portal_total).into(),
+            difference: money_text(row.difference()).into(),
+            note: row.note.clone().into(),
+        })
+        .collect()
 }
 
 fn write_and_open(folder: &str, file_name: &str, contents: &str) -> Result<PathBuf, String> {
@@ -6654,6 +8801,7 @@ fn medicine_view(record: &MedicineRecord, today: Option<&BusinessDate>) -> Medic
             .map_or_else(|| "—".to_owned(), ui_support::expiry_label)
             .into(),
         barcode: record.barcodes.first().cloned().unwrap_or_default().into(),
+        location: location_label(record.rack.as_deref(), record.bin.as_deref()).into(),
         stock_state: stock_state(record).into(),
         expiry_state: expiry_state(record, today).into(),
     }
@@ -6697,9 +8845,9 @@ fn medicine_choice(record: &MedicineRecord) -> String {
     }
 }
 
-fn cart_draft(cart: &[CartLine]) -> InvoiceDraft {
+fn cart_draft(cart: &[CartLine], customer_id: Option<&str>) -> InvoiceDraft {
     InvoiceDraft {
-        customer_id: None,
+        customer_id: customer_id.map(str::to_owned),
         customer_name: None,
         customer_phone: None,
         patient_address: None,
@@ -6813,6 +8961,7 @@ fn apply_bill(window: &MainWindow, cart: &[CartLine], quote: &Quote) {
     window.set_bill_taxable(money_text(quote.totals.taxable).into());
     window.set_bill_cgst(money_text(quote.totals.cgst).into());
     window.set_bill_sgst(money_text(quote.totals.sgst).into());
+    window.set_bill_igst(money_text(quote.totals.igst).into());
     window.set_bill_round_off(money_text(quote.totals.round_off).into());
     window.set_bill_subtotal_paise(
         i32::try_from(quote.totals.grand_total.paise()).unwrap_or(i32::MAX),
@@ -6862,6 +9011,7 @@ fn clear_bill_display(window: &MainWindow) {
     window.set_bill_registration("".into());
     window.set_bill_prescription("".into());
     window.set_bill_payment(0);
+    window.set_bill_place_of_supply("".into());
     window.set_bill_subtotal_paise(0);
     window.set_bill_loyalty("₹0.00".into());
     window.set_loyalty_balance("—".into());
@@ -6874,11 +9024,35 @@ fn clear_bill_display(window: &MainWindow) {
     window.set_bill_taxable("₹0.00".into());
     window.set_bill_cgst("₹0.00".into());
     window.set_bill_sgst("₹0.00".into());
+    window.set_bill_igst("₹0.00".into());
     window.set_bill_round_off("₹0.00".into());
     window.set_bill_total("₹0.00".into());
     window.set_bill_needs_prescription(false);
     window.set_cash_tendered("".into());
     window.invoke_calculate_change("".into());
+}
+
+fn signed_qr_svg(payload: &str) -> Result<String, String> {
+    let code = qrcode::QrCode::new(payload.as_bytes())
+        .map_err(|error| format!("Could not encode signed QR: {error}"))?;
+    let width = code.width();
+    let scale = 6_i32;
+    let margin = 4_i32;
+    let size = i32::try_from(width).map_err(|error| error.to_string())? * scale + margin * 2;
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\"><rect width=\"100%\" height=\"100%\" fill=\"white\"/><path fill=\"black\" d=\""
+    );
+    for row in 0..width {
+        for column in 0..width {
+            if code[(column, row)] == qrcode::Color::Dark {
+                let x = i32::try_from(column).map_err(|error| error.to_string())? * scale + margin;
+                let y = i32::try_from(row).map_err(|error| error.to_string())? * scale + margin;
+                let _ = write!(svg, "M{x} {y}h{scale}v{scale}h-{scale}z");
+            }
+        }
+    }
+    svg.push_str("\"/></svg>");
+    Ok(svg)
 }
 
 fn money_text(amount: Money) -> String {
@@ -6891,10 +9065,16 @@ fn billing_customer_choice(customer: &CustomerOutstanding) -> String {
     } else {
         customer.phone.as_str()
     };
+    let kind = if customer.kind == CustomerKind::Wholesale {
+        format!(" · Wholesale {}%", customer.trade_discount_bp / 100)
+    } else {
+        String::new()
+    };
     format!(
-        "{} · {} · owes {}",
+        "{} · {}{} · owes {}",
         customer.name,
         phone,
+        kind,
         money_text(customer.outstanding)
     )
 }
@@ -6986,6 +9166,16 @@ fn invoice_error_message(error: &StorageError) -> String {
         StorageError::Billing(billing_error) => format!("Check the bill: {billing_error}."),
         StorageError::Inventory(inventory_error) => format!("Stock check: {inventory_error}."),
         StorageError::MedicineNotFound => "That medicine is not in the catalogue.".to_owned(),
+        StorageError::CreditLimitExceeded { outstanding, limit } => format!(
+            "Credit limit exceeded: outstanding {} plus this bill is over the {} limit.",
+            money_text(Money::from_paise(*outstanding)),
+            money_text(Money::from_paise(*limit))
+        ),
+        StorageError::MinimumOrderNotMet { minimum, actual } => format!(
+            "Wholesale minimum is {}; this bill is {} before loyalty.",
+            money_text(Money::from_paise(*minimum)),
+            money_text(Money::from_paise(*actual))
+        ),
         StorageError::NotConfigured => "Finish the pharmacy setup before billing.".to_owned(),
         _ => "Could not save the bill. Please try again.".to_owned(),
     }

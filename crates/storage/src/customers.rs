@@ -1,8 +1,8 @@
 //! Customer master, credit (udhaar) ledger, and account statements.
 
 use dzybills_domain::{
-    CustomerDraft, CustomerError, CustomerLedgerEntry, CustomerLedgerKind, CustomerRecord,
-    CustomerStatement, Money, Permission,
+    CustomerDraft, CustomerError, CustomerKind, CustomerLedgerEntry, CustomerLedgerKind,
+    CustomerRecord, CustomerStatement, Money, Permission,
 };
 use sqlx::{Row, Sqlite};
 use uuid::Uuid;
@@ -26,9 +26,10 @@ impl Database {
         let id = Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO customers
-                (id, tenant_id, branch_id, name, phone, address, gstin, is_active,
+                (id, tenant_id, branch_id, name, phone, address, gstin, account_type,
+                 trade_discount_bp, credit_limit_paise, minimum_order_paise, is_active,
                  created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(&context.tenant_id)
@@ -49,6 +50,10 @@ impl Database {
                 .map(str::trim)
                 .filter(|v| !v.is_empty()),
         )
+        .bind(draft.kind.code())
+        .bind(i64::from(draft.trade_discount_bp))
+        .bind(draft.credit_limit.map(Money::paise))
+        .bind(draft.minimum_order.map(Money::paise))
         .bind(i64::from(draft.is_active))
         .bind(now)
         .bind(now)
@@ -73,7 +78,9 @@ impl Database {
         let now = current_timestamp()?;
         let updated = sqlx::query(
             "UPDATE customers
-             SET name = ?, phone = ?, address = ?, gstin = ?, is_active = ?, updated_at = ?
+             SET name = ?, phone = ?, address = ?, gstin = ?, account_type = ?,
+                 trade_discount_bp = ?, credit_limit_paise = ?, minimum_order_paise = ?,
+                 is_active = ?, updated_at = ?
              WHERE id = ? AND branch_id = ?",
         )
         .bind(draft.name.trim())
@@ -92,6 +99,10 @@ impl Database {
                 .map(str::trim)
                 .filter(|v| !v.is_empty()),
         )
+        .bind(draft.kind.code())
+        .bind(i64::from(draft.trade_discount_bp))
+        .bind(draft.credit_limit.map(Money::paise))
+        .bind(draft.minimum_order.map(Money::paise))
         .bind(i64::from(draft.is_active))
         .bind(now)
         .bind(customer_id)
@@ -120,7 +131,7 @@ impl Database {
             " AND is_active = 1"
         };
         let sql = format!(
-            "SELECT id, name, phone, address, gstin, is_active, created_at
+            "SELECT id, name, phone, address, gstin, account_type, trade_discount_bp, credit_limit_paise, minimum_order_paise, is_active, created_at
              FROM customers
              WHERE branch_id = ?{active_filter}
              ORDER BY name, id"
@@ -143,7 +154,7 @@ impl Database {
     ) -> Result<Option<CustomerRecord>, StorageError> {
         let context = self.branch_context().await?;
         let row = sqlx::query(
-            "SELECT id, name, phone, address, gstin, is_active, created_at
+            "SELECT id, name, phone, address, gstin, account_type, trade_discount_bp, credit_limit_paise, minimum_order_paise, is_active, created_at
              FROM customers
              WHERE id = ? AND branch_id = ?",
         )
@@ -171,7 +182,7 @@ impl Database {
         let limit = limit.clamp(1, 100);
         let needle = format!("%{}%", query.trim());
         let rows = sqlx::query(
-            "SELECT id, name, phone, address, gstin, is_active, created_at
+            "SELECT id, name, phone, address, gstin, account_type, trade_discount_bp, credit_limit_paise, minimum_order_paise, is_active, created_at
              FROM customers
              WHERE branch_id = ? AND is_active = 1
                AND (name LIKE ? OR phone LIKE ?)
@@ -313,14 +324,16 @@ impl Database {
             " HAVING outstanding <> 0"
         };
         let sql = format!(
-            "SELECT c.id, c.name, c.phone,
+            "SELECT c.id, c.name, c.phone, c.account_type, c.trade_discount_bp,
+                    c.credit_limit_paise,
                     COALESCE(SUM(CASE WHEN e.kind = 'credit_purchase' THEN e.amount_paise
                                       ELSE -e.amount_paise END), 0) AS outstanding,
                     MAX(e.created_at) AS last_activity
              FROM customers c
              LEFT JOIN customer_ledger_entries e ON e.customer_id = c.id
              WHERE c.branch_id = ? AND c.is_active = 1
-             GROUP BY c.id, c.name, c.phone{zero_filter}
+             GROUP BY c.id, c.name, c.phone, c.account_type, c.trade_discount_bp,
+                      c.credit_limit_paise{zero_filter}
              ORDER BY last_activity DESC, c.name, c.id"
         );
         let rows = sqlx::query(&sql)
@@ -335,6 +348,15 @@ impl Database {
                     phone: row.try_get("phone")?,
                     outstanding: Money::from_paise(row.try_get("outstanding")?),
                     last_activity: row.try_get("last_activity")?,
+                    kind: CustomerKind::from_code(
+                        row.try_get::<String, _>("account_type")?.as_str(),
+                    )
+                    .unwrap_or(CustomerKind::Retail),
+                    trade_discount_bp: u16::try_from(row.try_get::<i64, _>("trade_discount_bp")?)
+                        .map_err(|_| StorageError::InventoryInconsistent)?,
+                    credit_limit: row
+                        .try_get::<Option<i64>, _>("credit_limit_paise")?
+                        .map(Money::from_paise),
                 })
             })
             .collect()
@@ -372,6 +394,12 @@ pub struct CustomerOutstanding {
     pub outstanding: Money,
     /// The newest ledger activity in Unix seconds, or `None` for a fresh account.
     pub last_activity: Option<i64>,
+    /// Retail or wholesale account.
+    pub kind: CustomerKind,
+    /// Trade discount in basis points.
+    pub trade_discount_bp: u16,
+    /// Optional credit limit.
+    pub credit_limit: Option<Money>,
 }
 
 fn map_customer(row: &sqlx::sqlite::SqliteRow) -> Result<CustomerRecord, StorageError> {
@@ -381,6 +409,16 @@ fn map_customer(row: &sqlx::sqlite::SqliteRow) -> Result<CustomerRecord, Storage
         phone: row.try_get("phone")?,
         address: row.try_get("address")?,
         gstin: row.try_get("gstin")?,
+        kind: CustomerKind::from_code(row.try_get::<String, _>("account_type")?.as_str())
+            .unwrap_or(CustomerKind::Retail),
+        trade_discount_bp: u16::try_from(row.try_get::<i64, _>("trade_discount_bp")?)
+            .map_err(|_| StorageError::InventoryInconsistent)?,
+        credit_limit: row
+            .try_get::<Option<i64>, _>("credit_limit_paise")?
+            .map(Money::from_paise),
+        minimum_order: row
+            .try_get::<Option<i64>, _>("minimum_order_paise")?
+            .map(Money::from_paise),
         is_active: row.try_get::<i64, _>("is_active")? == 1,
         created_at: row.try_get("created_at")?,
     })
@@ -516,6 +554,10 @@ mod tests {
                 phone: "9876543210".to_owned(),
                 address: Some("12 Anna Salai, Chennai".to_owned()),
                 gstin: None,
+                kind: dzybills_domain::CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
                 is_active: true,
             })
             .await
@@ -540,6 +582,10 @@ mod tests {
                     phone: String::new(),
                     address: None,
                     gstin: Some("33ABCDE1234F1Z5".to_owned()),
+                    kind: dzybills_domain::CustomerKind::Retail,
+                    trade_discount_bp: 0,
+                    credit_limit: None,
+                    minimum_order: None,
                     is_active: false,
                 },
             )
@@ -565,6 +611,10 @@ mod tests {
                 phone: "12345".to_owned(),
                 address: None,
                 gstin: None,
+                kind: dzybills_domain::CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
                 is_active: true,
             })
             .await;
@@ -579,6 +629,10 @@ mod tests {
                 phone: String::new(),
                 address: None,
                 gstin: Some("SHORT".to_owned()),
+                kind: dzybills_domain::CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
                 is_active: true,
             })
             .await;
@@ -598,6 +652,10 @@ mod tests {
                 phone: "9123456780".to_owned(),
                 address: None,
                 gstin: None,
+                kind: dzybills_domain::CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
                 is_active: true,
             })
             .await

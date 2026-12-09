@@ -21,7 +21,7 @@ import java.io.IOException
 import java.util.Base64
 import java.util.UUID
 
-enum class Screen { PAIR, HOME, SALE, STOCK, BILL, SETTINGS }
+enum class Screen { PAIR, HOME, SALE, STOCK, BILL, RETURNS, SETTINGS }
 
 data class CompanionState(
     val screen: Screen = Screen.PAIR,
@@ -49,13 +49,20 @@ data class CompanionState(
     val paymentMode: String = "cash",
     val saleCustomers: List<SaleCustomer> = emptyList(),
     val saleCustomer: SaleCustomer? = null,
+    val saleDoctors: List<SaleDoctor> = emptyList(),
+    val saleDoctor: SaleDoctor? = null,
     val loyaltyPoints: String = "",
+    val returnInvoice: String = "",
+    val returnLines: List<ReturnLine> = emptyList(),
+    val returnReceipt: ReturnReceipt? = null,
+    val pendingWrites: List<PendingWrite> = emptyList(),
 )
 
 class CompanionViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
     private val store = CompanionStore(application)
     private val images = ImageProcessor(application, store.pagesDir)
     private var saveJob: Job? = null
+    private var pendingReturnId: String? = null
     var state by mutableStateOf(CompanionState(deviceName = store.deviceName, baseUrl = store.lastBaseUrl))
         private set
 
@@ -70,7 +77,8 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             emptyList()
         }
         val uploads = runCatching { store.readUploads() }.getOrDefault(emptyList())
-        state = state.copy(session = session, pages = pages, uploads = uploads, acceptedBillId = runCatching { store.acceptedBillId(pages) }.getOrNull(),
+        val pendingWrites = runCatching { store.readPendingWrites() }.getOrDefault(emptyList())
+        state = state.copy(session = session, pages = pages, uploads = uploads, pendingWrites = pendingWrites, acceptedBillId = runCatching { store.acceptedBillId(pages) }.getOrNull(),
             screen = if (session == null) Screen.PAIR else Screen.HOME)
         if (session != null) checkConnection()
     }
@@ -113,8 +121,8 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         val session = Session(candidate.baseUrl, paired.deviceToken, paired.tenantName, paired.branchName, paired.expiresAt)
         if (store.lastBaseUrl.isNotBlank() && (store.lastBaseUrl != candidate.baseUrl || store.lastTenantName != paired.tenantName || store.lastBranchName != paired.branchName)) {
             saveJob?.cancel()
-            io { store.clearAllBillData(); store.saveUploads(emptyList()) }
-            state = state.copy(pages = emptyList(), uploads = emptyList(), acceptedBillId = null)
+            io { store.clearAllBillData(); store.clearPendingWrites(); store.saveUploads(emptyList()) }
+            state = state.copy(pages = emptyList(), uploads = emptyList(), pendingWrites = emptyList(), acceptedBillId = null)
         }
         io { store.saveSession(session) }
         state = state.copy(session = session, baseUrl = session.baseUrl, pairingToken = "", screen = Screen.HOME,
@@ -124,7 +132,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
 
     fun unpair() = operation("Removing pairing…") {
         saveJob?.cancel()
-        io { store.forgetCredential(); store.clearAllBillData(); store.saveUploads(emptyList()) }
+        io { store.forgetCredential(); store.clearAllBillData(); store.clearPendingWrites(); store.saveUploads(emptyList()) }
         state = CompanionState(baseUrl = store.lastBaseUrl, deviceName = store.deviceName, notice = "Phone unpaired. Revoke this device on the desktop if needed.")
     }
 
@@ -189,7 +197,8 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         if (state.busy != null) return
         invalidateSaleAttempt()
         state = state.copy(saleLines = emptyList(), saleQuote = null, saleReceipt = null,
-            saleCustomers = emptyList(), saleCustomer = null, loyaltyPoints = "", paymentMode = "cash",
+            saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
+            saleDoctor = null, loyaltyPoints = "", paymentMode = "cash",
             selection = ScanSelection(), lookup = null)
     }
 
@@ -229,6 +238,17 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         quoteSaleNow()
     }
 
+    fun searchSaleDoctors(query: String) = operation("Searching doctors…") {
+        val found = io { api().doctors(query) }
+        state = state.copy(saleDoctors = found, connected = true)
+    }
+
+    fun selectSaleDoctor(doctor: SaleDoctor?) {
+        if (state.busy != null) return
+        invalidateSaleAttempt()
+        state = state.copy(saleDoctor = doctor, saleDoctors = emptyList())
+    }
+
     fun submitSale(patientName: String, patientPhone: String, address: String, doctor: String, registration: String, prescription: String) =
         operation("Posting the sale…", write = true, saleWrite = true) {
             require(state.saleLines.isNotEmpty()) { "Add at least one medicine to the phone bill." }
@@ -241,13 +261,38 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             val loyalty = state.loyaltyPoints.toLongOrNull() ?: 0L
             val name = patientName.ifBlank { customer?.name ?: "" }
             val phone = patientPhone.ifBlank { customer?.phone ?: "" }
-            val receipt = io { api().createSale(Requests.createSale(
+            val request = Requests.createSale(
                 clientSaleId, state.paymentMode, state.saleLines, customer?.id, loyalty,
-                name, phone, address, doctor, registration, prescription,
-            )) }
+                name, phone, address, doctor, registration, prescription, state.saleDoctor?.id,
+            )
+            val receipt = try {
+                io { api().createSale(request) }
+            } catch (error: IOException) {
+                queueOffline(PendingWrite(clientSaleId, "sale", request.toString(),
+                    "Sale · ${state.saleLines.size} item(s) · ₹${Money.display(state.saleQuote?.payablePaise ?: 0L)}",
+                    System.currentTimeMillis()))
+                store.clearSaleAttemptId()
+                state = state.copy(saleLines = emptyList(), saleQuote = null,
+                    saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
+                    saleDoctor = null, loyaltyPoints = "", paymentMode = "cash", connected = false,
+                    notice = "Sale saved offline. It will post with the same client identity when you sync.")
+                return@operation
+            } catch (error: ApiFailure) {
+                if (error.status < 500) throw error
+                queueOffline(PendingWrite(clientSaleId, "sale", request.toString(),
+                    "Sale · ${state.saleLines.size} item(s) · ₹${Money.display(state.saleQuote?.payablePaise ?: 0L)}",
+                    System.currentTimeMillis()))
+                store.clearSaleAttemptId()
+                state = state.copy(saleLines = emptyList(), saleQuote = null,
+                    saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
+                    saleDoctor = null, loyaltyPoints = "", paymentMode = "cash",
+                    notice = "Desktop did not confirm the sale. It is queued and will retry with the same client identity.")
+                return@operation
+            }
             store.clearSaleAttemptId()
             state = state.copy(saleReceipt = receipt, saleLines = emptyList(), saleQuote = null,
-                saleCustomers = emptyList(), saleCustomer = null, loyaltyPoints = "", paymentMode = "cash",
+                saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
+                saleDoctor = null, loyaltyPoints = "", paymentMode = "cash",
                 connected = true, notice = "Invoice ${receipt.invoiceNumber} posted · ${Money.display(receipt.totalPaise)}",
                 selection = ScanSelection(), lookup = null)
         }
@@ -377,6 +422,98 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             val updated = io { api.billStatus(receipt.uploadId) }
             state = state.copy(uploads = state.uploads.map { if (it.uploadId == updated.uploadId) updated else it }, connected = true)
             io { store.saveUploads(state.uploads) }
+        }
+    }
+
+    fun loadReturnInvoice(invoiceNumber: String) = operation("Loading invoice for return…") {
+        val invoiced = invoiceNumber.trim()
+        val lookup = io { api().lookupReturn(invoiced) }
+        pendingReturnId = UUID.randomUUID().toString()
+        state = state.copy(returnInvoice = lookup.invoiceNumber, returnLines = lookup.lines, returnReceipt = null)
+    }
+
+    fun submitReturn(lineId: String, units: Int, reason: String) = operation("Posting customer return…", saleWrite = true) {
+        val invoice = state.returnInvoice
+        require(invoice.isNotBlank()) { "Load an invoice first." }
+        val clientReturnId = pendingReturnId ?: UUID.randomUUID().toString().also { pendingReturnId = it }
+        val request = Requests.returnSale(clientReturnId, invoice, lineId, units, reason)
+        val receipt = try {
+            io { api().createReturn(request) }
+        } catch (error: IOException) {
+            queueOffline(PendingWrite(clientReturnId, "return", request.toString(),
+                "Return · $invoice · $units unit(s)", System.currentTimeMillis()))
+            pendingReturnId = null
+            state = state.copy(returnInvoice = "", returnLines = emptyList(), connected = false,
+                notice = "Return saved offline. It will post with the same client identity when you sync.")
+            return@operation
+        } catch (error: ApiFailure) {
+            if (error.status < 500) throw error
+            queueOffline(PendingWrite(clientReturnId, "return", request.toString(),
+                "Return · $invoice · $units unit(s)", System.currentTimeMillis()))
+            pendingReturnId = null
+            state = state.copy(returnInvoice = "", returnLines = emptyList(),
+                notice = "Desktop did not confirm the return. It is queued and will retry with the same client identity.")
+            return@operation
+        }
+        state = state.copy(returnReceipt = receipt, returnLines = state.returnLines.map { line ->
+            if (line.invoiceLineId == lineId) line.copy(returnedUnits = line.returnedUnits + units, returnableUnits = line.returnableUnits - units) else line
+        })
+        pendingReturnId = null
+    }
+
+    fun clearReturn() {
+        pendingReturnId = null
+        state = state.copy(returnInvoice = "", returnLines = emptyList(), returnReceipt = null)
+    }
+
+    fun discardPendingWrite(id: String) = operation("Discarding offline write…") {
+        io { store.removePendingWrite(id) }
+        state = state.copy(pendingWrites = io { store.readPendingWrites() },
+            notice = "Offline write discarded from this phone.")
+    }
+
+    private suspend fun queueOffline(write: PendingWrite) {
+        runCatching { io { store.addPendingWrite(write) } }.getOrElse {
+            state = state.copy(error = "Could not save this sale/return on the phone. Keep the page open and retry.")
+            throw it
+        }
+        state = state.copy(pendingWrites = io { store.readPendingWrites() }, error = null)
+    }
+
+    fun syncPendingWrites() = operation("Syncing offline writes…", write = true, saleWrite = true) {
+        val pending = io { store.readPendingWrites() }
+        if (pending.isEmpty()) {
+            state = state.copy(notice = "No offline sales or returns are waiting.")
+            return@operation
+        }
+        var posted = 0
+        var failed = 0
+        var failure: String? = null
+        for (write in pending) {
+            try {
+                if (write.kind == "sale") {
+                    api().createSale(org.json.JSONObject(write.payload))
+                } else {
+                    api().createReturn(org.json.JSONObject(write.payload))
+                }
+            } catch (error: IOException) {
+                state = state.copy(connected = false, pendingWrites = io { store.readPendingWrites() },
+                    error = "$posted pending write(s) posted. ${pending.size - posted} still waiting; the desktop is unreachable.")
+                return@operation
+            } catch (error: ApiFailure) {
+                if (error.rePair) throw error
+                failed++
+                failure = error.message
+                continue
+            }
+            io { store.removePendingWrite(write.id) }
+            posted++
+            state = state.copy(pendingWrites = io { store.readPendingWrites() }, connected = true)
+        }
+        state = if (failed > 0) {
+            state.copy(error = "$posted offline write(s) posted. $failed still waiting: ${failure ?: "desktop rejected the write"}")
+        } else {
+            state.copy(notice = "$posted offline write(s) posted to the desktop.", connected = true)
         }
     }
 

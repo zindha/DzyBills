@@ -31,6 +31,12 @@ pub enum CustomerError {
     /// A GSTIN is not the 15-character format used by registered customers.
     #[error("GSTIN must be 15 characters of digits and letters")]
     InvalidGstin,
+    /// The trade discount is outside 0–50%.
+    #[error("trade discount must be between 0 and 50 percent")]
+    InvalidTradeDiscount,
+    /// The credit limit is negative.
+    #[error("credit limit must be zero or more")]
+    InvalidCreditLimit,
     /// A payment is zero or negative.
     #[error("payment must be a whole rupee amount greater than zero")]
     InvalidPayment,
@@ -88,6 +94,46 @@ impl Display for CustomerLedgerKind {
     }
 }
 
+/// The commercial channel for a customer account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CustomerKind {
+    /// Walk-in or patient retail.
+    #[default]
+    Retail,
+    /// Wholesale / distributor account.
+    Wholesale,
+}
+
+impl CustomerKind {
+    /// Returns the stable code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Retail => "retail",
+            Self::Wholesale => "wholesale",
+        }
+    }
+
+    /// Reads a kind from its stable code.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "retail" => Some(Self::Retail),
+            "wholesale" => Some(Self::Wholesale),
+            _ => None,
+        }
+    }
+
+    /// Returns the display label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Retail => "Retail",
+            Self::Wholesale => "Wholesale",
+        }
+    }
+}
+
 /// The fields needed to create or update a customer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CustomerDraft {
@@ -99,6 +145,14 @@ pub struct CustomerDraft {
     pub address: Option<String>,
     /// The optional GSTIN for customers who buy for a business.
     pub gstin: Option<String>,
+    /// Retail or wholesale account.
+    pub kind: CustomerKind,
+    /// Trade discount in basis points for wholesale accounts.
+    pub trade_discount_bp: u16,
+    /// Optional credit limit in paise.
+    pub credit_limit: Option<crate::Money>,
+    /// Optional minimum wholesale bill value in paise.
+    pub minimum_order: Option<crate::Money>,
     /// Whether the account is active.
     pub is_active: bool,
 }
@@ -124,6 +178,15 @@ impl CustomerDraft {
         if let Some(gstin) = self.gstin.as_deref() {
             validate_gstin(gstin)?;
         }
+        if self.trade_discount_bp > 5_000 {
+            return Err(CustomerError::InvalidTradeDiscount);
+        }
+        if self.credit_limit.is_some_and(|limit| limit.paise() < 0) {
+            return Err(CustomerError::InvalidCreditLimit);
+        }
+        if self.minimum_order.is_some_and(|value| value.paise() < 0) {
+            return Err(CustomerError::InvalidCreditLimit);
+        }
 
         Ok(())
     }
@@ -142,6 +205,14 @@ pub struct CustomerRecord {
     pub address: Option<String>,
     /// The optional GSTIN.
     pub gstin: Option<String>,
+    /// Retail or wholesale account.
+    pub kind: CustomerKind,
+    /// Trade discount in basis points.
+    pub trade_discount_bp: u16,
+    /// Optional credit limit in paise.
+    pub credit_limit: Option<crate::Money>,
+    /// Optional minimum wholesale bill value in paise.
+    pub minimum_order: Option<crate::Money>,
     /// Whether the account is active.
     pub is_active: bool,
     /// The created timestamp in Unix seconds.
@@ -240,7 +311,7 @@ where
 mod tests {
     use crate::Money;
 
-    use super::{CustomerDraft, CustomerError, CustomerLedgerKind, unique_phones};
+    use super::{CustomerDraft, CustomerError, CustomerKind, CustomerLedgerKind, unique_phones};
 
     fn draft() -> CustomerDraft {
         CustomerDraft {
@@ -248,6 +319,10 @@ mod tests {
             phone: "9876543210".to_owned(),
             address: Some("12 Anna Salai, Chennai".to_owned()),
             gstin: None,
+            kind: CustomerKind::Retail,
+            trade_discount_bp: 0,
+            credit_limit: None,
+            minimum_order: None,
             is_active: true,
         }
     }

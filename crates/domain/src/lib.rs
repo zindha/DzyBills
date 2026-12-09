@@ -6,6 +6,9 @@ mod branch;
 mod csv_import;
 mod customers;
 mod daybook;
+mod doctors;
+mod gst_returns;
+mod gstr2;
 mod inventory;
 mod labels;
 mod ledger;
@@ -17,6 +20,7 @@ mod purchasing;
 mod remote;
 mod reports;
 mod sync;
+mod transfers;
 mod ui_metrics;
 
 pub use access::{AccessError, Permission, Role, UserDraft, permits_any, validate_password_change};
@@ -24,32 +28,44 @@ pub use billing::{
     BillingError, InvoiceDraft, InvoiceTotals, LineTotals, PaymentMode, SaleLineDraft,
     fiscal_year_label, fiscal_year_start, format_credit_note_number, format_invoice_number,
     invoice_totals, tax_inclusive_line, tax_inclusive_line_with_discount,
+    tax_inclusive_line_with_place,
 };
 pub use branch::{BranchDraft, BranchError, TerminalDraft};
 pub use csv_import::{CsvError, MEDICINE_CSV_HEADER, parse_medicine_csv};
 pub use customers::{
-    CustomerDraft, CustomerError, CustomerLedgerEntry, CustomerLedgerKind, CustomerRecord,
-    CustomerStatement, unique_phones,
+    CustomerDraft, CustomerError, CustomerKind, CustomerLedgerEntry, CustomerLedgerKind,
+    CustomerRecord, CustomerStatement, unique_phones,
 };
 pub use daybook::{
     CashReconciliation, DayBookEntry, DayBookError, DayBookKind, ExpenseCategory, ExpenseDraft,
     ExpenseMode, ExpenseRecord,
 };
+pub use doctors::{
+    DoctorDraft, DoctorError, DoctorPayoutDraft, DoctorPayoutMode, DoctorRecord, DoctorSummary,
+    commission_amount,
+};
+pub use gst_returns::{
+    EInvoiceData, EInvoiceLine, EwayTransport, GeneratedEInvoice, GeneratedEwayBill,
+    GstReturnError, Gstr1CreditNote, Gstr1Hsn, Gstr1Invoice, Gstr1Line, Gstr1Report, Gstr3bReport,
+    Gstr9MonthRow, Gstr9RateRow, Gstr9Report, Gstr9cAmounts, Gstr9cReport, generate_einvoice,
+    generate_eway_bill, gst_period, state_code_from_gstin,
+};
+pub use gstr2::{Gstr2DocumentKind, Gstr2Error, Gstr2Invoice, Gstr2Statement, parse_gstr2};
 pub use inventory::{
     Allocation, BusinessDate, DrugSchedule, InventoryError, MedicineDraft, Money,
     PackConfiguration, StockAuditDraft, StockAuditLineDraft, StockLot, StockMovementKind,
-    StockReceipt, allocate_fefo,
+    StockReceipt, allocate_fefo, validate_medicine_location,
 };
-pub use labels::{Label, LabelError, render_label_svg};
+pub use labels::{Label, LabelError, render_label_svg, render_label_tspl, render_label_zpl};
 pub use ledger::{DailyLedgerSummary, SignatureMethod};
 pub use loyalty::{
     LoyaltyError, PAISE_PER_LOYALTY_POINT, points_earned, redemption_value, validate_redemption,
 };
 pub use offers::{OfferApplication, OfferDraft, OfferError, OfferKind, OfferRecord};
 pub use printing::{
-    PrescriptionSheet, PrintOutput, PrintSettings, PrintSettingsError, Receipt, ReceiptLine,
-    RegisterEntry, encode_receipt_escpos_text, render_prescription_sheet, render_receipt,
-    render_receipt_escpos, render_receipt_with_options,
+    LabelFormat, PrescriptionSheet, PrintOutput, PrintSettings, PrintSettingsError, Receipt,
+    ReceiptLine, RegisterEntry, encode_receipt_escpos_text, render_prescription_sheet,
+    render_receipt, render_receipt_escpos, render_receipt_with_options,
 };
 pub use purchase_bills::{PurchaseBillDraft, PurchaseBillError, PurchaseBillLineDraft};
 pub use purchasing::{
@@ -65,6 +81,9 @@ pub use reports::{
     GstRateSummary, PaymentSplit, ReportError, ReportFilter, StockSummary,
 };
 pub use sync::{SyncConflict, SyncConflictResolution, SyncError, SyncEvent, SyncStatus};
+pub use transfers::{
+    StockTransferDraft, StockTransferLineDraft, StockTransferStatus, TransferError,
+};
 pub use ui_metrics::{CashBalance, UiLanguage, cash_balance, native_memory_label};
 
 use thiserror::Error;

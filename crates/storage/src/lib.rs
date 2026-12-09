@@ -9,8 +9,12 @@ mod catalog;
 mod customers;
 mod dashboard;
 mod daybook;
+mod doctors;
+mod eway_portal;
 mod gst;
+mod gstr2_reconcile;
 mod inventory;
+mod irp_portal;
 mod ledger;
 mod loyalty;
 mod mobile;
@@ -24,7 +28,9 @@ mod remote_transport;
 mod remote_worker;
 mod reports;
 mod returns;
+mod statutory;
 mod sync;
+mod transfers;
 mod ui_settings;
 
 pub use access::UserRecord;
@@ -41,11 +47,16 @@ pub use catalog::{
     seed_medicine_catalog_with_progress,
 };
 pub use customers::CustomerOutstanding;
+pub use eway_portal::{EwayAction, EwayPortalConfig, EwaySubmission};
 pub use gst::{GstHsnRow, GstRateRow, GstReport, gst_report_csv};
-pub use inventory::{
-    DispensedLine, MedicineRecord, ReceivedStock, ReturnedStock, StockAuditRecord,
-    StockMovementRecord,
+pub use gstr2_reconcile::{
+    Gstr2MatchStatus, Gstr2ReconcileRow, Gstr2Reconciliation, Gstr2Summary, gstr2_csv,
 };
+pub use inventory::{
+    DispensedLine, MedicineRecord, MrpHistoryRecord, ReceivedStock, ReturnedStock,
+    StockAuditRecord, StockMovementRecord,
+};
+pub use irp_portal::{IrpPortalConfig, IrpSubmission};
 pub use ledger::{LedgerDay, LedgerSignoff, PharmacistRecord};
 pub use mobile::{MobileBillDraftLine, MobileBillPage, MobileBillUpload, MobileCartAddition};
 pub use purchasing::{
@@ -57,16 +68,19 @@ pub use remote_transport::RemoteTransport;
 pub use remote_worker::{RemoteSyncAction, RemoteSyncReport};
 pub use reports::reports_csv;
 pub use returns::{InvoiceDetail, InvoiceDetailLine, SalesReturnRecord};
+pub use statutory::Gstr9cInput;
 pub use sync::{LoopbackTransport, RemoteApplyOutcome, SyncTransport};
+pub use transfers::{StockTransferItem, StockTransferRecord, TransferDirection};
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use dzybills_domain::{
-    AccessError, BillingError, BranchError, BusinessDate, CustomerError, DayBookError,
-    InventoryError, LoyaltyError, OfferError, OnboardingDraft, OnboardingValidationError,
-    PrintSettingsError, PurchaseBillError, PurchasingError, ReportError, SyncError,
+    AccessError, BillingError, BranchError, BusinessDate, CustomerError, DayBookError, DoctorError,
+    GstReturnError, InventoryError, LoyaltyError, OfferError, OnboardingDraft,
+    OnboardingValidationError, PrintSettingsError, PurchaseBillError, PurchasingError, ReportError,
+    SyncError, TransferError,
 };
 use rand::rngs::OsRng;
 use sqlx::{Row, SqlitePool, migrate::MigrateError, sqlite::SqlitePoolOptions};
@@ -189,6 +203,69 @@ pub enum StorageError {
     /// The referenced expense does not exist in the active branch.
     #[error("expense not found")]
     ExpenseNotFound,
+    /// A doctor master or payout rule was violated.
+    #[error("doctor validation failed: {0}")]
+    Doctor(#[from] DoctorError),
+    /// The referenced doctor does not exist in the active branch.
+    #[error("doctor not found")]
+    DoctorNotFound,
+    /// A stock transfer request was invalid.
+    #[error("transfer validation failed: {0}")]
+    Transfer(#[from] TransferError),
+    /// The transfer does not exist for the active branch.
+    #[error("stock transfer not found")]
+    TransferNotFound,
+    /// Only an in-transit transfer can be received or cancelled.
+    #[error("this stock transfer is no longer in transit")]
+    TransferNotInTransit,
+    /// A statutory GST export could not be prepared.
+    #[error("GST return: {0}")]
+    GstReturn(#[from] GstReturnError),
+    /// The GSTR-2A/2B statement is for a different return month.
+    #[error("GSTR-2A/2B period does not match the selected return month")]
+    Gstr2PeriodMismatch,
+    /// The GSTR-2A/2B statement belongs to another GSTIN.
+    #[error("GSTR-2A/2B recipient GSTIN does not match this branch")]
+    Gstr2GstinMismatch,
+    /// The e-way portal adapter is not configured.
+    #[error("configure the e-way portal endpoint and token first")]
+    EwayPortalNotConfigured,
+    /// The referenced completed invoice does not exist in the active branch.
+    #[error("invoice not found")]
+    InvoiceNotFound,
+    /// The e-way portal adapter returned an error.
+    #[error("e-way portal: {0}")]
+    EwayPortal(String),
+    /// The IRP adapter is not configured.
+    #[error("configure the IRP endpoint and token first")]
+    IrpPortalNotConfigured,
+    /// The IRP adapter returned an error.
+    #[error("IRP portal: {0}")]
+    IrpPortal(String),
+    /// The invoice has no complete Part B transport to submit.
+    #[error("enter and save vehicle number and distance before submitting the e-way bill")]
+    EwayTransportRequired,
+    /// A wholesale bill is below the account minimum.
+    #[error("wholesale minimum is {minimum} paise but this bill is {actual} paise")]
+    MinimumOrderNotMet {
+        /// The configured minimum in paise.
+        minimum: i64,
+        /// The current bill value in paise.
+        actual: i64,
+    },
+    /// A credit sale would exceed the customer's limit.
+    #[error(
+        "credit limit exceeded: outstanding {outstanding} paise plus this bill exceeds {limit} paise"
+    )]
+    CreditLimitExceeded {
+        /// The existing outstanding balance in paise.
+        outstanding: i64,
+        /// The configured limit in paise.
+        limit: i64,
+    },
+    /// The doctor registration number is already used in this branch.
+    #[error("this doctor registration number is already used in the branch")]
+    DuplicateDoctorRegistration,
     /// No roles were supplied.
     #[error("assign at least one role")]
     NoRoles,

@@ -22,11 +22,24 @@ object Requests {
         loyaltyPoints: Long,
     ): JSONObject = saleBody(paymentMode, lines, customerId, loyaltyPoints)
 
+    fun returnSale(clientReturnId: String, invoiceNumber: String, invoiceLineId: String, units: Int, reason: String): JSONObject {
+        require(clientReturnId.length in 8..128 && clientReturnId.all { it.isLetterOrDigit() || it == '-' || it == '_' }) { "Invalid return identity." }
+        require(invoiceNumber.isNotBlank() && invoiceNumber.length <= 100) { "Enter an invoice number." }
+        require(invoiceLineId.isNotBlank()) { "Choose an invoice line." }
+        require(units in 1..9999) { "Units must be between 1 and 9999." }
+        require(reason.length <= 200 && reason.none { it.isISOControl() }) { "Reason must be at most 200 printable characters." }
+        return JSONObject().put("client_return_id", clientReturnId)
+            .put("invoice_number", invoiceNumber.trim())
+            .put("invoice_line_id", invoiceLineId)
+            .put("units", units)
+            .apply { if (reason.isNotBlank()) put("reason", reason.trim()) }
+    }
+
     fun createSale(
         clientSaleId: String, paymentMode: String, lines: List<SaleCartLine>,
         customerId: String?, loyaltyPoints: Long, customerName: String, customerPhone: String,
         patientAddress: String, doctorName: String, prescriberRegistration: String,
-        prescriptionNumber: String,
+        prescriptionNumber: String, doctorId: String?,
     ): JSONObject {
         require(clientSaleId.length in 8..128 && clientSaleId.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
             "Invalid sale identity."
@@ -39,6 +52,7 @@ object Requests {
             .put("doctor_name", doctorName.trim())
             .put("prescriber_registration", prescriberRegistration.trim())
             .put("prescription_number", prescriptionNumber.trim())
+            .apply { if (doctorId != null) put("doctor_id", doctorId) }
     }
 
     private fun saleBody(paymentMode: String, lines: List<SaleCartLine>, customerId: String?, loyaltyPoints: Long): JSONObject {

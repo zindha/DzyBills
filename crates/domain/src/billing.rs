@@ -51,6 +51,12 @@ pub enum BillingError {
     /// The invoice sequence is below one.
     #[error("invoice sequence must be at least 1")]
     InvalidInvoiceSequence,
+    /// The place-of-supply state code is malformed.
+    #[error("place of supply must be a two-digit GST state code")]
+    InvalidPlaceOfSupply,
+    /// The place of supply conflicts with the customer GSTIN.
+    #[error("place of supply does not match the customer GSTIN state")]
+    PlaceOfSupplyMismatch,
     /// Scheduled medicines need prescriber and patient details.
     #[error(
         "scheduled medicines need the patient name, patient address, prescriber name, and prescriber registration number"
@@ -242,6 +248,8 @@ pub struct LineTotals {
     pub cgst: Money,
     /// The state GST share.
     pub sgst: Money,
+    /// The integrated GST share for inter-state sales.
+    pub igst: Money,
     /// The printed line total, including GST.
     pub total: Money,
 }
@@ -259,6 +267,8 @@ pub struct InvoiceTotals {
     pub cgst: Money,
     /// The state GST across all lines.
     pub sgst: Money,
+    /// The integrated GST across all lines.
+    pub igst: Money,
     /// The exact sum of the line totals.
     pub total: Money,
     /// The adjustment applied to reach a whole-rupee total.
@@ -302,6 +312,24 @@ pub fn tax_inclusive_line_with_discount(
     gst_rate_percent: u8,
     discount_bp: u16,
 ) -> Result<LineTotals, BillingError> {
+    tax_inclusive_line_with_place(units, unit_price, gst_rate_percent, discount_bp, false)
+}
+
+/// Splits a tax-inclusive line for an intra-state or inter-state sale.
+///
+/// Intra-state lines split GST into CGST and SGST; inter-state lines book the
+/// whole tax as IGST.
+///
+/// # Errors
+///
+/// Returns the same errors as [`tax_inclusive_line_with_discount`].
+pub fn tax_inclusive_line_with_place(
+    units: i64,
+    unit_price: Money,
+    gst_rate_percent: u8,
+    discount_bp: u16,
+    inter_state: bool,
+) -> Result<LineTotals, BillingError> {
     if units <= 0 {
         return Err(BillingError::InvalidQuantity);
     }
@@ -336,6 +364,7 @@ pub fn tax_inclusive_line_with_discount(
             taxable: total,
             cgst: Money::ZERO,
             sgst: Money::ZERO,
+            igst: Money::ZERO,
             total,
         });
     }
@@ -349,8 +378,12 @@ pub fn tax_inclusive_line_with_discount(
         .ok_or(BillingError::AmountOverflow)?
         / denominator;
     let tax_paise = total_paise - taxable_paise;
-    let cgst_paise = tax_paise / 2;
-    let sgst_paise = tax_paise - cgst_paise;
+    let (cgst_paise, sgst_paise, igst_paise) = if inter_state {
+        (0, 0, tax_paise)
+    } else {
+        let cgst = tax_paise / 2;
+        (cgst, tax_paise - cgst, 0)
+    };
 
     Ok(LineTotals {
         gross,
@@ -358,6 +391,7 @@ pub fn tax_inclusive_line_with_discount(
         taxable: Money::from_paise(taxable_paise),
         cgst: Money::from_paise(cgst_paise),
         sgst: Money::from_paise(sgst_paise),
+        igst: Money::from_paise(igst_paise),
         total,
     })
 }
@@ -378,6 +412,7 @@ pub fn invoice_totals(lines: &[LineTotals]) -> Result<InvoiceTotals, BillingErro
     let mut discount = 0_i64;
     let mut cgst = 0_i64;
     let mut sgst = 0_i64;
+    let mut igst = 0_i64;
     let mut total = 0_i64;
     for line in lines {
         gross = gross
@@ -395,6 +430,9 @@ pub fn invoice_totals(lines: &[LineTotals]) -> Result<InvoiceTotals, BillingErro
         sgst = sgst
             .checked_add(line.sgst.paise())
             .ok_or(BillingError::AmountOverflow)?;
+        igst = igst
+            .checked_add(line.igst.paise())
+            .ok_or(BillingError::AmountOverflow)?;
         total = total
             .checked_add(line.total.paise())
             .ok_or(BillingError::AmountOverflow)?;
@@ -408,6 +446,7 @@ pub fn invoice_totals(lines: &[LineTotals]) -> Result<InvoiceTotals, BillingErro
         taxable: Money::from_paise(taxable),
         cgst: Money::from_paise(cgst),
         sgst: Money::from_paise(sgst),
+        igst: Money::from_paise(igst),
         total: Money::from_paise(total),
         round_off: Money::from_paise(rounded_total - total),
         grand_total: Money::from_paise(rounded_total),
@@ -606,6 +645,7 @@ mod tests {
             taxable: Money::from_paise(8_929),
             cgst: Money::from_paise(535),
             sgst: Money::from_paise(536),
+            igst: Money::ZERO,
             total: Money::from_paise(10_005),
         }])
         .unwrap();
@@ -618,6 +658,7 @@ mod tests {
                 taxable: Money::from_paise(8_929),
                 cgst: Money::from_paise(535),
                 sgst: Money::from_paise(536),
+                igst: Money::ZERO,
                 total: Money::from_paise(10_005),
                 round_off: Money::from_paise(-5),
                 grand_total: Money::from_paise(10_000),
@@ -633,6 +674,7 @@ mod tests {
             taxable: Money::ZERO,
             cgst: Money::ZERO,
             sgst: Money::ZERO,
+            igst: Money::ZERO,
             total: Money::from_paise(10_050),
         }])
         .unwrap();

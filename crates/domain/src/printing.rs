@@ -63,6 +63,52 @@ impl PrintOutput {
     }
 }
 
+/// Label command language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelFormat {
+    /// Code 39 SVG for the operating-system print dialog.
+    #[default]
+    Svg,
+    /// TSPL/TSPL2 direct printer commands.
+    Tspl,
+    /// ZPL II direct printer commands.
+    Zpl,
+}
+
+impl LabelFormat {
+    /// Returns the stable settings/UI code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Svg => "svg",
+            Self::Tspl => "tspl",
+            Self::Zpl => "zpl",
+        }
+    }
+
+    /// Returns the human-readable label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Svg => "SVG",
+            Self::Tspl => "TSPL",
+            Self::Zpl => "ZPL",
+        }
+    }
+
+    /// Parses a stable settings/UI code.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code.trim() {
+            "svg" => Some(Self::Svg),
+            "tspl" => Some(Self::Tspl),
+            "zpl" => Some(Self::Zpl),
+            _ => None,
+        }
+    }
+}
+
 /// A validation failure for persisted receipt customization.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PrintSettingsError {
@@ -86,6 +132,9 @@ pub enum PrintSettingsError {
     /// The network port cannot be used.
     #[error("network printer port must be between 1 and 65535")]
     InvalidPrinterPort,
+    /// Label dimensions are outside the supported range.
+    #[error("label width and height must be between 20 and 120 mm")]
+    InvalidLabelSize,
 }
 
 /// Persisted options controlling customer receipt presentation and print behavior.
@@ -132,6 +181,12 @@ pub struct PrintSettings {
     pub cut_paper: bool,
     /// Whether ESC/POS output kicks the cash drawer after the receipt.
     pub open_cash_drawer: bool,
+    /// Label command language.
+    pub label_format: LabelFormat,
+    /// Label width in millimetres.
+    pub label_width_mm: u16,
+    /// Label height in millimetres.
+    pub label_height_mm: u16,
 }
 
 impl Default for PrintSettings {
@@ -155,6 +210,9 @@ impl Default for PrintSettings {
             network_port: 9100,
             cut_paper: true,
             open_cash_drawer: false,
+            label_format: LabelFormat::Svg,
+            label_width_mm: 50,
+            label_height_mm: 25,
         }
     }
 }
@@ -220,6 +278,10 @@ impl PrintSettings {
                 return Err(PrintSettingsError::InvalidPrinterPort);
             }
         }
+        if !(20..=120).contains(&self.label_width_mm) || !(20..=120).contains(&self.label_height_mm)
+        {
+            return Err(PrintSettingsError::InvalidLabelSize);
+        }
         Ok(())
     }
 }
@@ -268,6 +330,8 @@ pub struct Receipt {
     pub cgst: Money,
     /// The state GST share.
     pub sgst: Money,
+    /// The integrated GST share.
+    pub igst: Money,
     /// The whole-rupee adjustment.
     pub round_off: Money,
     /// The loyalty redemption deducted after tax.
@@ -426,6 +490,13 @@ pub fn render_receipt_with_options(receipt: &Receipt, settings: &PrintSettings) 
             &amount_line("SGST     ", receipt.sgst, width),
             width,
         );
+        if receipt.igst.paise() > 0 {
+            push_wrapped(
+                &mut out,
+                &amount_line("IGST     ", receipt.igst, width),
+                width,
+            );
+        }
     }
     push_wrapped(
         &mut out,
@@ -636,6 +707,7 @@ mod tests {
             taxable: Money::from_paise(53_571),
             cgst: Money::from_paise(3_214),
             sgst: Money::from_paise(3_215),
+            igst: Money::ZERO,
             round_off: Money::ZERO,
             loyalty_discount: Money::ZERO,
             loyalty_points_redeemed: 0,
@@ -743,6 +815,12 @@ mod tests {
             Err(super::PrintSettingsError::InvalidCopies)
         );
         settings.copies = 1;
+        settings.label_width_mm = 10;
+        assert_eq!(
+            settings.validate(),
+            Err(super::PrintSettingsError::InvalidLabelSize)
+        );
+        settings.label_width_mm = 50;
         settings.footer_terms = "x".repeat(501);
         assert!(matches!(
             settings.validate(),

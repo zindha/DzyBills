@@ -46,6 +46,21 @@ class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
     fun createSale(payload: JSONObject): SaleReceipt =
         SaleReceipt.parse(JSONObject(call("POST", url("sales"), payload)))
 
+    fun lookupReturn(invoiceNumber: String): ReturnLookup {
+        require(invoiceNumber.isNotBlank() && invoiceNumber.length <= 100) { "Enter an invoice number." }
+        val url = url("sales", "lookup").newBuilder().addQueryParameter("invoice_number", invoiceNumber).build()
+        return ReturnLookup.parse(JSONObject(call("GET", url)))
+    }
+
+    fun createReturn(payload: JSONObject): ReturnReceipt =
+        ReturnReceipt.parse(JSONObject(call("POST", url("returns"), payload)))
+
+    fun doctors(query: String): List<SaleDoctor> {
+        val url = url("doctors", "search").newBuilder().addQueryParameter("q", query).build()
+        val json = JSONArray(call("GET", url))
+        return (0 until json.length()).map { SaleDoctor.parse(json.getJSONObject(it)) }
+    }
+
     fun customers(query: String): List<SaleCustomer> {
         val url = url("customers", "search").newBuilder().addQueryParameter("q", query).build()
         val json = JSONArray(call("GET", url))

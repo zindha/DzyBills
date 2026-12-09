@@ -37,13 +37,17 @@ reference pack and MRP remain visible. GST **12%**, HSN **3004**, schedule
 the line creates no medicine. Creating a master is an immediate, separate save;
 clearing or cancelling the later bill does not undo that master.
 
-Once linked, enter positive whole dispensing units, batch, ISO expiry, landed
-unit cost, and actual unit MRP. MRP starts at the catalogue's integer-paise pack
-price, formatted as rupees without floating-point conversion; the operator must
-correct it for the actual dispensing unit and pack. Cost is required (explicit
-zero is supported). **Add line** preserves repeated medicines/batches as separate
-invoice lines; **Remove** removes a draft line. Line and bill previews use checked
-integer paise and do not add tax. Add or cancel the pending product before posting.
+Once linked, enter positive whole dispensing units, batch, ISO expiry, **taxable
+unit cost (pre-GST)**, actual unit MRP, purchase GST rate (0/5/12/18) and
+intra-state CGST+SGST or inter-state IGST. MRP starts at the catalogue's
+integer-paise pack price, formatted as rupees without floating-point conversion;
+the operator must correct it for the actual dispensing unit and pack. Cost is
+required (explicit zero is supported). The posted line keeps the pre-GST cost as
+stock/COGS value; GST is computed on top and stored as ITC, while the bill stores
+taxable goods total, input tax and grand total. **Add line** preserves repeated
+medicines/batches as separate invoice lines; **Remove** removes a draft line.
+Line and bill previews show GST-inclusive amounts using checked integer paise.
+Add or cancel the pending product before posting.
 
 **Post purchase bill** uses the signed-in actor and the existing atomic post API
 on a worker. Controls disable while work is pending. A duplicate invoice explicitly
@@ -62,6 +66,8 @@ resolution, creation, or posting to finish so a form cannot cross branch scope.
 Catalogue import is global and can continue across navigation/branch changes.
 The desktop owns its worker handles and joins outstanding work when it closes.
 
+![Purchase GST and tax type fields](ui/set10-purchase-itc.png)
+
 ## Workflow and API
 
 1. Choose a supplier already belonging to the active branch.
@@ -69,8 +75,8 @@ The desktop owns its worker handles and joins outstanding work when it closes.
    [reference catalogue](medicine-catalog.md) to help with selection, but must
    confirm and resolve that reference to a tenant `medicine_id` before posting.
 3. Enter the supplier invoice number/date, optional notes, and each medicine's
-   dispensing-unit quantity, landed unit cost, actual per-unit MRP, batch number,
-   and expiry date.
+   dispensing-unit quantity, pre-GST taxable unit cost, actual per-unit MRP,
+   GST rate/tax type, batch number, and expiry date.
 4. Call `Database::post_purchase_bill(&draft, actor_user_id)` once. On success it
    returns a `PurchaseBillRecord` containing all persisted receipt lines and
    totals. The stock is already available for normal inventory/FEFO operations.
@@ -91,7 +97,7 @@ Supplier ID, invoice number, and each medicine ID must be nonempty after trimmin
 and at most 200 characters. Notes are optional and at most 200 trimmed characters.
 Bills contain 1–1000 lines; a medicine may appear more than once, allowing separate
 batches or repeated supplier invoice lines. Quantities are positive whole
-dispensing units, landed unit costs are nonnegative, and MRP must be positive.
+dispensing units, pre-GST unit costs are nonnegative, and MRP must be positive.
 Zero-cost stock is permitted.
 
 `validate()` checks fields and checked totals. `validate_for(today)` additionally
@@ -106,14 +112,16 @@ digits, hyphens, slashes, or periods.
 Each line total is `units × unit_cost_paise`; the bill total is the sum of line
 totals. Both operations use checked `i64` arithmetic and reject overflow. Batch
 top-ups also check both cumulative received quantity and quantity on hand.
-Totals represent the operator-entered landed cost; this API neither infers nor
-adds GST, discounts, freight, or rounding adjustments.
+`total_paise` is the pre-GST goods total; `tax_paise` and `grand_total_paise`
+carry captured input tax and the payable total. This API does not infer
+discounts, freight, or rounding adjustments.
 
-**GST rate, HSN, and drug schedule come from the branch medicine master.** Posting
+**HSN and drug schedule come from the branch medicine master; the purchase GST
+rate and intra/inter-state tax type are entered per bill line.** Posting
 does not infer, change, or validate their classification from the product name,
 catalogue composition, or source MRP. The operator must verify the medicine master
 and dispensing-unit conversion before posting. Catalogue pack MRP is reference
-data and is not automatically the unit MRP or landed cost on this bill.
+data and is not automatically the unit MRP or purchase cost on this bill.
 
 ## Schema and duplicate invoices
 
@@ -126,6 +134,12 @@ Migration `0013_purchase_bills.sql` adds:
   foreign key, positive units, nonnegative `unit_cost_paise`, positive `mrp_paise`,
   batch number, expiry date, nonnegative `line_total_paise`, and creation time.
   An index covers `purchase_bill_id`.
+
+`0027_purchase_gst.sql` adds supplier GSTIN plus line GST rate, intra/inter
+state, taxable value and input CGST/SGST/IGST. `0028_purchase_tax_header.sql`
+adds bill-level `tax_paise` and `grand_total_paise`; `total_paise` stays the
+pre-GST goods total. Existing rows backfill taxable value from `line_total_paise`
+with zero tax, and grand total from the goods total.
 
 `UNIQUE(branch_id, supplier_id, invoice_number)` prevents a supplier invoice being
 received twice, including retries of the same post. The saved invoice number is

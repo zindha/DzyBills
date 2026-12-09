@@ -49,6 +49,47 @@ pub(super) fn dashboard_top_five(
         .collect()
 }
 
+/// Builds Medicine `Choice` labels that stay unique when masters collide.
+///
+/// Duplicate name/strength labels gain the manufacturer; remaining collisions
+/// gain an occurrence suffix so a selected label maps back to one record.
+pub(super) fn medicine_choice_labels(records: &[crate::MedicineRecord]) -> Vec<String> {
+    let base = |record: &crate::MedicineRecord| match record.strength.as_deref() {
+        Some(strength) => format!("{} ({strength})", record.name),
+        None => record.name.clone(),
+    };
+    let mut base_counts = std::collections::HashMap::<String, usize>::new();
+    for record in records {
+        *base_counts.entry(base(record)).or_default() += 1;
+    }
+    let mut result_counts = std::collections::HashMap::<String, usize>::new();
+    records
+        .iter()
+        .map(|record| {
+            let base = base(record);
+            let mut label = if base_counts.get(&base).copied().unwrap_or(0) > 1 {
+                record
+                    .manufacturer
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map_or_else(
+                        || base.clone(),
+                        |manufacturer| format!("{base} · {manufacturer}"),
+                    )
+            } else {
+                base
+            };
+            let count = result_counts.entry(label.clone()).or_default();
+            *count += 1;
+            if *count > 1 {
+                label = format!("{label} · #{}", *count);
+            }
+            label
+        })
+        .collect()
+}
+
 /// Parses form inputs and validates the same limits as persisted settings.
 ///
 /// # Errors
@@ -90,6 +131,7 @@ pub(super) fn sample_receipt() -> dzybills_domain::Receipt {
         taxable: Money::from_paise(2678),
         cgst: Money::from_paise(161),
         sgst: Money::from_paise(161),
+        igst: Money::ZERO,
         round_off: Money::ZERO,
         loyalty_discount: Money::ZERO,
         loyalty_points_redeemed: 0,
@@ -521,6 +563,28 @@ mod billing_tests {
         }
     }
 
+    #[test]
+    fn medicine_choice_labels_disambiguate_duplicate_masters() {
+        let mut first = medicine("Paracetamol", "111111");
+        first.manufacturer = Some("A Labs".to_owned());
+        let mut second = first.clone();
+        second.id = "second".to_owned();
+        second.barcodes.clear();
+        second.manufacturer = Some("B Labs".to_owned());
+        let labels = super::medicine_choice_labels(&[first.clone(), second.clone()]);
+        assert_eq!(labels[0], "Paracetamol · A Labs");
+        assert_eq!(labels[1], "Paracetamol · B Labs");
+
+        let third = MedicineRecord {
+            id: "third".to_owned(),
+            ..second
+        };
+        let labels = super::medicine_choice_labels(&[first, third.clone(), third]);
+        assert_eq!(labels[0], "Paracetamol · A Labs");
+        assert_eq!(labels[1], "Paracetamol · B Labs");
+        assert_eq!(labels[2], "Paracetamol · B Labs · #2");
+    }
+
     fn medicine(name: &str, barcode: &str) -> MedicineRecord {
         MedicineRecord {
             id: name.into(),
@@ -535,6 +599,9 @@ mod billing_tests {
             units_per_strip: 10,
             strips_per_box: 10,
             reorder_level_units: 0,
+            rack: None,
+            bin: None,
+            ptr_per_unit: None,
             barcodes: vec![barcode.into()],
             units_on_hand: 10,
             nearest_expiry: None,
@@ -653,6 +720,8 @@ impl MobileReviewLine {
             &self.expiry,
             &self.cost,
             &self.mrp,
+            "0",
+            false,
         )
     }
 
@@ -1361,10 +1430,19 @@ fn purchase_line(
     expiry: &str,
     cost: &str,
     mrp: &str,
+    gst_rate: &str,
+    inter_state: bool,
 ) -> Result<PurchaseBillLineDraft, String> {
     if cost.trim().is_empty() {
         return Err("Landed unit cost is required; enter 0 for free stock.".to_owned());
     }
+    let gst_rate_percent = match gst_rate.trim() {
+        "0" => 0,
+        "5" => 5,
+        "12" => 12,
+        "18" => 18,
+        _ => return Err("Purchase GST rate must be 0, 5, 12, or 18.".to_owned()),
+    };
     let line = PurchaseBillLineDraft {
         medicine_id: medicine_id.to_owned(),
         units: crate::parse_count(units, "Quantity")?,
@@ -1372,6 +1450,8 @@ fn purchase_line(
         expiry: parse_expiry_input(expiry)?,
         unit_cost: Money::parse_rupees(cost.trim()).map_err(|error| error.to_string())?,
         mrp: Money::parse_rupees(mrp.trim()).map_err(|error| error.to_string())?,
+        gst_rate_percent,
+        inter_state,
     };
     line.line_total().map_err(|error| error.to_string())?;
     Ok(line)
@@ -1382,10 +1462,15 @@ fn purchase_total(lines: &[PurchaseBillLineDraft]) -> Result<Money, String> {
         return Err("A purchase bill supports at most 1000 lines.".to_owned());
     }
     lines.iter().try_fold(Money::ZERO, |total, line| {
-        let amount = line.line_total().map_err(|error| error.to_string())?;
+        let amount = line
+            .line_total()
+            .map_err(|error| error.to_string())?
+            .paise()
+            .checked_add(line.tax().map_err(|error| error.to_string())?.paise())
+            .ok_or_else(|| "Purchase bill total is too large.".to_owned())?;
         total
             .paise()
-            .checked_add(amount.paise())
+            .checked_add(amount)
             .map(Money::from_paise)
             .ok_or_else(|| "Purchase bill total is too large.".to_owned())
     })
@@ -1686,7 +1771,18 @@ pub(super) fn install_purchasing(
                     .ok()
                     .filter(|cost| !cost.is_negative()),
             )
-            .and_then(|(units, cost)| units.checked_mul(cost.paise()))
+            .and_then(|(units, cost)| {
+                let subtotal = units.checked_mul(cost.paise())?;
+                let rate = window
+                    .get_purchase_tax_rate()
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|rate| (0..=100).contains(rate))
+                    .unwrap_or(0);
+                let tax = (i128::from(subtotal) * i128::from(rate) + 50) / 100;
+                let total = i128::from(subtotal) + tax;
+                i64::try_from(total).ok()
+            })
             .map(Money::from_paise);
         window.set_purchase_line_total(
             total
@@ -2045,6 +2141,8 @@ impl PurchasingUi {
             &window.get_purchase_expiry(),
             &window.get_purchase_cost(),
             &window.get_purchase_mrp(),
+            &window.get_purchase_tax_rate(),
+            window.get_purchase_tax_mode() == 1,
         );
         let draft = match attempt {
             Ok(draft) => draft,
@@ -2348,7 +2446,7 @@ impl PurchasingUi {
                         "Purchase bill posted · invoice {} · {} · {}. Stock received.",
                         bill.invoice_number,
                         bill.supplier_name,
-                        crate::money_text(bill.total)
+                        crate::money_text(bill.grand_total)
                     )
                     .into(),
                 );
@@ -2411,7 +2509,7 @@ fn purchase_bill_view(bill: &PurchaseBillRecord) -> PurchaseBillView {
         supplier: bill.supplier_name.clone().into(),
         invoice: bill.invoice_number.clone().into(),
         date: bill.invoice_date.clone().into(),
-        total: crate::money_text(bill.total).into(),
+        total: crate::money_text(bill.grand_total).into(),
         notes: bill.notes.clone().unwrap_or_default().into(),
         lines: ModelRc::new(VecModel::from(
             bill.lines
@@ -2454,7 +2552,17 @@ mod purchase_tests {
     }
 
     fn line() -> PurchaseBillLineDraft {
-        purchase_line("med-1", " 3 ", " LOT/1 ", "2027-02-28", "1.25", "2.10").unwrap()
+        purchase_line(
+            "med-1",
+            " 3 ",
+            " LOT/1 ",
+            "2027-02-28",
+            "1.25",
+            "2.10",
+            "0",
+            false,
+        )
+        .unwrap()
     }
 
     fn master() -> MedicineRecord {
@@ -2471,6 +2579,9 @@ mod purchase_tests {
             units_per_strip: 10,
             strips_per_box: 1,
             reorder_level_units: 0,
+            rack: None,
+            bin: None,
+            ptr_per_unit: None,
             barcodes: Vec::new(),
             units_on_hand: 0,
             nearest_expiry: None,
@@ -2497,14 +2608,14 @@ mod purchase_tests {
             ("2027-04", "2027-04-30"),
             ("2027-07-12", "2027-07-12"),
         ] {
-            let line = purchase_line("med", "1", "LOT", input, "1", "2").unwrap();
+            let line = purchase_line("med", "1", "LOT", input, "1", "2", "0", false).unwrap();
             assert_eq!(line.expiry.to_iso(), expected, "{input}");
         }
     }
 
     #[test]
     fn invalid_purchase_expiry_identifies_the_field_and_pack_format() {
-        let error = purchase_line("med", "1", "LOT", "13/27", "1", "2").unwrap_err();
+        let error = purchase_line("med", "1", "LOT", "13/27", "1", "2", "0", false).unwrap_err();
         assert!(
             error.contains("Expiry") && error.contains("MM/YY"),
             "{error}"
@@ -2514,25 +2625,27 @@ mod purchase_tests {
     #[test]
     fn purchase_entry_rejects_invalid_quantity_and_calendar_dates() {
         for units in ["", "0", "-1", "1.5", "9223372036854775808"] {
-            assert!(purchase_line("med", units, "LOT", "2028-02-29", "1", "2").is_err());
+            assert!(
+                purchase_line("med", units, "LOT", "2028-02-29", "1", "2", "0", false).is_err()
+            );
         }
         for date in ["", "2027-02-29", "2027-13-01", "2027-04-31"] {
-            assert!(purchase_line("med", "1", "LOT", date, "1", "2").is_err());
+            assert!(purchase_line("med", "1", "LOT", date, "1", "2", "0", false).is_err());
         }
-        assert!(purchase_line("med", "1", "LOT", "2028-02-29", "1", "2").is_ok());
+        assert!(purchase_line("med", "1", "LOT", "2028-02-29", "1", "2", "0", false).is_ok());
     }
 
     #[test]
     fn purchase_entry_requires_cost_but_allows_explicit_zero_cost() {
-        assert!(purchase_line("med", "1", "LOT", "2027-01-01", "", "2").is_err());
-        assert!(purchase_line("med", "1", "LOT", "2027-01-01", "-1", "2").is_err());
+        assert!(purchase_line("med", "1", "LOT", "2027-01-01", "", "2", "0", false).is_err());
+        assert!(purchase_line("med", "1", "LOT", "2027-01-01", "-1", "2", "0", false).is_err());
         assert_eq!(
-            purchase_line("med", "1", "LOT", "2027-01-01", "0", "2")
+            purchase_line("med", "1", "LOT", "2027-01-01", "0", "2", "0", false)
                 .unwrap()
                 .unit_cost,
             Money::ZERO
         );
-        assert!(purchase_line("med", "1", "LOT", "2027-01-01", "1", "0").is_err());
+        assert!(purchase_line("med", "1", "LOT", "2027-01-01", "1", "0", "0", false).is_err());
     }
 
     #[test]
@@ -2628,6 +2741,12 @@ mod purchase_tests {
                 batch_number: batch.to_owned(),
                 expiry: "2027-12-31".to_owned(),
                 line_total: Money::from_paise(total),
+                gst_rate_percent: 0,
+                inter_state: false,
+                taxable: Money::from_paise(total),
+                cgst: Money::ZERO,
+                sgst: Money::ZERO,
+                igst: Money::ZERO,
                 created_at: 0,
             };
         let bill = PurchaseBillRecord {
@@ -2640,6 +2759,8 @@ mod purchase_tests {
             invoice_date: "2026-11-29".to_owned(),
             notes: Some("Verify delivery".to_owned()),
             total: Money::from_paise(795),
+            tax: Money::ZERO,
+            grand_total: Money::from_paise(795),
             created_by_user_id: None,
             created_at: 0,
             updated_at: 0,

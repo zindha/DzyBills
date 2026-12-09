@@ -28,6 +28,7 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
         Screen.SALE -> "Phone sale · விற்பனை"
         Screen.STOCK -> "Add stock · இருப்பு"
         Screen.BILL -> "Scan bill · பில்"
+        Screen.RETURNS -> "Return a sale · திரும்புதல்"
         Screen.SETTINGS -> "Settings"
     }
     BackHandler(state.screen !in setOf(Screen.PAIR, Screen.HOME)) { if (enabled) model.navigate(Screen.HOME) }
@@ -40,7 +41,7 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
         bottomBar = {
             if (state.session != null) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 listOf(Triple(Screen.HOME, "Home", R.drawable.ic_home), Triple(Screen.BILL, "Bill", R.drawable.ic_bill), Triple(Screen.SETTINGS, "Settings", R.drawable.ic_settings)).forEach { (screen, label, icon) ->
-                    NavigationBarItem(selected = state.screen == screen || screen == Screen.HOME && state.screen in setOf(Screen.SALE, Screen.STOCK),
+                    NavigationBarItem(selected = state.screen == screen || screen == Screen.HOME && state.screen in setOf(Screen.SALE, Screen.STOCK, Screen.RETURNS),
                         onClick = { model.navigate(screen) }, enabled = enabled, label = { Text(label) }, icon = { Icon(painterResource(icon), contentDescription = null) })
                 }
             }
@@ -69,6 +70,7 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
                     Screen.SALE -> SaleScreen(state, model, { onScan("sale") }, { onBarcodePhoto("sale") })
                     Screen.STOCK -> StockScreen(state, model, { onScan("stock") }, { onBarcodePhoto("stock") })
                     Screen.BILL -> BillScreen(state, model, onCamera, onPhoto)
+                    Screen.RETURNS -> ReturnScreen(state, model)
                     Screen.SETTINGS -> SettingsScreen(state, model)
                 }
                 Spacer(Modifier.height(8.dp))

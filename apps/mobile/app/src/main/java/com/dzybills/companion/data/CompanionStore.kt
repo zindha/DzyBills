@@ -35,6 +35,15 @@ data class BillPage(
     val ocrError: String? = null,
 )
 
+/** A sale or return waiting for the paired desktop. Payloads are private app data. */
+data class PendingWrite(
+    val id: String,
+    val kind: String,
+    val payload: String,
+    val label: String,
+    val createdAt: Long,
+)
+
 /** Only credentials go through Keystore. Images and OCR stay in private app files. */
 class CompanionStore(context: Context) {
     private val prefs = context.getSharedPreferences("companion", Context.MODE_PRIVATE)
@@ -42,6 +51,7 @@ class CompanionStore(context: Context) {
     val pagesDir = File(root, "pages").apply { mkdirs() }
     val capturesDir = File(root, "captures").apply { mkdirs() }
     private val draft = AtomicFile(File(root, "bill-draft.json"))
+    private val pending = AtomicFile(File(root, "pending-writes.json"))
 
     val deviceId: String = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("device_id", it).commit()
@@ -74,6 +84,63 @@ class CompanionStore(context: Context) {
     }
 
     fun forgetCredential() { prefs.edit().remove("token").remove("expires_at").commit() }
+
+    @Synchronized
+    fun readPendingWrites(): List<PendingWrite> {
+        if (!pending.baseFile.exists()) return emptyList()
+        val array = JSONArray(pending.openRead().bufferedReader().use { it.readText() })
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.getJSONObject(index)
+            val id = item.optString("id")
+            val kind = item.optString("kind")
+            val payload = item.optString("payload")
+            if (id.isBlank() || kind !in setOf("sale", "return") || payload.isBlank()) null
+            else PendingWrite(id, kind, payload, item.optString("label"), item.optLong("created_at"))
+        }.take(50)
+    }
+
+    @Synchronized
+    fun clearPendingWrites() {
+        if (pending.baseFile.exists()) pending.delete()
+    }
+
+    @Synchronized
+    fun addPendingWrite(write: PendingWrite) {
+        require(write.kind in setOf("sale", "return"))
+        require(write.payload.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { "The offline request is too large." }
+        val existing = readPendingWrites()
+        if (existing.any { it.id == write.id }) return
+        require(existing.size < 50) { "Offline queue is full. Sync or resolve pending sales before adding another." }
+        val next = existing + write
+        val array = JSONArray(next.map { item ->
+            JSONObject().put("id", item.id).put("kind", item.kind).put("payload", item.payload)
+                .put("label", item.label).put("created_at", item.createdAt)
+        })
+        val output = pending.startWrite()
+        try {
+            output.write(array.toString().toByteArray(Charsets.UTF_8))
+            pending.finishWrite(output)
+        } catch (error: Exception) {
+            pending.failWrite(output)
+            throw error
+        }
+    }
+
+    @Synchronized
+    fun removePendingWrite(id: String) {
+        val array = JSONArray(readPendingWrites().filterNot { it.id == id }.map { item ->
+            JSONObject().put("id", item.id).put("kind", item.kind).put("payload", item.payload)
+                .put("label", item.label).put("created_at", item.createdAt)
+        })
+        val output = pending.startWrite()
+        try {
+            output.write(array.toString().toByteArray(Charsets.UTF_8))
+            pending.finishWrite(output)
+        } catch (error: Exception) {
+            pending.failWrite(output)
+            throw error
+        }
+    }
 
     fun readPages(): List<BillPage> {
         if (!draft.baseFile.exists()) return emptyList()

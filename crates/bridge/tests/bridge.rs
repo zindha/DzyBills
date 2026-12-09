@@ -1089,6 +1089,78 @@ async fn phone_quote_and_sale_post_once_with_idempotent_retry() {
 }
 
 #[tokio::test]
+async fn phone_lookup_and_return_are_idempotent_and_restore_stock() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone-return").await;
+    assert_eq!(f.stock(&token, 10).await.0, 200);
+    let sale = f
+        .request(
+            "POST",
+            "/v1/sales",
+            Some(&token),
+            sale_payload(Some("return-sale-0001"), 2),
+        )
+        .await;
+    assert_eq!(sale.0, 200, "{}", sale.1);
+    let invoice = sale.1["invoice_number"].as_str().unwrap().to_owned();
+    let lookup = f
+        .request(
+            "GET",
+            &format!(
+                "/v1/sales/lookup?invoice_number={}",
+                invoice.replace('/', "%2F")
+            ),
+            Some(&token),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(lookup.0, 200, "{}", lookup.1);
+    let line_id = lookup.1["lines"][0]["invoice_line_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let payload = json!({
+        "client_return_id": "return-client-0001",
+        "invoice_number": invoice,
+        "invoice_line_id": line_id,
+        "units": 1,
+        "reason": "phone test",
+    });
+    let first = f
+        .request("POST", "/v1/returns", Some(&token), payload.clone())
+        .await;
+    assert_eq!(first.0, 200, "{}", first.1);
+    assert_eq!(first.1["units"], 1);
+    assert!(
+        first.1["credit_note_number"]
+            .as_str()
+            .unwrap()
+            .ends_with("-R01")
+    );
+    let on_hand: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches")
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(on_hand, 9);
+    let replay = f
+        .request("POST", "/v1/returns", Some(&token), payload)
+        .await;
+    assert_eq!(replay.0, 200, "{}", replay.1);
+    assert_eq!(
+        replay.1["credit_note_number"],
+        first.1["credit_note_number"]
+    );
+    assert_eq!(f.count("sales_returns").await, 1);
+    assert_eq!(f.count("mobile_returns").await, 1);
+    let on_hand: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches")
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(on_hand, 9);
+    f.close().await;
+}
+
+#[tokio::test]
 async fn billing_only_cashier_can_post_a_phone_sale() {
     let f = Fixture::new_as("cashier").await;
     let token = f.pair("cashier-phone").await;

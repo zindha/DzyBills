@@ -3,6 +3,7 @@
 mod auth;
 mod bills;
 mod http;
+mod mobile_returns;
 mod parser;
 mod routes;
 mod sales;

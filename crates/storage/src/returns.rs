@@ -2,7 +2,7 @@
 
 use dzybills_domain::{
     BillingError, LineTotals, Money, StockMovementKind, format_credit_note_number, invoice_totals,
-    tax_inclusive_line,
+    tax_inclusive_line_with_place,
 };
 use sqlx::Row;
 use uuid::Uuid;
@@ -37,6 +37,8 @@ pub struct InvoiceDetailLine {
     pub discount: Money,
     /// The GST slab in percent.
     pub gst_rate_percent: i64,
+    /// The integrated GST stored on the original line.
+    pub igst: Money,
     /// The line total.
     pub total: Money,
 }
@@ -67,6 +69,8 @@ pub struct SalesReturnRecord {
     pub cgst: Money,
     /// The state GST refunded.
     pub sgst: Money,
+    /// The integrated GST refunded.
+    pub igst: Money,
     /// The whole-rupee adjustment on the refund.
     pub round_off: Money,
     /// The refund payable to the customer.
@@ -88,8 +92,8 @@ impl Database {
         let invoice_number = invoice_number.trim();
         let row = sqlx::query(
             "SELECT i.id, i.invoice_number, i.customer_name, i.doctor_name, i.payment_mode,
-                    i.taxable_paise, i.cgst_paise, i.sgst_paise, i.round_off_paise,
-                    i.total_paise, i.created_at, i.discount_bp, i.discount_paise,
+                    i.taxable_paise, i.cgst_paise, i.sgst_paise, i.igst_paise,
+                    i.round_off_paise, i.total_paise, i.created_at, i.discount_bp, i.discount_paise,
                     i.loyalty_points_earned, i.loyalty_points_redeemed,
                     i.loyalty_discount_paise,
                     (SELECT COUNT(*) FROM invoice_lines l WHERE l.invoice_id = i.id) AS line_count
@@ -123,6 +127,7 @@ impl Database {
                 .map_err(|_| StorageError::InventoryInconsistent)?,
             cgst: Money::from_paise(row.try_get("cgst_paise")?),
             sgst: Money::from_paise(row.try_get("sgst_paise")?),
+            igst: Money::from_paise(row.try_get("igst_paise")?),
             round_off: Money::from_paise(row.try_get("round_off_paise")?),
             total: Money::from_paise(row.try_get("total_paise")?),
             loyalty_points_earned: row.try_get("loyalty_points_earned")?,
@@ -135,7 +140,7 @@ impl Database {
         let line_rows = sqlx::query(
             "SELECT l.id, l.medicine_name, l.batch_number, l.expiry_date, l.units,
                     l.free_units, l.unit_price_paise, l.gst_rate, l.line_total_paise,
-                    l.discount_bp, l.discount_paise,
+                    l.igst_paise, l.discount_bp, l.discount_paise,
                     COALESCE((SELECT SUM(rl.units) FROM sales_return_lines rl
                               WHERE rl.invoice_line_id = l.id), 0) AS returned_units
              FROM invoice_lines l
@@ -165,6 +170,7 @@ impl Database {
                         .map_err(|_| StorageError::InventoryInconsistent)?,
                     discount: Money::from_paise(row.try_get("discount_paise")?),
                     gst_rate_percent: row.try_get("gst_rate")?,
+                    igst: Money::from_paise(row.try_get("igst_paise")?),
                     total: Money::from_paise(row.try_get("line_total_paise")?),
                 })
             })
@@ -203,7 +209,7 @@ impl Database {
         let row = sqlx::query(
             "SELECT l.invoice_id, l.medicine_id, l.batch_id, l.medicine_name, l.units,
                     l.free_units, l.unit_price_paise, l.gst_rate, i.invoice_number, l.discount_bp,
-                    l.line_total_paise, i.discount_paise AS invoice_discount_paise,
+                    l.line_total_paise, l.igst_paise, i.discount_paise AS invoice_discount_paise,
                     COALESCE((SELECT SUM(sr.total_paise) FROM sales_returns sr
                               WHERE sr.invoice_id = i.id), 0) AS refunded_paise,
                     COALESCE((SELECT SUM(rl.line_total_paise) FROM sales_return_lines rl
@@ -236,6 +242,8 @@ impl Database {
         let gst_rate: i64 = row.try_get("gst_rate")?;
         let gst_rate_percent =
             u8::try_from(gst_rate).map_err(|_| StorageError::InventoryInconsistent)?;
+        let inter_state: i64 = row.try_get("igst_paise")?;
+        let inter_state = inter_state > 0;
         let returnable_units = sold_units.saturating_sub(returned_units);
         if units > returnable_units {
             return Err(BillingError::ReturnExceedsSold {
@@ -248,7 +256,7 @@ impl Database {
         let discount_bp = u16::try_from(row.try_get::<i64, _>("discount_bp")?)
             .map_err(|_| StorageError::InventoryInconsistent)?;
         let line_totals = if discount_bp == 0 {
-            tax_inclusive_line(units, unit_price, gst_rate_percent)?
+            tax_inclusive_line_with_place(units, unit_price, gst_rate_percent, 0, inter_state)?
         } else {
             discounted_return_totals(
                 sold_units,
@@ -257,6 +265,7 @@ impl Database {
                 unit_price,
                 Money::from_paise(row.try_get("line_total_paise")?),
                 gst_rate_percent,
+                inter_state,
             )?
         };
         let mut totals = invoice_totals(&[line_totals])?;
@@ -317,9 +326,9 @@ impl Database {
         sqlx::query(
             "INSERT INTO sales_returns
                 (id, tenant_id, branch_id, invoice_id, credit_note_number, reason,
-                 taxable_paise, cgst_paise, sgst_paise, round_off_paise, total_paise,
-                 created_by_user_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise,
+                 total_paise, created_by_user_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&sales_return_id)
         .bind(&context.tenant_id)
@@ -330,6 +339,7 @@ impl Database {
         .bind(totals.taxable.paise())
         .bind(totals.cgst.paise())
         .bind(totals.sgst.paise())
+        .bind(totals.igst.paise())
         .bind(totals.round_off.paise())
         .bind(totals.grand_total.paise())
         .bind(actor_user_id)
@@ -341,8 +351,8 @@ impl Database {
             "INSERT INTO sales_return_lines
                 (id, sales_return_id, invoice_line_id, medicine_id, batch_id, units,
                  unit_price_paise, gst_rate, taxable_paise, cgst_paise, sgst_paise,
-                 line_total_paise, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 igst_paise, line_total_paise, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(&sales_return_id)
@@ -355,10 +365,47 @@ impl Database {
         .bind(totals.taxable.paise())
         .bind(totals.cgst.paise())
         .bind(totals.sgst.paise())
+        .bind(totals.igst.paise())
         .bind(totals.total.paise())
         .bind(now)
         .execute(&mut *transaction)
         .await?;
+
+        let commission = sqlx::query(
+            "SELECT doctor_id, rate_bp FROM doctor_commission_entries
+             WHERE invoice_id = ? AND source_type = 'invoice'
+             LIMIT 1",
+        )
+        .bind(&invoice_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if let Some(commission) = commission {
+            let rate_bp = u16::try_from(commission.try_get::<i64, _>("rate_bp")?)
+                .map_err(|_| StorageError::InventoryInconsistent)?;
+            let amount = dzybills_domain::commission_amount(totals.taxable, rate_bp);
+            if rate_bp > 0 && amount.paise() != 0 {
+                sqlx::query(
+                    "INSERT INTO doctor_commission_entries
+                        (id, tenant_id, branch_id, doctor_id, source_type, source_id,
+                         invoice_id, sales_return_id, basis_paise, rate_bp,
+                         amount_paise, created_at)
+                     VALUES (?, ?, ?, ?, 'return', ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(Uuid::new_v4().to_string())
+                .bind(&context.tenant_id)
+                .bind(&context.branch_id)
+                .bind(commission.try_get::<String, _>("doctor_id")?)
+                .bind(&sales_return_id)
+                .bind(&invoice_id)
+                .bind(&sales_return_id)
+                .bind(totals.taxable.paise())
+                .bind(i64::from(rate_bp))
+                .bind(-amount.paise())
+                .bind(now)
+                .execute(&mut *transaction)
+                .await?;
+            }
+        }
 
         sqlx::query(
             "INSERT INTO audit_logs
@@ -393,6 +440,7 @@ impl Database {
             "taxable_paise": totals.taxable.paise(),
             "cgst_paise": totals.cgst.paise(),
             "sgst_paise": totals.sgst.paise(),
+            "igst_paise": totals.igst.paise(),
             "round_off_paise": totals.round_off.paise(),
             "total_paise": totals.grand_total.paise(),
             "reason": reason.map(str::trim).filter(|value| !value.is_empty()),
@@ -420,6 +468,7 @@ impl Database {
             taxable: totals.taxable,
             cgst: totals.cgst,
             sgst: totals.sgst,
+            igst: totals.igst,
             round_off: totals.round_off,
             total: totals.grand_total,
         })
@@ -433,6 +482,7 @@ fn discounted_return_totals(
     unit_price: Money,
     original_net: Money,
     gst_rate_percent: u8,
+    inter_state: bool,
 ) -> Result<LineTotals, BillingError> {
     let cumulative = |quantity: i64| -> Result<LineTotals, BillingError> {
         // Pro-rate the persisted net, not the undiscounted unit price or a
@@ -444,7 +494,7 @@ fn discounted_return_totals(
             .ok_or(BillingError::AmountOverflow)?
             / i128::from(sold_units);
         let net = i64::try_from(net).map_err(|_| BillingError::AmountOverflow)?;
-        tax_inclusive_line(1, Money::from_paise(net), gst_rate_percent)
+        tax_inclusive_line_with_place(1, Money::from_paise(net), gst_rate_percent, 0, inter_state)
     };
     let before = cumulative(returned_units)?;
     let after = cumulative(
@@ -462,6 +512,7 @@ fn discounted_return_totals(
         taxable: Money::from_paise(after.taxable.paise() - before.taxable.paise()),
         cgst: Money::from_paise(after.cgst.paise() - before.cgst.paise()),
         sgst: Money::from_paise(after.sgst.paise() - before.sgst.paise()),
+        igst: Money::from_paise(after.igst.paise() - before.igst.paise()),
         total: Money::from_paise(total),
     })
 }

@@ -6,7 +6,8 @@ use dzybills_domain::{
     BillingError, BusinessDate, DrugSchedule, InvoiceDraft, InvoiceTotals, LineTotals, Money,
     OfferApplication, OfferKind, OfferRecord, PaymentMode, StockLot, StockMovementKind,
     allocate_fefo, fiscal_year_label, fiscal_year_start, format_invoice_number, invoice_totals,
-    points_earned, tax_inclusive_line, tax_inclusive_line_with_discount, validate_redemption,
+    points_earned, state_code_from_gstin, tax_inclusive_line_with_discount,
+    tax_inclusive_line_with_place, validate_redemption,
 };
 use sqlx::{Row, Sqlite};
 use uuid::Uuid;
@@ -98,6 +99,8 @@ pub struct InvoiceRecord {
     pub cgst: Money,
     /// The state GST across all lines.
     pub sgst: Money,
+    /// The integrated GST across all lines.
+    pub igst: Money,
     /// The adjustment applied to reach a whole-rupee total.
     pub round_off: Money,
     /// The payable amount.
@@ -132,6 +135,7 @@ impl InvoiceRecord {
             taxable: self.taxable,
             cgst: self.cgst,
             sgst: self.sgst,
+            igst: self.igst,
             total: Money::from_paise(pre_loyalty - self.round_off.paise()),
             round_off: self.round_off,
             grand_total: Money::from_paise(pre_loyalty),
@@ -176,10 +180,14 @@ pub struct InvoiceLineRecord {
     pub cgst: Money,
     /// The state GST share.
     pub sgst: Money,
+    /// The integrated GST share for inter-state sales.
+    pub igst: Money,
     /// The printed line total.
     pub total: Money,
     /// The landed cost per unit of the batch.
     pub cost_per_unit: Money,
+    /// The base price source: `mrp` or wholesale `ptr`.
+    pub price_source: String,
 }
 
 /// One scheduled medicine recorded in the prescription register.
@@ -249,6 +257,7 @@ struct SaleAllocation {
     free_units: i64,
     units_after: i64,
     unit_price: Money,
+    mrp: Money,
     cost_per_unit: Money,
 }
 
@@ -263,6 +272,7 @@ struct SaleLineData {
     allocations: Vec<SaleAllocation>,
     totals: Vec<LineTotals>,
     offer: Option<OfferApplication>,
+    price_source: String,
 }
 
 fn common_allocation_value<T, F>(allocations: &[SaleAllocation], mut value: F) -> Option<T>
@@ -296,14 +306,30 @@ impl Database {
     /// Returns the same errors as [`Self::quote_invoice`] plus a loyalty error
     /// when the customer is missing, the balance is too low, or the value
     /// exceeds the bill.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "quote builds each line and validates loyalty in one transaction"
-    )]
     pub async fn quote_invoice_with_loyalty(
         &self,
         draft: &InvoiceDraft,
         loyalty_points: i64,
+    ) -> Result<Quote, StorageError> {
+        self.quote_invoice_with_loyalty_and_place(draft, loyalty_points, None)
+            .await
+    }
+
+    /// Estimates a bill with an explicit place of supply for inter-state GST.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::quote_invoice_with_loyalty`] plus an
+    /// invalid/mismatched place-of-supply error.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "quote builds each line and validates loyalty in one transaction"
+    )]
+    pub async fn quote_invoice_with_loyalty_and_place(
+        &self,
+        draft: &InvoiceDraft,
+        loyalty_points: i64,
+        place_of_supply: Option<&str>,
     ) -> Result<Quote, StorageError> {
         draft.validate()?;
         if loyalty_points < 0 {
@@ -312,6 +338,13 @@ impl Database {
         let context = self.branch_context().await?;
         let today = self.today().await?;
         let mut transaction = self.pool.begin().await?;
+        let (_, _, inter_state) = resolve_supply_context(
+            &mut transaction,
+            &context.branch_id,
+            draft.customer_id.as_deref(),
+            place_of_supply,
+        )
+        .await?;
         if loyalty_points > 0 {
             let Some(customer_id) = draft.customer_id.as_deref() else {
                 return Err(dzybills_domain::LoyaltyError::CustomerRequired.into());
@@ -319,6 +352,15 @@ impl Database {
             assert_customer_in_transaction(&mut transaction, &context.branch_id, customer_id)
                 .await?;
         }
+        let (channel, trade_discount_bp) = match draft.customer_id.as_deref() {
+            Some(customer_id) => {
+                let (channel, trade, _, _) =
+                    customer_trade_terms(&mut transaction, &context.branch_id, customer_id).await?;
+                (channel, trade)
+            }
+            None => ("retail".to_owned(), 0_u16),
+        };
+        let wholesale = channel == "wholesale";
 
         let mut quote_lines = Vec::with_capacity(draft.lines.len());
         let mut line_totals = Vec::new();
@@ -330,6 +372,9 @@ impl Database {
                 line.units,
                 today,
                 line.discount_bp,
+                trade_discount_bp,
+                wholesale,
+                inter_state,
             )
             .await?;
             let mut line_total = 0_i64;
@@ -347,10 +392,15 @@ impl Database {
                     .ok_or(BillingError::AmountOverflow)?;
                 line_totals.push(totals);
             }
-            let effective_discount = data
+            let base_discount = data
                 .offer
                 .as_ref()
                 .map_or(line.discount_bp, |offer| offer.discount_bp);
+            let effective_discount = if trade_discount_bp == 0 {
+                base_discount
+            } else {
+                combined_discount_bp(base_discount, trade_discount_bp)
+            };
             quote_lines.push(QuoteLine {
                 medicine_id: line.medicine_id.trim().to_owned(),
                 medicine_name: data.medicine.name,
@@ -370,7 +420,7 @@ impl Database {
                 sales_rate: common_allocation_value(&data.allocations, |allocation| {
                     allocation.unit_price
                 }),
-                mrp: common_allocation_value(&data.allocations, |allocation| allocation.unit_price),
+                mrp: common_allocation_value(&data.allocations, |allocation| allocation.mrp),
                 schedule_code: data.medicine.schedule_code.clone(),
                 schedule_name: data.medicine.schedule_name.clone(),
                 discount_bp: effective_discount,
@@ -437,14 +487,107 @@ impl Database {
     /// Returns the same errors as [`Self::create_invoice`] plus a loyalty error
     /// when the customer is missing, the balance is too low, or the value
     /// exceeds the bill.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "checkout is one atomic transaction with ordered invoice writes"
-    )]
     pub async fn create_invoice_with_loyalty(
         &self,
         draft: &InvoiceDraft,
         loyalty_points: i64,
+        actor_user_id: Option<&str>,
+    ) -> Result<CompletedInvoice, StorageError> {
+        self.create_invoice_with_loyalty_and_place(draft, loyalty_points, None, actor_user_id)
+            .await
+    }
+
+    /// Issues a bill with an explicit place of supply for inter-state GST.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::create_invoice_with_loyalty`] plus an
+    /// invalid/mismatched place-of-supply error.
+    pub async fn create_invoice_with_loyalty_and_place(
+        &self,
+        draft: &InvoiceDraft,
+        loyalty_points: i64,
+        place_of_supply: Option<&str>,
+        actor_user_id: Option<&str>,
+    ) -> Result<CompletedInvoice, StorageError> {
+        self.create_invoice_internal(draft, loyalty_points, None, place_of_supply, actor_user_id)
+            .await
+    }
+
+    /// Issues a bill attributed to a doctor master for referral commission.
+    ///
+    /// The master name and registration replace any free-text values, then the
+    /// normal invoice transaction snapshots the referral rate and commission.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::create_invoice_with_loyalty`] plus
+    /// [`StorageError::DoctorNotFound`] for an unknown/inactive doctor.
+    pub async fn create_invoice_with_doctor(
+        &self,
+        draft: &InvoiceDraft,
+        doctor_id: &str,
+        loyalty_points: i64,
+        actor_user_id: Option<&str>,
+    ) -> Result<CompletedInvoice, StorageError> {
+        let Some(doctor) = self.doctor(doctor_id).await? else {
+            return Err(StorageError::DoctorNotFound);
+        };
+        if !doctor.is_active {
+            return Err(StorageError::DoctorNotFound);
+        }
+        let mut draft = draft.clone();
+        draft.doctor_name = Some(doctor.name);
+        draft.prescriber_registration_number =
+            Some(doctor.registration_number).filter(|text| !text.trim().is_empty());
+        self.create_invoice_internal(&draft, loyalty_points, Some(doctor_id), None, actor_user_id)
+            .await
+    }
+
+    /// Issues a doctor-attributed bill with an explicit place of supply.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::create_invoice_with_doctor`] plus an
+    /// invalid/mismatched place-of-supply error.
+    pub async fn create_invoice_with_doctor_and_place(
+        &self,
+        draft: &InvoiceDraft,
+        doctor_id: &str,
+        loyalty_points: i64,
+        place_of_supply: Option<&str>,
+        actor_user_id: Option<&str>,
+    ) -> Result<CompletedInvoice, StorageError> {
+        let Some(doctor) = self.doctor(doctor_id).await? else {
+            return Err(StorageError::DoctorNotFound);
+        };
+        if !doctor.is_active {
+            return Err(StorageError::DoctorNotFound);
+        }
+        let mut draft = draft.clone();
+        draft.doctor_name = Some(doctor.name);
+        draft.prescriber_registration_number =
+            Some(doctor.registration_number).filter(|text| !text.trim().is_empty());
+        self.create_invoice_internal(
+            &draft,
+            loyalty_points,
+            Some(doctor_id),
+            place_of_supply,
+            actor_user_id,
+        )
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "checkout is one atomic transaction with ordered invoice writes"
+    )]
+    async fn create_invoice_internal(
+        &self,
+        draft: &InvoiceDraft,
+        loyalty_points: i64,
+        doctor_id: Option<&str>,
+        place_of_supply: Option<&str>,
         actor_user_id: Option<&str>,
     ) -> Result<CompletedInvoice, StorageError> {
         draft.validate()?;
@@ -456,6 +599,14 @@ impl Database {
         let now = current_timestamp()?;
         let fiscal_year = fiscal_year_label(fiscal_year_start(today));
         let mut transaction = self.pool.begin().await?;
+        let (channel, trade_discount_bp, credit_limit, minimum_order) =
+            match draft.customer_id.as_deref() {
+                Some(customer_id) => {
+                    customer_trade_terms(&mut transaction, &context.branch_id, customer_id).await?
+                }
+                None => ("retail".to_owned(), 0_u16, None, None),
+            };
+        let wholesale = channel == "wholesale";
         let loyalty_balance = if loyalty_points > 0 {
             let Some(customer_id) = draft.customer_id.as_deref() else {
                 return Err(dzybills_domain::LoyaltyError::CustomerRequired.into());
@@ -479,6 +630,13 @@ impl Database {
         .fetch_one(&mut *transaction)
         .await?;
         let invoice_number = format_invoice_number(&context.invoice_prefix, today, sequence)?;
+        let (customer_gstin, place_of_supply, inter_state) = resolve_supply_context(
+            &mut transaction,
+            &context.branch_id,
+            draft.customer_id.as_deref(),
+            place_of_supply,
+        )
+        .await?;
 
         let invoice_id = Uuid::new_v4().to_string();
         let mut line_records = Vec::new();
@@ -494,6 +652,9 @@ impl Database {
                 draft_line.units,
                 today,
                 draft_line.discount_bp,
+                trade_discount_bp,
+                wholesale,
+                inter_state,
             )
             .await?;
 
@@ -551,8 +712,10 @@ impl Database {
                     taxable: totals.taxable,
                     cgst: totals.cgst,
                     sgst: totals.sgst,
+                    igst: totals.igst,
                     total: totals.total,
                     cost_per_unit: allocation.cost_per_unit,
+                    price_source: data.price_source.clone(),
                 });
                 line_totals.push(totals);
             }
@@ -600,15 +763,43 @@ impl Database {
             return Err(BillingError::PrescriptionDetailsRequired.into());
         }
 
+        if wholesale {
+            if let Some(minimum) = minimum_order {
+                if totals.grand_total.paise() < minimum {
+                    return Err(StorageError::MinimumOrderNotMet {
+                        minimum,
+                        actual: totals.grand_total.paise(),
+                    });
+                }
+            }
+        }
+        if draft.payment_mode == PaymentMode::Credit {
+            if let (Some(customer_id), Some(limit)) = (draft.customer_id.as_deref(), credit_limit) {
+                let outstanding: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(CASE WHEN kind = 'credit_purchase' THEN amount_paise
+                                             ELSE -amount_paise END), 0)
+                     FROM customer_ledger_entries WHERE customer_id = ? AND branch_id = ?",
+                )
+                .bind(customer_id)
+                .bind(&context.branch_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+                if outstanding.saturating_add(payable.paise()) > limit {
+                    return Err(StorageError::CreditLimitExceeded { outstanding, limit });
+                }
+            }
+        }
+
         sqlx::query(
             "INSERT INTO invoices
                 (id, tenant_id, branch_id, terminal_id, invoice_number, fiscal_year,
                  customer_name, customer_phone, doctor_name, prescription_number,
-                 payment_mode, taxable_paise, cgst_paise, sgst_paise, round_off_paise,
-                 total_paise, status, created_by_user_id, created_at, discount_bp,
-                 discount_paise, customer_id, loyalty_points_earned,
+                 payment_mode, taxable_paise, cgst_paise, sgst_paise, igst_paise,
+                 round_off_paise, total_paise, status, created_by_user_id, created_at,
+                 discount_bp, discount_paise, customer_id, customer_gstin, place_of_supply,
+                 invoice_date, channel, trade_discount_bp, doctor_id, loyalty_points_earned,
                  loyalty_points_redeemed, loyalty_discount_paise)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&invoice_id)
         .bind(&context.tenant_id)
@@ -624,6 +815,7 @@ impl Database {
         .bind(totals.taxable.paise())
         .bind(totals.cgst.paise())
         .bind(totals.sgst.paise())
+        .bind(totals.igst.paise())
         .bind(totals.round_off.paise())
         .bind(payable.paise())
         .bind(actor_user_id)
@@ -631,11 +823,57 @@ impl Database {
         .bind(i64::from(discount_bp))
         .bind(totals.discount.paise())
         .bind(draft.customer_id.as_deref())
+        .bind(customer_gstin)
+        .bind(place_of_supply)
+        .bind(today.to_iso())
+        .bind(&channel)
+        .bind(i64::from(trade_discount_bp))
+        .bind(doctor_id)
         .bind(loyalty_points_earned)
         .bind(loyalty_points)
         .bind(loyalty_discount.paise())
         .execute(&mut *transaction)
         .await?;
+
+        if let Some(doctor_id) = doctor_id {
+            let doctor = sqlx::query(
+                "SELECT commission_bp FROM doctors
+                 WHERE id = ? AND branch_id = ? AND is_active = 1",
+            )
+            .bind(doctor_id)
+            .bind(&context.branch_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(doctor) = doctor else {
+                return Err(StorageError::DoctorNotFound);
+            };
+            let rate_bp = u16::try_from(doctor.try_get::<i64, _>("commission_bp")?)
+                .map_err(|_| StorageError::InventoryInconsistent)?;
+            if rate_bp > 0 {
+                let commission = dzybills_domain::commission_amount(totals.taxable, rate_bp);
+                if commission.paise() != 0 {
+                    sqlx::query(
+                        "INSERT INTO doctor_commission_entries
+                            (id, tenant_id, branch_id, doctor_id, source_type, source_id,
+                             invoice_id, sales_return_id, basis_paise, rate_bp,
+                             amount_paise, created_at)
+                         VALUES (?, ?, ?, ?, 'invoice', ?, ?, NULL, ?, ?, ?, ?)",
+                    )
+                    .bind(Uuid::new_v4().to_string())
+                    .bind(&context.tenant_id)
+                    .bind(&context.branch_id)
+                    .bind(doctor_id)
+                    .bind(&invoice_id)
+                    .bind(&invoice_id)
+                    .bind(totals.taxable.paise())
+                    .bind(i64::from(rate_bp))
+                    .bind(commission.paise())
+                    .bind(now)
+                    .execute(&mut *transaction)
+                    .await?;
+                }
+            }
+        }
 
         if let Some(customer_id) = draft.customer_id.as_deref() {
             if loyalty_points > 0 {
@@ -688,10 +926,10 @@ impl Database {
                 "INSERT INTO invoice_lines
                     (id, invoice_id, medicine_id, batch_id, medicine_name, hsn_code,
                      batch_number, expiry_date, units, unit_price_paise, gst_rate,
-                     taxable_paise, cgst_paise, sgst_paise, line_total_paise,
+                     taxable_paise, cgst_paise, sgst_paise, igst_paise, line_total_paise,
                      cost_per_unit_paise, discount_bp, discount_paise, free_units,
-                     offer_name)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     offer_name, price_source)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(Uuid::new_v4().to_string())
             .bind(&invoice_id)
@@ -707,12 +945,14 @@ impl Database {
             .bind(line.taxable.paise())
             .bind(line.cgst.paise())
             .bind(line.sgst.paise())
+            .bind(line.igst.paise())
             .bind(line.total.paise())
             .bind(line.cost_per_unit.paise())
             .bind(i64::from(line.discount_bp))
             .bind(line.discount.paise())
             .bind(line.free_units)
             .bind(line.offer_name.as_deref())
+            .bind(&line.price_source)
             .execute(&mut *transaction)
             .await?;
         }
@@ -784,10 +1024,12 @@ impl Database {
             "taxable_paise": totals.taxable.paise(),
             "cgst_paise": totals.cgst.paise(),
             "sgst_paise": totals.sgst.paise(),
+            "igst_paise": totals.igst.paise(),
             "round_off_paise": totals.round_off.paise(),
             "total_paise": payable.paise(),
             "discount_bp": discount_bp,
             "discount_paise": totals.discount.paise(),
+            "doctor_id": doctor_id,
             "loyalty_points_earned": loyalty_points_earned,
             "loyalty_points_redeemed": loyalty_points,
             "loyalty_discount_paise": loyalty_discount.paise(),
@@ -809,6 +1051,7 @@ impl Database {
                 "taxable_paise": line.taxable.paise(),
                 "cgst_paise": line.cgst.paise(),
                 "sgst_paise": line.sgst.paise(),
+                "igst_paise": line.igst.paise(),
                 "total_paise": line.total.paise(),
                 "cost_per_unit_paise": line.cost_per_unit.paise(),
             })).collect::<Vec<_>>(),
@@ -842,6 +1085,7 @@ impl Database {
                 discount_bp,
                 cgst: totals.cgst,
                 sgst: totals.sgst,
+                igst: totals.igst,
                 round_off: totals.round_off,
                 total: payable,
                 loyalty_points_earned,
@@ -865,8 +1109,8 @@ impl Database {
         let limit = limit.clamp(1, 100);
         let rows = sqlx::query(
             "SELECT i.id, i.invoice_number, i.customer_name, i.doctor_name, i.payment_mode,
-                    i.taxable_paise, i.cgst_paise, i.sgst_paise, i.round_off_paise,
-                    i.total_paise, i.created_at, i.discount_bp, i.discount_paise,
+                    i.taxable_paise, i.cgst_paise, i.sgst_paise, i.igst_paise,
+                    i.round_off_paise, i.total_paise, i.created_at, i.discount_bp, i.discount_paise,
                     i.loyalty_points_earned, i.loyalty_points_redeemed,
                     i.loyalty_discount_paise,
                     (SELECT COUNT(*) FROM invoice_lines l WHERE l.invoice_id = i.id) AS line_count
@@ -900,6 +1144,7 @@ impl Database {
                         .map_err(|_| StorageError::InventoryInconsistent)?,
                     cgst: Money::from_paise(row.try_get("cgst_paise")?),
                     sgst: Money::from_paise(row.try_get("sgst_paise")?),
+                    igst: Money::from_paise(row.try_get("igst_paise")?),
                     round_off: Money::from_paise(row.try_get("round_off_paise")?),
                     total: Money::from_paise(row.try_get("total_paise")?),
                     loyalty_points_earned: row.try_get("loyalty_points_earned")?,
@@ -990,9 +1235,108 @@ impl Database {
     }
 }
 
+async fn resolve_supply_context(
+    transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    branch_id: &str,
+    customer_id: Option<&str>,
+    place_override: Option<&str>,
+) -> Result<(Option<String>, String, bool), StorageError> {
+    let customer_gstin: Option<String> = match customer_id {
+        Some(customer_id) => {
+            sqlx::query_scalar("SELECT gstin FROM customers WHERE id = ? AND branch_id = ?")
+                .bind(customer_id)
+                .bind(branch_id)
+                .fetch_optional(&mut **transaction)
+                .await?
+                .flatten()
+        }
+        None => None,
+    };
+    let seller_gstin: Option<String> =
+        sqlx::query_scalar("SELECT gstin FROM branches WHERE id = ?")
+            .bind(branch_id)
+            .fetch_optional(&mut **transaction)
+            .await?
+            .flatten();
+    let seller_state = state_code_from_gstin(seller_gstin.as_deref());
+    let customer_state = customer_gstin
+        .as_deref()
+        .map(|gstin| state_code_from_gstin(Some(gstin)));
+    let explicit = place_override
+        .map(str::trim)
+        .filter(|code| !code.is_empty());
+    if let Some(code) = explicit
+        && (code.len() != 2
+            || !code.chars().all(|character| character.is_ascii_digit())
+            || code == "00")
+    {
+        return Err(BillingError::InvalidPlaceOfSupply.into());
+    }
+    if let (Some(explicit), Some(customer_state)) = (explicit, customer_state.as_deref())
+        && explicit != customer_state
+    {
+        return Err(BillingError::PlaceOfSupplyMismatch.into());
+    }
+    let place = explicit
+        .or(customer_state.as_deref())
+        .unwrap_or(seller_state.as_str())
+        .to_owned();
+    let inter_state = place != seller_state;
+    Ok((customer_gstin, place, inter_state))
+}
+
+async fn customer_trade_terms(
+    transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    branch_id: &str,
+    customer_id: &str,
+) -> Result<(String, u16, Option<i64>, Option<i64>), StorageError> {
+    let row = sqlx::query(
+        "SELECT account_type, trade_discount_bp, credit_limit_paise, minimum_order_paise
+         FROM customers WHERE id = ? AND branch_id = ?",
+    )
+    .bind(customer_id)
+    .bind(branch_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    let Some(row) = row else {
+        return Err(StorageError::CustomerNotFound);
+    };
+    let kind: String = row.try_get("account_type")?;
+    let trade = if kind == "wholesale" {
+        u16::try_from(row.try_get::<i64, _>("trade_discount_bp")?)
+            .map_err(|_| StorageError::InventoryInconsistent)?
+    } else {
+        0
+    };
+    Ok((
+        kind,
+        trade,
+        row.try_get::<Option<i64>, _>("credit_limit_paise")?,
+        row.try_get::<Option<i64>, _>("minimum_order_paise")?,
+    ))
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "both remaining factors are at most 10,000"
+)]
+fn combined_discount_bp(line_bp: u16, trade_bp: u16) -> u16 {
+    if trade_bp == 0 {
+        return line_bp;
+    }
+    let line_remaining = u32::from(10_000 - line_bp);
+    let trade_remaining = u32::from(10_000 - trade_bp);
+    let remaining = (line_remaining * trade_remaining / 10_000) as u16;
+    10_000 - remaining
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one line resolves medicine, batches, offers, and free-unit allocation"
+)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pricing needs customer channel, discount and FEFO context"
 )]
 async fn sale_line_data(
     transaction: &mut sqlx::Transaction<'_, Sqlite>,
@@ -1001,9 +1345,12 @@ async fn sale_line_data(
     units: i64,
     today: BusinessDate,
     discount_bp: u16,
+    trade_discount_bp: u16,
+    wholesale: bool,
+    inter_state: bool,
 ) -> Result<SaleLineData, StorageError> {
     let medicine_row = sqlx::query(
-        "SELECT name, hsn_code, gst_rate, schedule FROM medicines
+        "SELECT name, hsn_code, gst_rate, schedule, ptr_per_unit_paise FROM medicines
          WHERE id = ? AND branch_id = ? AND is_active = 1",
     )
     .bind(medicine_id)
@@ -1016,6 +1363,18 @@ async fn sale_line_data(
     let gst_rate: i64 = medicine_row.try_get("gst_rate")?;
     let gst_rate_percent =
         u8::try_from(gst_rate).map_err(|_| StorageError::InventoryInconsistent)?;
+    let ptr = medicine_row
+        .try_get::<Option<i64>, _>("ptr_per_unit_paise")?
+        .map(Money::from_paise);
+    let ptr_inclusive = ptr.map(|value| {
+        let numerator = i128::from(value.paise()) * (100 + i128::from(gst_rate)) + 50;
+        Money::from_paise(i64::try_from(numerator / 100).unwrap_or(i64::MAX))
+    });
+    let price_source = if wholesale && ptr.is_some() {
+        "ptr"
+    } else {
+        "mrp"
+    };
 
     let rows = sqlx::query(
         "SELECT id, batch_number, expiry_date, received_on, units_on_hand,
@@ -1035,12 +1394,18 @@ async fn sale_line_data(
         let lot_id: String = row.try_get("id")?;
         let expiry_text: String = row.try_get("expiry_date")?;
         let received_on: String = row.try_get("received_on")?;
+        let mrp = Money::from_paise(row.try_get("mrp_per_unit_paise")?);
         batch_info.insert(
             lot_id.clone(),
             (
                 row.try_get::<String, _>("batch_number")?,
                 expiry_text.clone(),
-                Money::from_paise(row.try_get("mrp_per_unit_paise")?),
+                if wholesale {
+                    ptr_inclusive.unwrap_or(mrp)
+                } else {
+                    mrp
+                },
+                mrp,
             ),
         );
         lots.push(StockLot {
@@ -1058,7 +1423,7 @@ async fn sale_line_data(
         let mrp_weighted = lots.iter().try_fold(0_i128, |sum, lot| {
             let mrp = batch_info
                 .get(&lot.lot_id)
-                .map_or(0, |(_, _, mrp)| mrp.paise());
+                .map_or(0, |(_, _, _, mrp)| mrp.paise());
             sum.checked_add(i128::from(lot.units_available) * i128::from(mrp))
         });
         mrp_weighted
@@ -1072,9 +1437,10 @@ async fn sale_line_data(
     let requested_units = units
         .checked_add(free_units)
         .ok_or(BillingError::AmountOverflow)?;
-    let effective_discount_bp = offer
+    let offer_discount_bp = offer
         .as_ref()
         .map_or(discount_bp, |offer| offer.discount_bp);
+    let effective_discount_bp = combined_discount_bp(offer_discount_bp, trade_discount_bp);
 
     let taken = allocate_fefo(&lots, requested_units, today)?;
     let mut allocations = Vec::with_capacity(taken.len());
@@ -1084,7 +1450,7 @@ async fn sale_line_data(
             .iter()
             .find(|lot| lot.lot_id == allocation.lot_id)
             .ok_or(StorageError::InventoryInconsistent)?;
-        let (batch_number, expiry, unit_price) = batch_info
+        let (batch_number, expiry, unit_price, mrp) = batch_info
             .get(&allocation.lot_id)
             .cloned()
             .ok_or(StorageError::InventoryInconsistent)?;
@@ -1102,12 +1468,17 @@ async fn sale_line_data(
                 .checked_sub(allocation.units)
                 .ok_or(StorageError::InventoryInconsistent)?,
             unit_price,
+            mrp,
             cost_per_unit: allocation.cost_per_unit,
         });
     }
 
-    let totals =
-        discounted_allocation_totals(&allocations, gst_rate_percent, effective_discount_bp)?;
+    let totals = discounted_allocation_totals(
+        &allocations,
+        gst_rate_percent,
+        effective_discount_bp,
+        inter_state,
+    )?;
     Ok(SaleLineData {
         medicine: MedicineSaleInfo {
             name: medicine_row.try_get("name")?,
@@ -1125,6 +1496,7 @@ async fn sale_line_data(
         allocations,
         totals,
         offer,
+        price_source: price_source.to_owned(),
     })
 }
 
@@ -1187,6 +1559,7 @@ fn discounted_allocation_totals(
     allocations: &[SaleAllocation],
     gst_rate_percent: u8,
     discount_bp: u16,
+    inter_state: bool,
 ) -> Result<Vec<LineTotals>, BillingError> {
     let mut cumulative_gross = 0_i64;
     let mut previous_discount = 0_i64;
@@ -1212,7 +1585,13 @@ fn discounted_allocation_totals(
         let net = gross
             .checked_sub(discount)
             .ok_or(BillingError::AmountOverflow)?;
-        let mut split = tax_inclusive_line(1, Money::from_paise(net), gst_rate_percent)?;
+        let mut split = tax_inclusive_line_with_place(
+            1,
+            Money::from_paise(net),
+            gst_rate_percent,
+            0,
+            inter_state,
+        )?;
         split.gross = Money::from_paise(gross);
         split.discount = Money::from_paise(discount);
         totals.push(split);
@@ -1230,9 +1609,9 @@ fn optional_trimmed(value: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use dzybills_domain::{
-        BillingError, BusinessDate, CustomerDraft, DrugSchedule, InventoryError, InvoiceDraft,
-        MedicineDraft, Money, OfferDraft, OfferKind, PackConfiguration, PaymentMode, SaleLineDraft,
-        StockReceipt,
+        BillingError, BusinessDate, CustomerDraft, CustomerKind, DrugSchedule, InventoryError,
+        InvoiceDraft, MedicineDraft, Money, OfferDraft, OfferKind, PackConfiguration, PaymentMode,
+        SaleLineDraft, StockReceipt,
     };
 
     use super::{Database, StorageError};
@@ -1313,6 +1692,218 @@ mod tests {
             .await
             .unwrap();
         (directory, database, medicine_id)
+    }
+
+    #[tokio::test]
+    async fn wholesale_trade_discount_and_credit_limit_apply() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Wholesale Buyer".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: Some("33AAACB1234C1Z5".to_owned()),
+                kind: CustomerKind::Wholesale,
+                trade_discount_bp: 500,
+                credit_limit: Some(Money::from_paise(1_000)),
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let draft = InvoiceDraft {
+            customer_id: Some(customer_id.clone()),
+            customer_name: Some("Wholesale Buyer".to_owned()),
+            customer_phone: None,
+            patient_address: None,
+            doctor_name: None,
+            prescriber_registration_number: None,
+            prescription_number: None,
+            payment_mode: PaymentMode::Credit,
+            lines: vec![SaleLineDraft {
+                medicine_id: medicine_id.clone(),
+                units: 3,
+                discount_bp: 0,
+            }],
+        };
+
+        let quote = database.quote_invoice(&draft).await.unwrap();
+        assert_eq!(quote.lines[0].discount_bp, 500);
+        assert!(quote.totals.taxable < Money::from_paise(53_571));
+        assert!(matches!(
+            database.create_invoice(&draft, None).await,
+            Err(StorageError::CreditLimitExceeded { .. })
+        ));
+
+        database
+            .update_customer(
+                &customer_id,
+                &CustomerDraft {
+                    name: "Wholesale Buyer".to_owned(),
+                    phone: String::new(),
+                    address: None,
+                    gstin: Some("33AAACB1234C1Z5".to_owned()),
+                    kind: CustomerKind::Wholesale,
+                    trade_discount_bp: 500,
+                    credit_limit: Some(Money::from_paise(100_000)),
+                    minimum_order: None,
+                    is_active: true,
+                },
+            )
+            .await
+            .unwrap();
+        let completed = database.create_invoice(&draft, None).await.unwrap();
+        assert_eq!(completed.invoice.total, Money::from_paise(57_000));
+        assert!(completed.invoice.taxable < Money::from_paise(53_571));
+        let outstanding = database.customer_outstandings(true).await.unwrap();
+        assert_eq!(outstanding[0].kind, CustomerKind::Wholesale);
+        assert_eq!(outstanding[0].trade_discount_bp, 500);
+    }
+
+    #[tokio::test]
+    async fn wholesale_trade_discount_compounds_with_a_percent_offer() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Wholesale Buyer".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: Some("33AAACB1234C1Z5".to_owned()),
+                kind: CustomerKind::Wholesale,
+                trade_discount_bp: 500,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let today = database.business_date().await.unwrap();
+        database
+            .create_offer(
+                &OfferDraft {
+                    name: "Ten percent".to_owned(),
+                    medicine_id: Some(medicine_id.clone()),
+                    kind: OfferKind::Percent { discount_bp: 1_000 },
+                    starts_on: today,
+                    ends_on: today,
+                    is_active: true,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let draft = InvoiceDraft {
+            customer_id: Some(customer_id),
+            customer_name: Some("Wholesale Buyer".to_owned()),
+            customer_phone: None,
+            patient_address: None,
+            doctor_name: None,
+            prescriber_registration_number: None,
+            prescription_number: None,
+            payment_mode: PaymentMode::Upi,
+            lines: vec![SaleLineDraft {
+                medicine_id,
+                units: 3,
+                discount_bp: 0,
+            }],
+        };
+        let quote = database.quote_invoice(&draft).await.unwrap();
+        assert_eq!(quote.lines[0].discount_bp, 1_450);
+        assert_eq!(quote.totals.grand_total, Money::from_paise(51_300));
+        let completed = database.create_invoice(&draft, None).await.unwrap();
+        assert_eq!(completed.invoice.total, Money::from_paise(51_300));
+        assert_eq!(quote.totals.grand_total, completed.invoice.total);
+    }
+
+    #[tokio::test]
+    async fn wholesale_ptr_overrides_mrp_and_snapshots_the_price_source() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        database
+            .update_medicine_terms(
+                &medicine_id,
+                None,
+                None,
+                Some(Money::from_paise(15_000)),
+                None,
+            )
+            .await
+            .unwrap();
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "PTR Buyer".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: None,
+                kind: CustomerKind::Wholesale,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let draft = InvoiceDraft {
+            customer_id: Some(customer_id),
+            customer_name: Some("PTR Buyer".to_owned()),
+            customer_phone: None,
+            patient_address: None,
+            doctor_name: None,
+            prescriber_registration_number: None,
+            prescription_number: None,
+            payment_mode: PaymentMode::Upi,
+            lines: vec![SaleLineDraft {
+                medicine_id: medicine_id.clone(),
+                units: 2,
+                discount_bp: 0,
+            }],
+        };
+        let quote = database.quote_invoice(&draft).await.unwrap();
+        assert_eq!(quote.lines[0].unit_price, Some(Money::from_paise(16_800)));
+        assert_eq!(quote.lines[0].mrp, Some(Money::from_paise(20_000)));
+        assert_eq!(quote.totals.grand_total, Money::from_paise(33_600));
+        let completed = database.create_invoice(&draft, None).await.unwrap();
+        assert_eq!(completed.lines[0].unit_price, Money::from_paise(16_800));
+        assert_eq!(completed.lines[0].price_source, "ptr");
+        assert_eq!(completed.invoice.taxable, Money::from_paise(30_000));
+        assert_eq!(completed.invoice.total, Money::from_paise(33_600));
+    }
+
+    #[tokio::test]
+    async fn wholesale_minimum_order_blocks_small_bills() {
+        let (_directory, database, medicine_id) = configured_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Minimum Buyer".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: None,
+                kind: CustomerKind::Wholesale,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: Some(Money::from_paise(50_000)),
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let draft = InvoiceDraft {
+            customer_id: Some(customer_id),
+            customer_name: Some("Minimum Buyer".to_owned()),
+            customer_phone: None,
+            patient_address: None,
+            doctor_name: None,
+            prescriber_registration_number: None,
+            prescription_number: None,
+            payment_mode: PaymentMode::Upi,
+            lines: vec![SaleLineDraft {
+                medicine_id,
+                units: 2,
+                discount_bp: 0,
+            }],
+        };
+        assert!(matches!(
+            database.create_invoice(&draft, None).await,
+            Err(StorageError::MinimumOrderNotMet { .. })
+        ));
     }
 
     #[tokio::test]
@@ -1709,6 +2300,10 @@ mod tests {
                 phone: "9876543210".to_owned(),
                 address: None,
                 gstin: None,
+                kind: dzybills_domain::CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
                 is_active: true,
             })
             .await
@@ -1757,6 +2352,10 @@ mod tests {
                 phone: "9876543210".to_owned(),
                 address: None,
                 gstin: None,
+                kind: dzybills_domain::CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
                 is_active: true,
             })
             .await

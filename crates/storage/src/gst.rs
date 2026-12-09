@@ -1,4 +1,4 @@
-﻿//! GST summaries over completed bills.
+//! GST summaries over completed bills.
 
 use core::fmt::Write as _;
 
@@ -18,6 +18,8 @@ pub struct GstRateRow {
     pub cgst: Money,
     /// The state GST at this slab.
     pub sgst: Money,
+    /// The integrated GST at this slab.
+    pub igst: Money,
     /// The tax-inclusive value at this slab.
     pub total: Money,
 }
@@ -37,8 +39,44 @@ pub struct GstHsnRow {
     pub cgst: Money,
     /// The state GST under this HSN.
     pub sgst: Money,
+    /// The integrated GST under this HSN.
+    pub igst: Money,
     /// The tax-inclusive value under this HSN.
     pub total: Money,
+}
+
+/// Doctor-wise sales and GST for the report range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GstDoctorRow {
+    /// Doctor name, or a walk-in label for unattributed bills.
+    pub doctor: String,
+    /// Council registration, empty when unavailable.
+    pub registration: String,
+    /// Number of bills attributed to this doctor.
+    pub invoice_count: i64,
+    /// The taxable value.
+    pub taxable: Money,
+    /// The central GST.
+    pub cgst: Money,
+    /// The state GST.
+    pub sgst: Money,
+    /// The integrated GST.
+    pub igst: Money,
+    /// The tax-inclusive value.
+    pub total: Money,
+}
+
+/// Wholesale sales versus landed cost for the report range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholesaleMargin {
+    /// Number of wholesale invoices.
+    pub invoice_count: i64,
+    /// Taxable wholesale revenue.
+    pub taxable: Money,
+    /// Landed cost of units sold, including free units.
+    pub cost: Money,
+    /// Taxable revenue minus landed cost.
+    pub margin: Money,
 }
 
 /// The GST report for a date range.
@@ -56,42 +94,68 @@ pub struct GstReport {
     pub cgst: Money,
     /// The state GST across the bills.
     pub sgst: Money,
+    /// The integrated GST across the bills.
+    pub igst: Money,
     /// The payable amount across the bills.
     pub total: Money,
     /// The slab totals.
     pub rates: Vec<GstRateRow>,
     /// The HSN totals.
     pub hsn: Vec<GstHsnRow>,
+    /// Doctor-wise sales and GST.
+    pub doctors: Vec<GstDoctorRow>,
+    /// Wholesale revenue and margin.
+    pub wholesale_margin: WholesaleMargin,
 }
 
 /// Renders a GST report as CSV text with summary, slab, and HSN sections.
 #[must_use]
 pub fn gst_report_csv(report: &GstReport) -> String {
     let mut csv = String::new();
-    let _ = writeln!(csv, "Section,Key,Units,Taxable,CGST,SGST,Total");
+    let _ = writeln!(csv, "Section,Key,Units,Taxable,CGST,SGST,IGST,Total");
     let _ = writeln!(
         csv,
-        "Summary,{} to {},{},{},{},{},{}",
+        "Summary,{} to {},{},{},{},{},{},{}",
         report.from,
         report.to,
         report.invoice_count,
         report.taxable,
         report.cgst,
         report.sgst,
+        report.igst,
         report.total
     );
     for row in &report.rates {
         let _ = writeln!(
             csv,
-            "Rate,{}%,,{},{},{},{}",
-            row.rate_percent, row.taxable, row.cgst, row.sgst, row.total
+            "Rate,{}%,,{},{},{},{},{}",
+            row.rate_percent, row.taxable, row.cgst, row.sgst, row.igst, row.total
         );
     }
     for row in &report.hsn {
         let _ = writeln!(
             csv,
-            "HSN,{} ({}%),{},{},{},{},{}",
-            row.hsn_code, row.rate_percent, row.units, row.taxable, row.cgst, row.sgst, row.total
+            "HSN,{} ({}%),{},{},{},{},{},{}",
+            row.hsn_code,
+            row.rate_percent,
+            row.units,
+            row.taxable,
+            row.cgst,
+            row.sgst,
+            row.igst,
+            row.total
+        );
+    }
+    for row in &report.doctors {
+        let key = if row.registration.is_empty() {
+            csv_field(&row.doctor)
+        } else {
+            csv_field(&format!("{} ({})", row.doctor, row.registration))
+        };
+        let _ = writeln!(
+            csv,
+            "Doctor,{},{},{},{},{},{},{}",
+            key, row.invoice_count, row.taxable, row.cgst, row.sgst, row.igst, row.total
         );
     }
     csv
@@ -104,6 +168,10 @@ impl Database {
     ///
     /// Returns [`StorageError::NotConfigured`] before onboarding or a database
     /// error when the report cannot be read.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "summary, rate, HSN and doctor sections share one report query"
+    )]
     pub async fn gst_report(
         &self,
         from: BusinessDate,
@@ -118,10 +186,11 @@ impl Database {
                     COALESCE(SUM(taxable_paise), 0) AS taxable,
                     COALESCE(SUM(cgst_paise), 0) AS cgst,
                     COALESCE(SUM(sgst_paise), 0) AS sgst,
+                    COALESCE(SUM(igst_paise), 0) AS igst,
                     COALESCE(SUM(total_paise), 0) AS total
              FROM invoices
              WHERE branch_id = ? AND status = 'completed'
-               AND date(created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?",
+               AND invoice_date BETWEEN ? AND ?",
         )
         .bind(&context.branch_id)
         .bind(&from_text)
@@ -134,11 +203,12 @@ impl Database {
                     COALESCE(SUM(l.taxable_paise), 0) AS taxable,
                     COALESCE(SUM(l.cgst_paise), 0) AS cgst,
                     COALESCE(SUM(l.sgst_paise), 0) AS sgst,
+                    COALESCE(SUM(l.igst_paise), 0) AS igst,
                     COALESCE(SUM(l.line_total_paise), 0) AS total
              FROM invoice_lines l
              JOIN invoices i ON i.id = l.invoice_id
              WHERE i.branch_id = ? AND i.status = 'completed'
-               AND date(i.created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
+               AND i.invoice_date BETWEEN ? AND ?
              GROUP BY l.gst_rate
              ORDER BY l.gst_rate",
         )
@@ -154,11 +224,12 @@ impl Database {
                     COALESCE(SUM(l.taxable_paise), 0) AS taxable,
                     COALESCE(SUM(l.cgst_paise), 0) AS cgst,
                     COALESCE(SUM(l.sgst_paise), 0) AS sgst,
+                    COALESCE(SUM(l.igst_paise), 0) AS igst,
                     COALESCE(SUM(l.line_total_paise), 0) AS total
              FROM invoice_lines l
              JOIN invoices i ON i.id = l.invoice_id
              WHERE i.branch_id = ? AND i.status = 'completed'
-               AND date(i.created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
+               AND i.invoice_date BETWEEN ? AND ?
              GROUP BY l.hsn_code, l.gst_rate
              ORDER BY l.hsn_code, l.gst_rate",
         )
@@ -168,6 +239,43 @@ impl Database {
         .fetch_all(&self.pool)
         .await?;
 
+        let doctor_rows = sqlx::query(
+            "SELECT COALESCE(d.name, i.doctor_name, 'Walk-in / no doctor') AS doctor,
+                    COALESCE(d.registration_number, '') AS registration,
+                    COUNT(*) AS invoice_count,
+                    COALESCE(SUM(i.taxable_paise), 0) AS taxable,
+                    COALESCE(SUM(i.cgst_paise), 0) AS cgst,
+                    COALESCE(SUM(i.sgst_paise), 0) AS sgst,
+                    COALESCE(SUM(i.igst_paise), 0) AS igst,
+                    COALESCE(SUM(i.total_paise), 0) AS total
+             FROM invoices i
+             LEFT JOIN doctors d ON d.id = i.doctor_id
+             WHERE i.branch_id = ? AND i.status = 'completed'
+               AND i.invoice_date BETWEEN ? AND ?
+             GROUP BY i.doctor_id, doctor, registration
+             ORDER BY taxable DESC, doctor",
+        )
+        .bind(&context.branch_id)
+        .bind(&from_text)
+        .bind(&to_text)
+        .fetch_all(&self.pool)
+        .await?;
+        let doctors = doctor_rows
+            .iter()
+            .map(|row| {
+                Ok(GstDoctorRow {
+                    doctor: row.try_get("doctor")?,
+                    registration: row.try_get("registration")?,
+                    invoice_count: row.try_get("invoice_count")?,
+                    taxable: Money::from_paise(row.try_get("taxable")?),
+                    cgst: Money::from_paise(row.try_get("cgst")?),
+                    sgst: Money::from_paise(row.try_get("sgst")?),
+                    igst: Money::from_paise(row.try_get("igst")?),
+                    total: Money::from_paise(row.try_get("total")?),
+                })
+            })
+            .collect::<Result<Vec<_>, StorageError>>()?;
+
         let rates = rate_rows
             .iter()
             .map(|row| {
@@ -176,6 +284,7 @@ impl Database {
                     taxable: Money::from_paise(row.try_get("taxable")?),
                     cgst: Money::from_paise(row.try_get("cgst")?),
                     sgst: Money::from_paise(row.try_get("sgst")?),
+                    igst: Money::from_paise(row.try_get("igst")?),
                     total: Money::from_paise(row.try_get("total")?),
                 })
             })
@@ -191,10 +300,40 @@ impl Database {
                     taxable: Money::from_paise(row.try_get("taxable")?),
                     cgst: Money::from_paise(row.try_get("cgst")?),
                     sgst: Money::from_paise(row.try_get("sgst")?),
+                    igst: Money::from_paise(row.try_get("igst")?),
                     total: Money::from_paise(row.try_get("total")?),
                 })
             })
             .collect::<Result<Vec<_>, StorageError>>()?;
+
+        let margin_row = sqlx::query(
+            "SELECT COUNT(*) AS invoice_count,
+                    COALESCE(SUM(i.taxable_paise), 0) AS taxable,
+                    (SELECT COALESCE(SUM(l.cost_per_unit_paise * l.units), 0)
+                     FROM invoice_lines l
+                     JOIN invoices wi ON wi.id = l.invoice_id
+                     WHERE wi.branch_id = ? AND wi.channel = 'wholesale'
+                       AND wi.invoice_date BETWEEN ? AND ?) AS cost
+             FROM invoices i
+             WHERE i.branch_id = ? AND i.channel = 'wholesale'
+               AND i.invoice_date BETWEEN ? AND ?",
+        )
+        .bind(&context.branch_id)
+        .bind(&from_text)
+        .bind(&to_text)
+        .bind(&context.branch_id)
+        .bind(&from_text)
+        .bind(&to_text)
+        .fetch_one(&self.pool)
+        .await?;
+        let margin_taxable = Money::from_paise(margin_row.try_get("taxable")?);
+        let margin_cost = Money::from_paise(margin_row.try_get("cost")?);
+        let wholesale_margin = WholesaleMargin {
+            invoice_count: margin_row.try_get("invoice_count")?,
+            taxable: margin_taxable,
+            cost: margin_cost,
+            margin: Money::from_paise(margin_taxable.paise().saturating_sub(margin_cost.paise())),
+        };
 
         Ok(GstReport {
             from: from_text,
@@ -203,18 +342,35 @@ impl Database {
             taxable: Money::from_paise(totals.try_get("taxable")?),
             cgst: Money::from_paise(totals.try_get("cgst")?),
             sgst: Money::from_paise(totals.try_get("sgst")?),
+            igst: Money::from_paise(totals.try_get("igst")?),
             total: Money::from_paise(totals.try_get("total")?),
             rates,
             hsn,
+            doctors,
+            wholesale_margin,
         })
+    }
+}
+
+fn csv_field(value: &str) -> String {
+    if value.contains(',') || value.contains('"') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
     use dzybills_domain::{
-        BusinessDate, DrugSchedule, InvoiceDraft, MedicineDraft, Money, PackConfiguration,
-        PaymentMode, SaleLineDraft, StockReceipt,
+        BusinessDate, CustomerDraft, CustomerKind, DrugSchedule, EwayTransport, Gstr2DocumentKind,
+        Gstr2Invoice, Gstr2Statement, InvoiceDraft, MedicineDraft, Money, PackConfiguration,
+        PaymentMode, PurchaseBillDraft, PurchaseBillLineDraft, SaleLineDraft, StockReceipt,
+        SupplierDraft, gst_period,
     };
 
     use super::Database;
@@ -326,6 +482,862 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_report_attributes_bills_to_doctors_and_walk_ins() {
+        use dzybills_domain::DoctorDraft;
+
+        let (_directory, database) = invoiced_database().await;
+        let doctor_id = database
+            .create_doctor(
+                &DoctorDraft {
+                    name: "Dr. Priya".to_owned(),
+                    registration_number: "TN-MC-1234".to_owned(),
+                    specialty: "General medicine".to_owned(),
+                    phone: "9876543210".to_owned(),
+                    commission_bp: 500,
+                    is_active: true,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        database
+            .create_invoice_with_doctor(&bill(&medicine_id, 2), &doctor_id, 0, None)
+            .await
+            .unwrap();
+        let date = database.business_date().await.unwrap();
+        let report = database.gst_report(date, date).await.unwrap();
+        assert_eq!(report.doctors.len(), 2);
+        let doctor = report
+            .doctors
+            .iter()
+            .find(|row| row.doctor == "Dr. Priya")
+            .unwrap();
+        assert_eq!(doctor.registration, "TN-MC-1234");
+        assert_eq!(doctor.invoice_count, 1);
+        assert_eq!(doctor.taxable, Money::from_paise(35_714));
+        assert!(
+            report
+                .doctors
+                .iter()
+                .any(|row| row.doctor.contains("Walk-in"))
+        );
+        assert!(report.doctors.iter().any(|row| row.invoice_count == 1));
+        let csv = super::gst_report_csv(&report);
+        assert!(csv.contains("Doctor,Dr. Priya (TN-MC-1234),1,"));
+    }
+
+    #[tokio::test]
+    async fn wholesale_margin_uses_ptr_revenue_and_landed_cost() {
+        use dzybills_domain::{CustomerDraft, CustomerKind};
+
+        let (_directory, database) = invoiced_database().await;
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        database
+            .update_medicine_terms(
+                &medicine_id,
+                None,
+                None,
+                Some(Money::from_paise(15_000)),
+                None,
+            )
+            .await
+            .unwrap();
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Wholesale".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: None,
+                kind: CustomerKind::Wholesale,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        database
+            .create_invoice(
+                &InvoiceDraft {
+                    customer_id: Some(customer_id),
+                    customer_name: Some("Wholesale".to_owned()),
+                    customer_phone: None,
+                    patient_address: None,
+                    doctor_name: None,
+                    prescriber_registration_number: None,
+                    prescription_number: None,
+                    payment_mode: PaymentMode::Upi,
+                    lines: vec![SaleLineDraft {
+                        medicine_id,
+                        units: 2,
+                        discount_bp: 0,
+                    }],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let date = database.business_date().await.unwrap();
+        let report = database.gst_report(date, date).await.unwrap();
+        assert_eq!(report.wholesale_margin.invoice_count, 1);
+        assert_eq!(report.wholesale_margin.taxable, Money::from_paise(30_000));
+        assert_eq!(report.wholesale_margin.cost, Money::from_paise(25_000));
+        assert_eq!(report.wholesale_margin.margin, Money::from_paise(5_000));
+    }
+
+    #[tokio::test]
+    async fn gstr3b_reports_purchase_itc_from_pre_gst_lines() {
+        let (_directory, database) = invoiced_database().await;
+        let supplier_id = database
+            .create_supplier(&SupplierDraft {
+                name: "Distributor".to_owned(),
+                phone: None,
+                gstin: Some("33AAACB1234C1Z5".to_owned()),
+            })
+            .await
+            .unwrap();
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        let date = database.business_date().await.unwrap();
+        let bill = database
+            .post_purchase_bill(
+                &PurchaseBillDraft {
+                    supplier_id,
+                    invoice_number: "PUR-ITC-1".to_owned(),
+                    invoice_date: date,
+                    notes: None,
+                    lines: vec![PurchaseBillLineDraft {
+                        medicine_id,
+                        units: 1,
+                        unit_cost: Money::from_paise(10_000),
+                        mrp: Money::from_paise(20_000),
+                        batch_number: "ITC-BATCH".to_owned(),
+                        expiry: BusinessDate::parse("2999-12-31").unwrap(),
+                        gst_rate_percent: 12,
+                        inter_state: false,
+                    }],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(bill.total, Money::from_paise(10_000));
+        assert_eq!(bill.tax, Money::from_paise(1_200));
+        assert_eq!(bill.grand_total, Money::from_paise(11_200));
+        assert_eq!(bill.lines[0].taxable, Money::from_paise(10_000));
+        let report = database.gstr3b_report(date, date).await.unwrap();
+        assert_eq!(report.itc_taxable, Money::from_paise(10_000));
+        assert_eq!(report.itc_cgst, Money::from_paise(600));
+        assert_eq!(report.itc_sgst, Money::from_paise(600));
+        assert_eq!(report.itc_igst, Money::ZERO);
+        assert!(report.json().contains("itc_elg"));
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one fixture covers B2C/B2B IGST, B2CL and e-way Part B persistence"
+    )]
+    #[tokio::test]
+    async fn interstate_b2c_and_b2b_bills_use_igst_and_b2cl() {
+        let (_directory, database) = invoiced_database().await;
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        database
+            .receive_stock(
+                &medicine_id,
+                &StockReceipt {
+                    batch_number: "HIGH-MRP".to_owned(),
+                    expiry: BusinessDate::parse("2999-12-30").unwrap(),
+                    units: 20,
+                    cost_per_unit: Money::from_paise(1_000),
+                    mrp_per_unit: Money::from_paise(3_000_000),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let date = database.business_date().await.unwrap();
+        let mut b2c = bill(&medicine_id, 10);
+        let completed = database
+            .create_invoice_with_loyalty_and_place(&b2c, 0, Some("29"), None)
+            .await
+            .unwrap();
+        assert_eq!(completed.invoice.cgst, Money::ZERO);
+        assert_eq!(completed.invoice.sgst, Money::ZERO);
+        assert_eq!(completed.invoice.igst, Money::from_paise(3_214_286));
+        assert_eq!(completed.invoice.total, Money::from_paise(30_000_000));
+        let report = database.gstr1_report(date, date).await.unwrap();
+        let json: serde_json::Value = serde_json::from_str(&report.json()).unwrap();
+        assert_eq!(json["b2cl"][0]["pos"], "29");
+        assert_eq!(
+            json["b2cl"][0]["inv"][0]["itms"][0]["itm_det"]["iamt"],
+            32142.86
+        );
+        let gstr3b = database.gstr3b_report(date, date).await.unwrap();
+        assert_eq!(gstr3b.igst, Money::from_paise(3_214_286));
+        let eway_input = database
+            .einvoice_data(&completed.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(eway_input.buyer_gstin, None);
+        assert_eq!(eway_input.buyer_state, "29");
+        assert_eq!(eway_input.place_of_supply, "29");
+        let eway = dzybills_domain::generate_eway_bill(&eway_input, None).unwrap();
+        let eway_json: serde_json::Value = serde_json::from_str(&eway.json).unwrap();
+        assert_eq!(eway_json["toGstin"], "URP");
+        assert_eq!(eway_json["toStateCode"], 29);
+        assert_eq!(eway_json["toPlace"], "29");
+        let transport = EwayTransport {
+            transporter_id: Some("29AAACB1234C1Z5".to_owned()),
+            vehicle_number: "ka 01 ab 1234".to_owned(),
+            distance_km: 350,
+            transport_document_number: Some("TRN/42".to_owned()),
+            transport_document_date: Some(BusinessDate::parse("2026-12-15").unwrap()),
+        };
+        assert!(
+            database
+                .save_eway_transport(&completed.invoice.invoice_number, &transport, None)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            database
+                .eway_transport(&completed.invoice.invoice_number)
+                .await
+                .unwrap(),
+            Some(EwayTransport {
+                transporter_id: Some("29AAACB1234C1Z5".to_owned()),
+                vehicle_number: "KA01AB1234".to_owned(),
+                distance_km: 350,
+                transport_document_number: Some("TRN/42".to_owned()),
+                transport_document_date: Some(BusinessDate::parse("2026-12-15").unwrap()),
+            })
+        );
+        let with_part_b =
+            dzybills_domain::generate_eway_bill(&eway_input, Some(&transport)).unwrap();
+        let part_b: serde_json::Value = serde_json::from_str(&with_part_b.json).unwrap();
+        assert_eq!(part_b["draft"], false);
+        assert_eq!(part_b["vehicleNo"], "KA01AB1234");
+        assert_eq!(part_b["transDistance"], 350);
+        assert_eq!(part_b["transDocNo"], "TRN/42");
+        assert_eq!(part_b["transDocDate"], "15/12/2026");
+        assert!(
+            !database
+                .save_eway_transport("missing", &transport, None)
+                .await
+                .unwrap()
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let captured = Arc::new(Mutex::new(String::new()));
+        let captured_request = Arc::clone(&captured);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 4096];
+            let header_end = loop {
+                let count = stream.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&buffer[..count]);
+                if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..header_end]).to_lowercase();
+            let content_length = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            while request.len() < header_end + content_length {
+                let count = stream.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&buffer[..count]);
+            }
+            *captured_request.lock().unwrap() = String::from_utf8_lossy(&request).to_string();
+            let body = r#"{"status":"1","ewb_no":"EWB123","ewayBillDate":"15/12/2026","validUpto":"16/12/2026"}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+        database
+            .save_eway_portal_config(
+                &crate::EwayPortalConfig {
+                    endpoint: format!("http://{address}/eway"),
+                    token: "test-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let submission = database
+            .submit_eway_bill(&completed.invoice.invoice_number, None)
+            .await
+            .unwrap();
+        assert_eq!(submission.status, "submitted");
+        assert_eq!(submission.eway_bill_no.as_deref(), Some("EWB123"));
+        server.join().unwrap();
+        let request = captured.lock().unwrap().to_lowercase();
+        assert!(request.contains("authorization: bearer test-token-123456"));
+        assert!(request.contains("\"fromgstin\""));
+        assert!(request.contains("\"transdocno\":\"trn/42\""));
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured_requests = Arc::clone(&captured);
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0_u8; 4096];
+                let header_end = loop {
+                    let count = stream.read(&mut buffer).unwrap();
+                    request.extend_from_slice(&buffer[..count]);
+                    if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n")
+                    {
+                        break index + 4;
+                    }
+                };
+                let headers = String::from_utf8_lossy(&request[..header_end]).to_lowercase();
+                let length = headers
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                while request.len() < header_end + length {
+                    let count = stream.read(&mut buffer).unwrap();
+                    request.extend_from_slice(&buffer[..count]);
+                }
+                captured_requests
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request).to_string());
+                let body = r#"{"status":"1"}"#;
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+            }
+        });
+        database
+            .save_eway_portal_config(
+                &crate::EwayPortalConfig {
+                    endpoint: format!("http://{address}/eway"),
+                    token: "test-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let cancelled = database
+            .cancel_eway_bill(
+                &completed.invoice.invoice_number,
+                2,
+                Some("phone test"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(cancelled.status, "submitted");
+        let updated = database
+            .update_eway_vehicle(&completed.invoice.invoice_number, None)
+            .await
+            .unwrap();
+        assert_eq!(updated.status, "submitted");
+        server.join().unwrap();
+        {
+            let requests = captured.lock().unwrap();
+            assert!(requests[0].contains("\"action\":\"CANCEL\""));
+            assert!(requests[0].contains("\"reason_code\":2"));
+            assert!(requests[1].contains("\"action\":\"UPDATE_PARTB\""));
+            assert!(requests[1].contains("\"vehicleNo\":\"KA01AB1234\""));
+        }
+
+        let customer = database
+            .create_customer(&CustomerDraft {
+                name: "Karnataka Buyer".to_owned(),
+                phone: String::new(),
+                address: Some("Bengaluru".to_owned()),
+                gstin: Some("29ABCDE1234F1Z5".to_owned()),
+                kind: CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        b2c = bill(&medicine_id, 1).for_customer(customer);
+        let b2b = database
+            .create_invoice_with_loyalty_and_place(&b2c, 0, None, None)
+            .await
+            .unwrap();
+        assert!(b2b.invoice.igst.paise() > 0);
+        assert_eq!(b2b.invoice.cgst, Money::ZERO);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let captured = Arc::new(Mutex::new(String::new()));
+        let captured_request = Arc::clone(&captured);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 4096];
+            let header_end = loop {
+                let count = stream.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&buffer[..count]);
+                if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..header_end]).to_lowercase();
+            let content_length = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            while request.len() < header_end + content_length {
+                let count = stream.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&buffer[..count]);
+            }
+            *captured_request.lock().unwrap() = String::from_utf8_lossy(&request).to_string();
+            let body = r#"{"Irn":"IRN-123","AckNo":"ACK-9","AckDt":"15/12/2026","SignedQRCode":"signed-qr-data"}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+        database
+            .save_irp_portal_config(
+                &crate::IrpPortalConfig {
+                    endpoint: format!("http://{address}/irp"),
+                    token: "irp-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let submission = database
+            .submit_einvoice(&b2b.invoice.invoice_number, None)
+            .await
+            .unwrap();
+        assert_eq!(submission.status, "submitted");
+        assert_eq!(submission.irn.as_deref(), Some("IRN-123"));
+        assert_eq!(submission.ack_no.as_deref(), Some("ACK-9"));
+        assert_eq!(submission.signed_qr.as_deref(), Some("signed-qr-data"));
+        server.join().unwrap();
+        let request = captured.lock().unwrap().to_lowercase();
+        assert!(request.contains("authorization: bearer irp-token-123456"));
+        assert!(request.contains("\"einvoice\""));
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let captured = Arc::new(Mutex::new(String::new()));
+        let captured_request = Arc::clone(&captured);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 4096];
+            let header_end = loop {
+                let count = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..count]);
+                if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..header_end]).to_lowercase();
+            let length = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            while request.len() < header_end + length {
+                let count = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..count]);
+            }
+            *captured_request.lock().unwrap() = String::from_utf8_lossy(&request).to_string();
+            let body = r#"{"status":"1","message":"cancelled"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        database
+            .save_irp_portal_config(
+                &crate::IrpPortalConfig {
+                    endpoint: format!("http://{address}/irp"),
+                    token: "irp-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        database
+            .cancel_einvoice(&b2b.invoice.invoice_number, 2, Some("test"), None)
+            .await
+            .unwrap();
+        server.join().unwrap();
+        {
+            let request = captured.lock().unwrap();
+            assert!(request.contains("\"action\":\"CANCEL\""));
+            assert!(request.contains("\"irn\":\"IRN-123\""));
+        }
+
+        assert!(matches!(
+            database
+                .create_invoice_with_loyalty_and_place(
+                    &bill(&medicine_id, 1),
+                    0,
+                    Some("29"),
+                    None
+                )
+                .await
+                .unwrap()
+                .invoice
+                .igst,
+            value if value.paise() > 0
+        ));
+        assert!(matches!(
+            database
+                .create_invoice_with_loyalty_and_place(&bill(&medicine_id, 1), 0, Some("0X"), None)
+                .await,
+            Err(crate::StorageError::Billing(
+                dzybills_domain::BillingError::InvalidPlaceOfSupply
+            ))
+        ));
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one fixture covers outward, credit notes, ITC, rates and month buckets"
+    )]
+    #[tokio::test]
+    async fn gstr9_annual_report_includes_credit_notes_rates_and_months() {
+        let (_directory, database) = invoiced_database().await;
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        let date = database.business_date().await.unwrap();
+        let first_invoice = database
+            .recent_invoices(1)
+            .await
+            .unwrap()
+            .remove(0)
+            .invoice_number;
+        let first_line = database
+            .invoice_by_number(&first_invoice)
+            .await
+            .unwrap()
+            .unwrap()
+            .lines
+            .remove(0)
+            .id;
+        database
+            .create_sales_return(&first_invoice, &first_line, 1, Some("Annual test"), None)
+            .await
+            .unwrap();
+
+        database
+            .create_invoice(&bill(&medicine_id, 1), None)
+            .await
+            .unwrap();
+        let second_invoice = database
+            .recent_invoices(1)
+            .await
+            .unwrap()
+            .remove(0)
+            .invoice_number;
+        sqlx::query("UPDATE invoices SET invoice_date = ? WHERE invoice_number = ?")
+            .bind("2026-06-15")
+            .bind(&second_invoice)
+            .execute(&database.pool)
+            .await
+            .unwrap();
+
+        let supplier_id = database
+            .create_supplier(&SupplierDraft {
+                name: "Annual Distributor".to_owned(),
+                phone: None,
+                gstin: Some("33AAACB1234C1Z5".to_owned()),
+            })
+            .await
+            .unwrap();
+        for (invoice, cost, invoice_date) in [
+            ("PUR-ANNUAL-1", 10_000, date),
+            (
+                "PUR-ANNUAL-2",
+                5_000,
+                BusinessDate::parse("2026-06-10").unwrap(),
+            ),
+        ] {
+            database
+                .post_purchase_bill(
+                    &PurchaseBillDraft {
+                        supplier_id: supplier_id.clone(),
+                        invoice_number: invoice.to_owned(),
+                        invoice_date,
+                        notes: None,
+                        lines: vec![PurchaseBillLineDraft {
+                            medicine_id: medicine_id.clone(),
+                            units: 1,
+                            unit_cost: Money::from_paise(cost),
+                            mrp: Money::from_paise(20_000),
+                            batch_number: format!("ANNUAL-{invoice}"),
+                            expiry: BusinessDate::parse("2999-12-31").unwrap(),
+                            gst_rate_percent: 12,
+                            inter_state: false,
+                        }],
+                    },
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+
+        let report = database.gstr9_report(date, date).await.unwrap();
+        let input = crate::Gstr9cInput {
+            turnover: report.net_taxable,
+            cgst: report.net_cgst,
+            sgst: report.net_sgst,
+            igst: report.net_igst,
+            itc_cgst: report.itc_cgst,
+            itc_sgst: report.itc_sgst,
+            itc_igst: report.itc_igst,
+        };
+        database
+            .save_gstr9c_inputs(&report.financial_year, input, None)
+            .await
+            .unwrap();
+        let reconciliation = database.gstr9c_report(date, date, None).await.unwrap();
+        assert!(reconciliation.audited);
+        assert_eq!(reconciliation.difference.turnover.paise(), 0);
+        assert_eq!(reconciliation.difference.cgst.paise(), 0);
+        assert_eq!(report.financial_year, "26-27");
+        assert_eq!(report.period, "032027");
+        assert_eq!(report.from, "2026-04-01");
+        assert_eq!(report.to, "2027-03-31");
+        assert_eq!(report.invoice_count, 2);
+        assert_eq!(report.credit_note_count, 1);
+        assert_eq!(report.purchase_bill_count, 2);
+        assert_eq!(report.itc_taxable, Money::from_paise(15_000));
+        assert_eq!(report.itc_cgst, Money::from_paise(900));
+        assert_eq!(report.credit_taxable, Money::from_paise(17_857));
+        assert_eq!(
+            report.net_taxable,
+            Money::from_paise(report.outward_taxable.paise() - report.credit_taxable.paise())
+        );
+        assert_eq!(report.rates.len(), 1);
+        assert_eq!(report.rates[0].rate_percent, 12);
+        assert_eq!(report.rates[0].credit_taxable, report.credit_taxable);
+        assert_eq!(report.rates[0].itc_taxable, Money::from_paise(15_000));
+        let june = report
+            .months
+            .iter()
+            .find(|row| row.month == "2026-06")
+            .unwrap();
+        assert_eq!(june.outward_taxable, Money::from_paise(17_857));
+        assert_eq!(june.itc_taxable, Money::from_paise(5_000));
+        let december = report
+            .months
+            .iter()
+            .find(|row| row.month == "2026-12")
+            .unwrap();
+        assert_eq!(december.outward_taxable, Money::from_paise(35_714));
+        assert_eq!(december.credit_taxable, Money::from_paise(17_857));
+        assert_eq!(december.itc_taxable, Money::from_paise(10_000));
+        assert!(report.json().contains("\"fp\": \"032027\""));
+        assert!(report.csv().contains("ITC,2027-03-31,"));
+        assert!(matches!(
+            database
+                .gstr9_report(BusinessDate::parse("2025-03-31").unwrap(), date)
+                .await,
+            Err(crate::StorageError::GstReturn(
+                dzybills_domain::GstReturnError::FiscalYearRange
+            ))
+        ));
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one fixture covers every reconciliation status"
+    )]
+    #[tokio::test]
+    async fn gstr2_reconciliation_classifies_matches_and_gaps() {
+        let (_directory, database) = invoiced_database().await;
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        let date = database.business_date().await.unwrap();
+        let gstin = "33ABCDE1234F1Z5".to_owned();
+        let supplier_id = database
+            .create_supplier(&SupplierDraft {
+                name: "Reconcile Supplier".to_owned(),
+                phone: None,
+                gstin: Some(gstin.clone()),
+            })
+            .await
+            .unwrap();
+        let no_gstin_supplier = database
+            .create_supplier(&SupplierDraft {
+                name: "No GSTIN Supplier".to_owned(),
+                phone: None,
+                gstin: None,
+            })
+            .await
+            .unwrap();
+        for (invoice, supplier, cost) in [
+            ("PUR-MATCH", &supplier_id, 1_000),
+            ("PUR-MISMATCH", &supplier_id, 2_000),
+            ("PUR-BOOK", &supplier_id, 3_000),
+            ("PUR-NOGST", &no_gstin_supplier, 4_000),
+        ] {
+            database
+                .post_purchase_bill(
+                    &PurchaseBillDraft {
+                        supplier_id: supplier.clone(),
+                        invoice_number: invoice.to_owned(),
+                        invoice_date: date,
+                        notes: None,
+                        lines: vec![PurchaseBillLineDraft {
+                            medicine_id: medicine_id.clone(),
+                            units: 1,
+                            unit_cost: Money::from_paise(cost),
+                            mrp: Money::from_paise(20_000),
+                            batch_number: format!("B-{invoice}"),
+                            expiry: BusinessDate::parse("2999-12-31").unwrap(),
+                            gst_rate_percent: 12,
+                            inter_state: false,
+                        }],
+                    },
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+        database
+            .post_purchase_bill(
+                &PurchaseBillDraft {
+                    supplier_id: supplier_id.clone(),
+                    invoice_number: "PUR-CROSS".to_owned(),
+                    invoice_date: BusinessDate::parse("2000-01-15").unwrap(),
+                    notes: None,
+                    lines: vec![PurchaseBillLineDraft {
+                        medicine_id: medicine_id.clone(),
+                        units: 1,
+                        unit_cost: Money::from_paise(500),
+                        mrp: Money::from_paise(20_000),
+                        batch_number: "B-PUR-CROSS".to_owned(),
+                        expiry: BusinessDate::parse("2999-12-31").unwrap(),
+                        gst_rate_percent: 12,
+                        inter_state: false,
+                    }],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let invoice = |kind, number: &str, taxable: i64, tax_available: bool| Gstr2Invoice {
+            kind,
+            supplier_gstin: gstin.clone(),
+            supplier_name: "Reconcile Supplier".to_owned(),
+            invoice_number: number.to_owned(),
+            invoice_date: date.to_iso(),
+            invoice_value: Money::from_paise(taxable + taxable * 12 / 100),
+            taxable: Money::from_paise(taxable),
+            cgst: Money::from_paise(taxable * 6 / 100),
+            sgst: Money::from_paise(taxable * 6 / 100),
+            igst: Money::ZERO,
+            cess: Money::ZERO,
+            itc_available: tax_available,
+            reverse_charge: false,
+            reason: String::new(),
+        };
+        let statement = Gstr2Statement {
+            source: "GSTR-2B".to_owned(),
+            gstin: Some(gstin.clone()),
+            period: Some(gst_period(date)),
+            invoices: vec![
+                invoice(Gstr2DocumentKind::Invoice, "PUR-MATCH", 1_000, false),
+                invoice(Gstr2DocumentKind::Invoice, "PUR-MISMATCH", 1_500, true),
+                invoice(Gstr2DocumentKind::Invoice, "PUR-PORTAL", 500, true),
+                invoice(Gstr2DocumentKind::Invoice, "PUR-CROSS", 500, true),
+                invoice(Gstr2DocumentKind::CreditNote, "CN/1", 100, true),
+            ],
+        };
+        let report = database
+            .gstr2_reconciliation(date, date, &statement)
+            .await
+            .unwrap();
+        assert_eq!(report.source, "GSTR-2B");
+        assert_eq!(report.summary.matched, 2);
+        assert_eq!(report.summary.mismatched, 1);
+        assert_eq!(report.summary.missing_in_books, 1);
+        assert_eq!(report.summary.missing_in_portal, 1);
+        assert_eq!(report.summary.gstin_missing, 1);
+        assert_eq!(report.summary.notes, 1);
+        assert_eq!(report.summary.itc_blocked, 4);
+        assert_eq!(report.summary.book_taxable, Money::from_paise(10_500));
+        assert_eq!(report.summary.portal_taxable, Money::from_paise(3_400));
+        assert_eq!(report.rows.len(), 7);
+        assert_eq!(
+            report
+                .rows
+                .iter()
+                .find(|row| row.invoice_number == "PUR-MATCH")
+                .unwrap()
+                .status,
+            crate::Gstr2MatchStatus::Matched
+        );
+        assert!(
+            report
+                .rows
+                .iter()
+                .find(|row| row.invoice_number == "PUR-CROSS")
+                .unwrap()
+                .note
+                .contains("Booked outside selected period")
+        );
+        assert_eq!(
+            report
+                .rows
+                .iter()
+                .find(|row| row.invoice_number == "PUR-MISMATCH")
+                .unwrap()
+                .status,
+            crate::Gstr2MatchStatus::AmountMismatch
+        );
+        assert_eq!(
+            report
+                .rows
+                .iter()
+                .find(|row| row.invoice_number == "PUR-BOOK")
+                .unwrap()
+                .status,
+            crate::Gstr2MatchStatus::MissingInPortal
+        );
+        let csv = crate::gstr2_csv(&report);
+        assert!(csv.contains("Missing in books"));
+        assert!(csv.contains("Portal note"));
+        assert!(csv.contains("Credit note"));
+        let mut wrong_period = statement.clone();
+        wrong_period.period = Some("012026".to_owned());
+        assert!(matches!(
+            database
+                .gstr2_reconciliation(date, date, &wrong_period)
+                .await,
+            Err(crate::StorageError::Gstr2PeriodMismatch)
+        ));
+        let mut wrong_gstin = statement.clone();
+        wrong_gstin.gstin = Some("29ZZZZZ9999Z1Z9".to_owned());
+        assert!(matches!(
+            database
+                .gstr2_reconciliation(date, date, &wrong_gstin)
+                .await,
+            Err(crate::StorageError::Gstr2GstinMismatch)
+        ));
+    }
+
+    #[tokio::test]
     async fn an_empty_range_reports_zero() {
         let (_directory, database) = invoiced_database().await;
         let report = database
@@ -351,7 +1363,7 @@ mod tests {
 
         let csv = super::gst_report_csv(&report);
 
-        assert!(csv.starts_with("Section,Key,Units,Taxable,CGST,SGST,Total"));
+        assert!(csv.starts_with("Section,Key,Units,Taxable,CGST,SGST,IGST,Total"));
         assert!(csv.contains("Summary,"));
         assert!(csv.contains("Rate,12%"));
         assert!(csv.contains("HSN,30049099 (12%),2,"));

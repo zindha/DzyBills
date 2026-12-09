@@ -6,7 +6,7 @@ The default APK targets ARM phones (`armeabi-v7a` and `arm64-v8a`), compresses O
 
 ## API contract (v1)
 
-Base URL: `http://<desktop-lan-ip>:<port>` (HTTPS is also accepted). A base URL has no username, password, path, query, or fragment. Amounts are integer paise. Quantities are positive integers. Expiry is `YYYY-MM-DD`. Barcode strings retain leading zeros.
+Base URL: `http://<desktop-lan-ip>:<port>`. The desktop listener is plain HTTP only and rejects HTTPS URLs, paths, queries, fragments and credentials. Amounts are integer paise. Quantities are positive integers. Expiry is `YYYY-MM-DD`. Barcode strings retain leading zeros.
 
 Pairing QR payload:
 
@@ -46,11 +46,25 @@ POST /v1/sales/quote
 POST /v1/sales
 {client_sale_id, payment_mode, lines, customer_id?, loyalty_points?,
  customer_name?, customer_phone?, patient_address?,
- doctor_name?, prescriber_registration?, prescription_number?}
+ doctor_id?, doctor_name?, prescriber_registration?, prescription_number?}
 -> {ok, client_sale_id, invoice_id, invoice_number, payment_mode,
     total_paise, taxable_paise, cgst_paise, sgst_paise, round_off_paise,
     loyalty_points_earned, loyalty_points_redeemed,
     loyalty_discount_paise, receipt_text, lines}
+
+GET /v1/doctors/search?q=<text>
+-> [{id, name, registration, specialty}]
+
+GET /v1/sales/lookup?invoice_number=<invoice>
+-> {invoice_number, customer_name, lines:[{invoice_line_id, medicine_name,
+    batch_number, expiry, sold_units, returned_units, returnable_units,
+    unit_price_paise, line_total_paise, gst_rate_percent}]}
+
+POST /v1/returns
+{client_return_id, invoice_number, invoice_line_id, units, reason?}
+-> {ok, client_return_id, invoice_number, credit_note_number,
+    medicine_name, units, taxable_paise, cgst_paise, sgst_paise,
+    igst_paise, round_off_paise, total_paise}
 
 GET /v1/customers/search?q=<text>
 -> [{id, name, phone, outstanding_paise, points}]
@@ -73,15 +87,32 @@ Errors: JSON {error, message}, HTTP 400/401/409/413/422/500.
 
 `medicine` has the same shape as a search result. The phone preserves optional `draft_lines` as JSON and shows a count if it is an array; the exact server schema is documented in [mobile bridge](mobile-bridge.md#concrete-draft_lines-schema). Authoritative review happens on the desktop. OCR block coordinates are integer pixels relative to the uploaded, rotated JPEG, with origin at its top left. `image_b64` is standard Base64 without line wrapping, `mime` is `image/jpeg`, and omitted hints are absent rather than JSON null.
 
-401 invalidates the saved device credential and requests pairing again. 413 explains that the image payload is too large and asks the operator to remove pages or recapture them. Other JSON errors show the desktop's message. HTML/proxy errors get a readable generic message. Redirects and automatic network retries are disabled so credentials cannot follow another host and writes are not silently replayed. A timeout on a write may mean the desktop accepted it; check the cart/stock or pending bills before retrying. Phone sales use a device-generated `client_sale_id`: retry the same sale unchanged and the desktop returns the original invoice instead of posting a duplicate. A changed payload with the same id is a 409, and a still-processing id is also 409. Purchase uploads still have no idempotency key or query for an upload whose initial response was lost.
+401 invalidates the saved device credential and requests pairing again. 413 explains that the image payload is too large and asks the operator to remove pages or recapture them. Other JSON errors show the desktop's message. HTML/proxy errors get a readable generic message. Redirects and automatic network retries are disabled so credentials cannot follow another host and writes are not silently replayed. A timeout on a write may mean the desktop accepted it; check the cart/stock or pending bills before retrying. Phone sales use a device-generated `client_sale_id`: retry the same sale unchanged and the desktop returns the original invoice instead of posting a duplicate. A changed payload with the same id is a 409, and a still-processing id is also 409. Phone returns use the same contract with `client_return_id`; retry returns the original credit note, and stock is restored only once. Purchase uploads still have no idempotency key or query for an upload whose initial response was lost.
 
 ## Pairing and security
 
 Open the desktop's companion pairing screen, then scan its QR or type the base URL and one-time token. Review the server URL and tap Pair. Both devices need to be on the same LAN and the desktop firewall must allow the bridge port. Pairing returns the tenant/branch identity shown on the phone. Pairing and every operational screen have real error states; no local write is represented as desktop success.
 
+The sale screen can search and select an active referral doctor. Selecting a
+master sends its `doctor_id`; the desktop snapshots the master name and
+registration and posts referral commission. Free-text prescriber details remain
+available when no master is selected.
+
 The phone generates a random device ID; the device name is editable. The bearer token is encrypted using an AES-GCM key held by Android Keystore, with ciphertext in private app preferences. App backup is disabled. Tokens and bill contents are never logged by the app. Unpairing erases the local credential and local bill pages; an administrator can revoke the paired device from desktop Mobile. A 401 retains bill work for pairing to the same desktop again. Pairing a different base URL, tenant or branch clears bill drafts/history to prevent sending previous pharmacy work to a new destination.
 
-The specified HTTP transport is unencrypted. Use only a trusted pharmacy LAN; operators should verify the URL against the desktop. HTTPS provides transport protection when the desktop has a certificate trusted by Android. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+The listener is unencrypted, plain LAN HTTP. Phone-side returns and sales still
+require the paired desktop; there is no offline sale/return queue, Bluetooth
+printer path, or built-in TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+
+## Phone returns
+
+**Return a sale** loads a completed invoice from the paired desktop, lists only
+returnable lines, and posts the chosen units/reason. The desktop uses its normal
+return transaction: stock is restored, GST is reversed, the credit note is
+numbered, and doctor commission is reversed. The phone shows the actual credit
+note and refund total only after desktop confirmation. `client_return_id`
+provides the same idempotent retry behavior as sales. The phone cannot cancel a
+sale, edit a credit note, or return more than the remaining paid units.
 
 ## Capture and OCR
 

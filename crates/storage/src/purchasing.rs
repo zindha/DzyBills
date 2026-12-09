@@ -31,8 +31,20 @@ pub struct PurchaseBillLineRecord {
     pub batch_number: String,
     /// The expiry date in `YYYY-MM-DD` form.
     pub expiry: String,
-    /// Quantity multiplied by landed unit cost, without inferred taxes.
+    /// GST-inclusive goods total.
     pub line_total: Money,
+    /// GST slab on the supplier invoice.
+    pub gst_rate_percent: u8,
+    /// Whether the supplier invoice is inter-state.
+    pub inter_state: bool,
+    /// Taxable value of the line.
+    pub taxable: Money,
+    /// Input CGST.
+    pub cgst: Money,
+    /// Input SGST.
+    pub sgst: Money,
+    /// Input IGST.
+    pub igst: Money,
     /// The posting timestamp in Unix seconds.
     pub created_at: i64,
 }
@@ -56,8 +68,12 @@ pub struct PurchaseBillRecord {
     pub invoice_date: String,
     /// Optional notes entered at posting.
     pub notes: Option<String>,
-    /// The sum of extended landed costs in integer paise.
+    /// Sum of pre-GST line totals in integer paise.
     pub total: Money,
+    /// Sum of input tax.
+    pub tax: Money,
+    /// Taxable goods total plus input tax.
+    pub grand_total: Money,
     /// The posting user, or `None` for trusted system work.
     pub created_by_user_id: Option<String>,
     /// The posting timestamp in Unix seconds.
@@ -173,6 +189,8 @@ impl Database {
         let today = self.today().await?;
         draft.validate_for(today)?;
         let total = draft.total()?;
+        let tax = draft.tax_total()?;
+        let grand_total = draft.grand_total()?;
         let now = current_timestamp()?;
         let mut transaction = self.pool.begin().await?;
         if let Some(actor) = actor_user_id {
@@ -187,30 +205,38 @@ impl Database {
                 return Err(StorageError::Forbidden);
             }
         }
-        let supplier_name: Option<String> = sqlx::query_scalar(
-            "SELECT name FROM suppliers WHERE id = ? AND tenant_id = ? AND branch_id = ?",
+        let supplier = sqlx::query(
+            "SELECT name, gstin FROM suppliers WHERE id = ? AND tenant_id = ? AND branch_id = ?",
         )
         .bind(draft.supplier_id.trim())
         .bind(&context.tenant_id)
         .bind(&context.branch_id)
         .fetch_optional(&mut *transaction)
         .await?;
-        let supplier_name = supplier_name.ok_or(StorageError::SupplierNotFound)?;
+        let Some(supplier) = supplier else {
+            return Err(StorageError::SupplierNotFound);
+        };
+        let supplier_name: String = supplier.try_get("name")?;
+        let supplier_gstin: Option<String> = supplier.try_get("gstin")?;
         let bill_id = Uuid::new_v4().to_string();
         let inserted = sqlx::query(
             "INSERT INTO purchase_bills
-                (id, tenant_id, branch_id, supplier_id, invoice_number, invoice_date,
-                 total_paise, notes, created_by_user_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, tenant_id, branch_id, supplier_id, supplier_gstin, invoice_number,
+                 invoice_date, total_paise, tax_paise, grand_total_paise, notes,
+                 created_by_user_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(branch_id, supplier_id, invoice_number) DO NOTHING",
         )
         .bind(&bill_id)
         .bind(&context.tenant_id)
         .bind(&context.branch_id)
         .bind(draft.supplier_id.trim())
+        .bind(supplier_gstin.as_deref())
         .bind(draft.invoice_number.trim())
         .bind(draft.invoice_date.to_iso())
         .bind(total.paise())
+        .bind(tax.paise())
+        .bind(grand_total.paise())
         .bind(optional_trimmed(draft.notes.as_deref()))
         .bind(actor_user_id)
         .bind(now)
@@ -241,6 +267,9 @@ impl Database {
                 line.medicine_id.trim(),
                 &receipt,
                 today,
+                "purchase",
+                Some(draft.invoice_number.trim()),
+                actor_user_id,
                 now,
             )
             .await?;
@@ -259,6 +288,7 @@ impl Database {
                 now,
             )
             .await?;
+            let (taxable, cgst, sgst, igst) = line.tax_breakdown()?;
             let record = PurchaseBillLineRecord {
                 id: Uuid::new_v4().to_string(),
                 medicine_id: line.medicine_id.trim().to_owned(),
@@ -269,13 +299,20 @@ impl Database {
                 batch_number: received.batch_number,
                 expiry: line.expiry.to_iso(),
                 line_total: line.line_total()?,
+                gst_rate_percent: line.gst_rate_percent,
+                inter_state: line.inter_state,
+                taxable,
+                cgst,
+                sgst,
+                igst,
                 created_at: now,
             };
             sqlx::query(
                 "INSERT INTO purchase_bill_lines
                     (id, purchase_bill_id, medicine_id, units, unit_cost_paise, mrp_paise,
-                     batch_number, expiry_date, line_total_paise, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     batch_number, expiry_date, line_total_paise, gst_rate, inter_state,
+                     taxable_paise, cgst_paise, sgst_paise, igst_paise, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&record.id)
             .bind(&bill_id)
@@ -286,6 +323,12 @@ impl Database {
             .bind(&record.batch_number)
             .bind(&record.expiry)
             .bind(record.line_total.paise())
+            .bind(i64::from(record.gst_rate_percent))
+            .bind(i64::from(record.inter_state))
+            .bind(record.taxable.paise())
+            .bind(record.cgst.paise())
+            .bind(record.sgst.paise())
+            .bind(record.igst.paise())
             .bind(now)
             .execute(&mut *transaction)
             .await?;
@@ -296,6 +339,12 @@ impl Database {
                 "units": record.units, "units_on_hand": received.units_on_hand,
                 "unit_cost_paise": record.unit_cost.paise(), "mrp_paise": record.mrp.paise(),
                 "line_total_paise": record.line_total.paise(),
+                "gst_rate": record.gst_rate_percent,
+                "inter_state": record.inter_state,
+                "taxable_paise": record.taxable.paise(),
+                "cgst_paise": record.cgst.paise(),
+                "sgst_paise": record.sgst.paise(),
+                "igst_paise": record.igst.paise(),
             }));
             lines.push(record);
         }
@@ -304,6 +353,7 @@ impl Database {
             "invoice_date": draft.invoice_date.to_iso(),
             "supplier_id": draft.supplier_id.trim(), "supplier_name": supplier_name,
             "notes": optional_trimmed(draft.notes.as_deref()), "total_paise": total.paise(),
+            "tax_paise": tax.paise(), "grand_total_paise": grand_total.paise(),
             "created_by_user_id": actor_user_id, "created_at": now,
             "finalized": true, "lines": sync_lines,
         })
@@ -340,6 +390,8 @@ impl Database {
             invoice_date: draft.invoice_date.to_iso(),
             notes: optional_trimmed(draft.notes.as_deref()),
             total,
+            tax,
+            grand_total,
             created_by_user_id: actor_user_id.map(str::to_owned),
             created_at: now,
             updated_at: now,
@@ -399,6 +451,13 @@ impl Database {
                         batch_number: line.try_get("batch_number")?,
                         expiry: line.try_get("expiry_date")?,
                         line_total: Money::from_paise(line.try_get("line_total_paise")?),
+                        gst_rate_percent: u8::try_from(line.try_get::<i64, _>("gst_rate")?)
+                            .map_err(|_| StorageError::InventoryInconsistent)?,
+                        inter_state: line.try_get::<i64, _>("inter_state")? == 1,
+                        taxable: Money::from_paise(line.try_get("taxable_paise")?),
+                        cgst: Money::from_paise(line.try_get("cgst_paise")?),
+                        sgst: Money::from_paise(line.try_get("sgst_paise")?),
+                        igst: Money::from_paise(line.try_get("igst_paise")?),
                         created_at: line.try_get("created_at")?,
                     })
                 })
@@ -413,6 +472,8 @@ impl Database {
                 invoice_date: row.try_get("invoice_date")?,
                 notes: row.try_get("notes")?,
                 total: Money::from_paise(row.try_get("total_paise")?),
+                tax: Money::from_paise(row.try_get("tax_paise")?),
+                grand_total: Money::from_paise(row.try_get("grand_total_paise")?),
                 created_by_user_id: row.try_get("created_by_user_id")?,
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,

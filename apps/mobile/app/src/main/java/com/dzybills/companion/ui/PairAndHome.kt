@@ -37,9 +37,22 @@ fun HomeScreen(state: CompanionState, model: CompanionViewModel) {
     Text("Camera companion", style = MaterialTheme.typography.headlineMedium)
     ConnectionCard(state)
     SecondaryAction(if (state.connected == false) "Retry connection" else "Check connection", enabled, model::checkConnection)
+    if (state.pendingWrites.isNotEmpty()) {
+        Text("${state.pendingWrites.size} offline write(s) waiting for the desktop", style = MaterialTheme.typography.titleMedium)
+        SecondaryAction("Sync pending sales/returns", enabled, model::syncPendingWrites)
+        state.pendingWrites.forEach { write ->
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(write.label.ifBlank { write.kind }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { model.discardPendingWrite(write.id) }, enabled = enabled) { Text("Discard") }
+                }
+            }
+        }
+    }
     HomeAction("Start phone sale", "விற்பனை · Build a bill and post it from this phone", enabled) { model.navigate(Screen.SALE) }
     HomeAction("Add stock", "இருப்பு · Barcode, batch, expiry and cost", enabled) { model.navigate(Screen.STOCK) }
     HomeAction("Scan purchase bill", "பில் · Photograph pages and read text on phone", enabled) { model.navigate(Screen.BILL) }
+    HomeAction("Return a sale", "திரும்புதல் · Load an invoice and restore stock", enabled) { model.navigate(Screen.RETURNS) }
     if (state.pages.isNotEmpty()) Text("${state.pages.size} bill page(s) saved on this phone. Open Bill to continue.", style = MaterialTheme.typography.bodyMedium)
     UploadHistory(state, model)
 }

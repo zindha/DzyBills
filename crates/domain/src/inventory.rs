@@ -10,6 +10,10 @@ const MAX_TEXT_LENGTH: usize = 120;
 
 /// The maximum length accepted for a batch number.
 const MAX_BATCH_NUMBER_LENGTH: usize = 40;
+/// The maximum length accepted for a rack label.
+const MAX_RACK_LENGTH: usize = 40;
+/// The maximum length accepted for a bin label.
+const MAX_BIN_LENGTH: usize = 20;
 
 /// An inventory rule failure.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -687,6 +691,12 @@ pub enum StockMovementKind {
     AdjustmentDecrease,
     /// Units removed because the batch expired.
     ExpiryWriteOff,
+    /// Units sent to another branch.
+    TransferOut,
+    /// Units received from another branch.
+    TransferIn,
+    /// Units restored after an in-transit transfer was cancelled.
+    TransferCancel,
 }
 
 impl StockMovementKind {
@@ -702,6 +712,9 @@ impl StockMovementKind {
             Self::AdjustmentIncrease => "adjustment_increase",
             Self::AdjustmentDecrease => "adjustment_decrease",
             Self::ExpiryWriteOff => "expiry_write_off",
+            Self::TransferOut => "transfer_out",
+            Self::TransferIn => "transfer_in",
+            Self::TransferCancel => "transfer_cancel",
         }
     }
 
@@ -717,6 +730,9 @@ impl StockMovementKind {
             "adjustment_increase" => Some(Self::AdjustmentIncrease),
             "adjustment_decrease" => Some(Self::AdjustmentDecrease),
             "expiry_write_off" => Some(Self::ExpiryWriteOff),
+            "transfer_out" => Some(Self::TransferOut),
+            "transfer_in" => Some(Self::TransferIn),
+            "transfer_cancel" => Some(Self::TransferCancel),
             _ => None,
         }
     }
@@ -773,6 +789,28 @@ impl StockAuditDraft {
         validate_optional_text("audit notes", self.notes.as_deref())?;
         Ok(())
     }
+}
+
+/// Validates optional rack and bin labels on a medicine master.
+///
+/// # Errors
+///
+/// Returns [`InventoryError::FieldTooLong`] when either label exceeds its limit.
+pub fn validate_medicine_location(
+    rack: Option<&str>,
+    bin: Option<&str>,
+) -> Result<(), InventoryError> {
+    for (field, value, max) in [
+        ("rack", rack, MAX_RACK_LENGTH),
+        ("bin", bin, MAX_BIN_LENGTH),
+    ] {
+        if let Some(text) = value {
+            if text.trim().chars().count() > max {
+                return Err(InventoryError::FieldTooLong { field, max });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn require_text(field: &'static str, value: &str) -> Result<(), InventoryError> {
@@ -1004,6 +1042,21 @@ mod tests {
         for text in ["02/27", "02/2027", "2027-02"] {
             assert_eq!(BusinessDate::parse(text), Err(InventoryError::InvalidDate));
         }
+    }
+
+    #[test]
+    fn location_labels_are_optional_and_bounded() {
+        use super::validate_medicine_location;
+        assert!(validate_medicine_location(None, None).is_ok());
+        assert!(validate_medicine_location(Some(" R-01 "), Some("B-02")).is_ok());
+        assert!(matches!(
+            validate_medicine_location(Some(&"x".repeat(41)), None),
+            Err(InventoryError::FieldTooLong { field: "rack", .. })
+        ));
+        assert!(matches!(
+            validate_medicine_location(None, Some(&"x".repeat(21))),
+            Err(InventoryError::FieldTooLong { field: "bin", .. })
+        ));
     }
 
     #[test]

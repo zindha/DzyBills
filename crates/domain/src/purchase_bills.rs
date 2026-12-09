@@ -28,6 +28,9 @@ pub enum PurchaseBillError {
     /// Integer paise cannot represent a line or bill total.
     #[error("purchase bill total is too large")]
     TotalOverflow,
+    /// The purchase GST slab is unsupported.
+    #[error("purchase GST rate must be 0, 5, 12, or 18 percent")]
+    InvalidGstRate,
     /// A receipt violates the same stock rules as a standalone receipt.
     #[error(transparent)]
     Inventory(#[from] InventoryError),
@@ -63,6 +66,10 @@ pub struct PurchaseBillLineDraft {
     pub batch_number: String,
     /// The last day the batch may be dispensed.
     pub expiry: BusinessDate,
+    /// GST slab on the supplier invoice.
+    pub gst_rate_percent: u8,
+    /// Whether the supplier invoice is inter-state (IGST instead of CGST/SGST).
+    pub inter_state: bool,
 }
 
 impl From<&PurchaseBillLineDraft> for StockReceipt {
@@ -90,10 +97,57 @@ impl PurchaseBillLineDraft {
             return Err(PurchaseBillError::InvalidMrp);
         }
         StockReceipt::from(self).validate()?;
+        if !matches!(self.gst_rate_percent, 0 | 5 | 12 | 18) {
+            return Err(PurchaseBillError::InvalidGstRate);
+        }
         self.units
             .checked_mul(self.unit_cost.paise())
             .map(Money::from_paise)
             .ok_or(PurchaseBillError::TotalOverflow)
+    }
+
+    /// Returns the taxable value: the pre-GST goods total.
+    ///
+    /// # Errors
+    ///
+    /// Returns a line validation error or monetary overflow.
+    pub fn tax_split(&self) -> Result<Money, PurchaseBillError> {
+        self.line_total()
+    }
+
+    /// Returns `(taxable, CGST, SGST, IGST)` for the line.
+    ///
+    /// # Errors
+    ///
+    /// Returns a line validation error or monetary overflow.
+    pub fn tax_breakdown(&self) -> Result<(Money, Money, Money, Money), PurchaseBillError> {
+        let taxable = self.tax_split()?;
+        if self.gst_rate_percent == 0 {
+            return Ok((taxable, Money::ZERO, Money::ZERO, Money::ZERO));
+        }
+        let numerator = i128::from(taxable.paise()) * i128::from(self.gst_rate_percent) + 50;
+        let tax = i64::try_from(numerator / 100)
+            .map(Money::from_paise)
+            .map_err(|_| PurchaseBillError::TotalOverflow)?;
+        if self.inter_state {
+            Ok((taxable, Money::ZERO, Money::ZERO, tax))
+        } else {
+            let cgst = Money::from_paise(tax.paise() / 2);
+            let sgst = Money::from_paise(tax.paise() - cgst.paise());
+            Ok((taxable, cgst, sgst, Money::ZERO))
+        }
+    }
+
+    /// Returns the tax component of the pre-GST line total.
+    ///
+    /// # Errors
+    ///
+    /// Returns a line validation error or monetary overflow.
+    pub fn tax(&self) -> Result<Money, PurchaseBillError> {
+        let (_, cgst, sgst, igst) = self.tax_breakdown()?;
+        Ok(Money::from_paise(
+            cgst.paise() + sgst.paise() + igst.paise(),
+        ))
     }
 }
 
@@ -151,6 +205,35 @@ impl PurchaseBillDraft {
             })
             .map(Money::from_paise)
     }
+
+    /// Sum of input tax on all lines.
+    ///
+    /// # Errors
+    ///
+    /// Returns any line validation error.
+    pub fn tax_total(&self) -> Result<Money, PurchaseBillError> {
+        self.lines
+            .iter()
+            .try_fold(0_i64, |total, line| {
+                total
+                    .checked_add(line.tax()?.paise())
+                    .ok_or(PurchaseBillError::TotalOverflow)
+            })
+            .map(Money::from_paise)
+    }
+
+    /// Taxable goods total plus input tax.
+    ///
+    /// # Errors
+    ///
+    /// Returns any line validation error.
+    pub fn grand_total(&self) -> Result<Money, PurchaseBillError> {
+        let total = self.total()?.paise();
+        total
+            .checked_add(self.tax_total()?.paise())
+            .map(Money::from_paise)
+            .ok_or(PurchaseBillError::TotalOverflow)
+    }
 }
 
 fn validate_text(
@@ -189,6 +272,8 @@ mod tests {
                 mrp: Money::from_paise(200),
                 batch_number: "LOT-1".to_owned(),
                 expiry: date("2026-11-29"),
+                gst_rate_percent: 0,
+                inter_state: false,
             }],
         }
     }
@@ -207,6 +292,30 @@ mod tests {
         assert_eq!(draft.total().unwrap().paise(), 795);
         draft.lines[0].unit_cost = Money::ZERO;
         assert_eq!(draft.total().unwrap().paise(), 420);
+    }
+
+    #[test]
+    fn purchase_gst_is_split_out_of_the_inclusive_line_total() {
+        let mut line = PurchaseBillLineDraft {
+            medicine_id: "medicine-1".to_owned(),
+            units: 1,
+            unit_cost: Money::from_paise(10_000),
+            mrp: Money::from_paise(20_000),
+            batch_number: "LOT-1".to_owned(),
+            expiry: date("2026-11-29"),
+            gst_rate_percent: 12,
+            inter_state: false,
+        };
+        let (taxable, cgst, sgst, igst) = line.tax_breakdown().unwrap();
+        assert_eq!(taxable, Money::from_paise(10_000));
+        assert_eq!(cgst, Money::from_paise(600));
+        assert_eq!(sgst, Money::from_paise(600));
+        assert_eq!(igst, Money::ZERO);
+        line.inter_state = true;
+        let (_, cgst, sgst, igst) = line.tax_breakdown().unwrap();
+        assert_eq!(cgst, Money::ZERO);
+        assert_eq!(sgst, Money::ZERO);
+        assert_eq!(igst, Money::from_paise(1_200));
     }
 
     #[test]
@@ -322,5 +431,8 @@ mod tests {
         draft.lines[0].units = 1;
         draft.lines.push(draft.lines[0].clone());
         assert_eq!(draft.total(), Err(PurchaseBillError::TotalOverflow));
+        draft.lines.truncate(1);
+        draft.lines[0].gst_rate_percent = 12;
+        assert_eq!(draft.grand_total(), Err(PurchaseBillError::TotalOverflow));
     }
 }

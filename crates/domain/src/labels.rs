@@ -12,6 +12,9 @@ pub enum LabelError {
     /// The barcode contains characters Code 39 cannot represent or has an unusable length.
     #[error("barcode must contain 6 to 20 uppercase letters, digits, or - . $ / + %")]
     InvalidBarcode,
+    /// The label dimensions are outside the supported range.
+    #[error("label width/height must be between 20 and 120 mm")]
+    InvalidLayout,
 }
 
 /// The content of one shelf or pack label.
@@ -115,6 +118,131 @@ pub fn render_label_svg(label: &Label) -> Result<String, LabelError> {
     ))
 }
 
+/// Renders a TSPL label command for direct thermal label printers.
+///
+/// # Errors
+///
+/// Returns [`LabelError::InvalidBarcode`] or [`LabelError::InvalidLayout`].
+pub fn render_label_tspl(
+    label: &Label,
+    width_mm: u16,
+    height_mm: u16,
+) -> Result<String, LabelError> {
+    validate_layout(width_mm, height_mm)?;
+    encode_code39(&label.barcode)?;
+    let mut out = String::new();
+    let _ = writeln!(out, "SIZE {width_mm} mm,{height_mm} mm");
+    let _ = writeln!(out, "GAP 2 mm,0 mm");
+    let _ = writeln!(out, "CLS");
+    let _ = writeln!(
+        out,
+        "TEXT 8,8,\"2\",0,1,1,\"{}\"",
+        tspl_text(&label.pharmacy_name)
+    );
+    let _ = writeln!(
+        out,
+        "TEXT 8,34,\"3\",0,1,1,\"{}\"",
+        tspl_text(&label.medicine_name)
+    );
+    let mut y = 56;
+    if let Some(strength) = non_empty(label.strength.as_deref()) {
+        let _ = writeln!(out, "TEXT 8,{y},\"2\",0,1,1,\"{}\"", tspl_text(strength));
+        y += 22;
+    }
+    let _ = writeln!(
+        out,
+        "BARCODE 8,{y},\"39\",50,1,0,2,4,\"{}\"",
+        tspl_text(&label.barcode)
+    );
+    y += 60;
+    if let Some(price) = label.price {
+        let _ = writeln!(out, "TEXT 8,{y},\"3\",0,1,1,\"MRP Rs.{price}\"");
+        y += 24;
+    }
+    if let Some(detail) = label_detail(label) {
+        let _ = writeln!(out, "TEXT 8,{y},\"1\",0,1,1,\"{}\"", tspl_text(&detail));
+    }
+    let _ = writeln!(out, "PRINT 1,1");
+    Ok(out)
+}
+
+/// Renders a ZPL II label command for Zebra-compatible printers.
+///
+/// # Errors
+///
+/// Returns [`LabelError::InvalidBarcode`] or [`LabelError::InvalidLayout`].
+pub fn render_label_zpl(
+    label: &Label,
+    width_mm: u16,
+    height_mm: u16,
+) -> Result<String, LabelError> {
+    validate_layout(width_mm, height_mm)?;
+    encode_code39(&label.barcode)?;
+    let width = i32::from(width_mm) * 8;
+    let height = i32::from(height_mm) * 8;
+    let mut out = String::new();
+    let _ = writeln!(out, "^XA");
+    let _ = writeln!(out, "^PW{width}");
+    let _ = writeln!(out, "^LL{height}");
+    let _ = writeln!(
+        out,
+        "^FO8,8^A0N,18,18^FD{}^FS",
+        zpl_text(&label.pharmacy_name)
+    );
+    let _ = writeln!(
+        out,
+        "^FO8,28^A0N,24,24^FD{}^FS",
+        zpl_text(&label.medicine_name)
+    );
+    let mut y = 56;
+    if let Some(strength) = non_empty(label.strength.as_deref()) {
+        let _ = writeln!(out, "^FO8,{y}^A0N,18,18^FD{}^FS", zpl_text(strength));
+        y += 22;
+    }
+    let _ = writeln!(
+        out,
+        "^FO8,{y}^BY2,2,60^BCN,60,Y,N,N^FD{}^FS",
+        zpl_text(&label.barcode)
+    );
+    y += 70;
+    if let Some(price) = label.price {
+        let _ = writeln!(out, "^FO8,{y}^A0N,22,22^FDMRP Rs.{price}^FS");
+        y += 24;
+    }
+    if let Some(detail) = label_detail(label) {
+        let _ = writeln!(out, "^FO8,{y}^A0N,16,16^FD{}^FS", zpl_text(&detail));
+    }
+    let _ = writeln!(out, "^XZ");
+    Ok(out)
+}
+
+fn validate_layout(width_mm: u16, height_mm: u16) -> Result<(), LabelError> {
+    if !(20..=120).contains(&width_mm) || !(20..=120).contains(&height_mm) {
+        return Err(LabelError::InvalidLayout);
+    }
+    Ok(())
+}
+
+fn label_detail(label: &Label) -> Option<String> {
+    match (
+        non_empty(label.batch_number.as_deref()),
+        non_empty(label.expiry.as_deref()),
+    ) {
+        (Some(batch), Some(expiry)) => Some(format!("Batch {batch}  Exp {expiry}")),
+        (Some(batch), None) => Some(format!("Batch {batch}")),
+        (None, Some(expiry)) => Some(format!("Exp {expiry}")),
+        (None, None) => None,
+    }
+}
+
+fn tspl_text(text: &str) -> String {
+    text.replace(['"', '\\'], " ").trim().to_owned()
+}
+
+fn zpl_text(text: &str) -> String {
+    text.replace(['^', '~', '\\'], " ").trim().to_owned()
+}
+
 fn encode_code39(barcode: &str) -> Result<Vec<u8>, LabelError> {
     let barcode = barcode.trim();
     if !(6..=20).contains(&barcode.len())
@@ -215,7 +343,9 @@ fn escape_xml(text: &str) -> String {
 mod tests {
     use crate::Money;
 
-    use super::{Label, LabelError, encode_code39, render_label_svg};
+    use super::{
+        Label, LabelError, encode_code39, render_label_svg, render_label_tspl, render_label_zpl,
+    };
 
     fn label() -> Label {
         Label {
@@ -249,6 +379,25 @@ mod tests {
         assert!(svg.contains("Batch B-001"));
         assert!(svg.contains("MRP ₹25.00"));
         assert!(svg.contains("<rect"));
+    }
+
+    #[test]
+    fn tspl_and_zpl_labels_encode_code39_and_text() {
+        let label = label();
+        let tspl = render_label_tspl(&label, 50, 25).unwrap();
+        assert!(tspl.starts_with("SIZE 50 mm,25 mm"));
+        assert!(tspl.contains("BARCODE 8,"));
+        assert!(tspl.contains("\"39\""));
+        assert!(tspl.ends_with("PRINT 1,1\n"));
+        let zpl = render_label_zpl(&label, 50, 25).unwrap();
+        assert!(zpl.starts_with("^XA"));
+        assert!(zpl.contains("^BCN,60"));
+        assert!(zpl.contains("^FD8901234567890^FS"));
+        assert!(zpl.ends_with("^XZ\n"));
+        assert_eq!(
+            render_label_tspl(&label, 10, 25),
+            Err(LabelError::InvalidLayout)
+        );
     }
 
     #[test]

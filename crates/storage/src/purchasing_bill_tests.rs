@@ -81,6 +81,8 @@ fn line(id: &str, batch: &str, units: i64, cost: i64, mrp: i64) -> PurchaseBillL
         mrp: Money::from_paise(mrp),
         batch_number: batch.to_owned(),
         expiry: BusinessDate::parse("2999-12-31").unwrap(),
+        gst_rate_percent: 0,
+        inter_state: false,
     }
 }
 

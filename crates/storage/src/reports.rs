@@ -68,6 +68,7 @@ impl Database {
                         COALESCE(SUM(i.taxable_paise), 0) AS taxable,
                         COALESCE(SUM(i.cgst_paise), 0) AS cgst,
                         COALESCE(SUM(i.sgst_paise), 0) AS sgst,
+                        COALESCE(SUM(i.igst_paise), 0) AS igst,
                         COALESCE(SUM(i.total_paise), 0) AS total,
                         COALESCE(SUM(CASE WHEN i.payment_mode = 'cash' THEN i.total_paise ELSE 0 END), 0) AS cash,
                         COALESCE(SUM(CASE WHEN i.payment_mode = 'upi' THEN i.total_paise ELSE 0 END), 0) AS upi,
@@ -92,6 +93,7 @@ impl Database {
                 taxable: money_column(&row, "taxable")?,
                 cgst: money_column(&row, "cgst")?,
                 sgst: money_column(&row, "sgst")?,
+                igst: money_column(&row, "igst")?,
                 total: money_column(&row, "total")?,
                 payments: PaymentSplit {
                     cash: money_column(&row, "cash")?,
@@ -106,6 +108,7 @@ impl Database {
                         SUM(l.taxable_paise) AS taxable,
                         SUM(l.cgst_paise) AS cgst,
                         SUM(l.sgst_paise) AS sgst,
+                        SUM(l.igst_paise) AS igst,
                         SUM(l.line_total_paise) AS total
                  FROM invoice_lines l
                  JOIN invoices i ON i.id = l.invoice_id
@@ -130,6 +133,7 @@ impl Database {
                     taxable: money_column(&row, "taxable")?,
                     cgst: money_column(&row, "cgst")?,
                     sgst: money_column(&row, "sgst")?,
+                    igst: money_column(&row, "igst")?,
                     total: money_column(&row, "total")?,
                 });
             }
@@ -137,7 +141,8 @@ impl Database {
             let hsn_rows = sqlx::query(
                 "SELECT l.hsn_code, l.gst_rate, SUM(l.units) AS units,
                         SUM(l.taxable_paise) AS taxable, SUM(l.cgst_paise) AS cgst,
-                        SUM(l.sgst_paise) AS sgst, SUM(l.line_total_paise) AS total
+                        SUM(l.sgst_paise) AS sgst, SUM(l.igst_paise) AS igst,
+                        SUM(l.line_total_paise) AS total
                  FROM invoice_lines l
                  JOIN invoices i ON i.id = l.invoice_id
                  JOIN branches b ON b.id = i.branch_id AND b.tenant_id = ?
@@ -162,6 +167,7 @@ impl Database {
                     taxable: money_column(&row, "taxable")?,
                     cgst: money_column(&row, "cgst")?,
                     sgst: money_column(&row, "sgst")?,
+                    igst: money_column(&row, "igst")?,
                     total: money_column(&row, "total")?,
                 });
             }
@@ -216,6 +222,7 @@ fn consolidated(rows: &[BranchSalesSummary]) -> Result<BranchSalesSummary, Stora
         taxable: Money::ZERO,
         cgst: Money::ZERO,
         sgst: Money::ZERO,
+        igst: Money::ZERO,
         total: Money::ZERO,
         payments: PaymentSplit::default(),
     };
@@ -227,6 +234,7 @@ fn consolidated(rows: &[BranchSalesSummary]) -> Result<BranchSalesSummary, Stora
         result.taxable = add_money(result.taxable, row.taxable)?;
         result.cgst = add_money(result.cgst, row.cgst)?;
         result.sgst = add_money(result.sgst, row.sgst)?;
+        result.igst = add_money(result.igst, row.igst)?;
         result.total = add_money(result.total, row.total)?;
         result.payments.cash = add_money(result.payments.cash, row.payments.cash)?;
         result.payments.upi = add_money(result.payments.upi, row.payments.upi)?;
@@ -249,7 +257,7 @@ pub fn reports_csv(report: &CrossBranchReport) -> String {
     let mut csv = String::new();
     let _ = writeln!(
         csv,
-        "Section,Branch,Metric,Value,Rate,HSN,Units,Taxable,CGST,SGST,Total"
+        "Section,Branch,Metric,Value,Rate,HSN,Units,Taxable,CGST,SGST,IGST,Total"
     );
     for row in report
         .sales_by_branch
@@ -258,7 +266,7 @@ pub fn reports_csv(report: &CrossBranchReport) -> String {
     {
         let _ = writeln!(
             csv,
-            "Sales,{},Bills,{},,,,,,,",
+            "Sales,{},Bills,{},,,,,,,,",
             csv_field(&row.branch_name),
             row.invoice_count
         );
@@ -271,7 +279,7 @@ pub fn reports_csv(report: &CrossBranchReport) -> String {
         ] {
             let _ = writeln!(
                 csv,
-                "Sales,{},{},{},,,,,,,",
+                "Sales,{},{},{},,,,,,,,",
                 csv_field(&row.branch_name),
                 mode,
                 amount
@@ -281,19 +289,20 @@ pub fn reports_csv(report: &CrossBranchReport) -> String {
     for row in &report.gst_rates {
         let _ = writeln!(
             csv,
-            "GST,{},Slab,,{}%,,,{},{},{},{}",
+            "GST,{},Slab,,{}%,,,{},{},{},{},{}",
             csv_field(&row.branch_name),
             row.rate_percent,
             row.taxable,
             row.cgst,
             row.sgst,
+            row.igst,
             row.total
         );
     }
     for row in &report.gst_hsn {
         let _ = writeln!(
             csv,
-            "HSN,{},HSN,,{}%,{},{},{},{},{},{}",
+            "HSN,{},HSN,,{}%,{},{},{},{},{},{},{}",
             csv_field(&row.branch_name),
             row.rate_percent,
             csv_field(&row.hsn_code),
@@ -301,6 +310,7 @@ pub fn reports_csv(report: &CrossBranchReport) -> String {
             row.taxable,
             row.cgst,
             row.sgst,
+            row.igst,
             row.total
         );
     }

@@ -1,6 +1,6 @@
 use dzybills_domain::{
     BusinessDate, Money, PaymentMode, PurchaseBillDraft, PurchaseBillLineDraft, SyncEvent,
-    invoice_totals, tax_inclusive_line, tax_inclusive_line_with_discount,
+    invoice_totals, tax_inclusive_line_with_discount, tax_inclusive_line_with_place,
 };
 use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
@@ -62,6 +62,8 @@ fn validate_purchase_bill(value: &Value) -> Result<(), CloudError> {
             batch_number: bill_text(item, "batch_number")?.to_owned(),
             expiry: BusinessDate::parse(bill_text(item, "expiry")?)
                 .map_err(|_| invalid("expiry"))?,
+            gst_rate_percent: 0,
+            inter_state: false,
         };
         let total = line
             .line_total()
@@ -125,6 +127,7 @@ fn validate_invoice(value: &Value) -> Result<(), CloudError> {
             total.taxable.paise(),
             total.cgst.paise(),
             total.sgst.paise(),
+            total.igst.paise(),
             total.total.paise(),
         )?;
         totals.push(total);
@@ -138,6 +141,9 @@ fn validate_invoice(value: &Value) -> Result<(), CloudError> {
         if integer(value, field)? != expected {
             return Err(invalid(field));
         }
+    }
+    if optional_nonnegative(value, "igst_paise")? != totals.igst.paise() {
+        return Err(invalid("igst_paise"));
     }
     if integer(value, "round_off_paise")? != totals.round_off.paise() {
         return Err(invalid("round_off_paise"));
@@ -185,8 +191,10 @@ fn validate_customer_return(value: &Value) -> Result<(), CloudError> {
         }
         _ => nonnegative(value, "line_total_paise")?,
     };
-    let split = tax_inclusive_line(1, Money::from_paise(line_total), rate)
-        .map_err(|_| invalid("return totals"))?;
+    let inter_state = optional_nonnegative(value, "igst_paise")? > 0;
+    let split =
+        tax_inclusive_line_with_place(1, Money::from_paise(line_total), rate, 0, inter_state)
+            .map_err(|_| invalid("return totals"))?;
     for (field, expected) in [
         ("taxable_paise", split.taxable.paise()),
         ("cgst_paise", split.cgst.paise()),
@@ -195,6 +203,9 @@ fn validate_customer_return(value: &Value) -> Result<(), CloudError> {
         if integer(value, field)? != expected {
             return Err(invalid(field));
         }
+    }
+    if optional_nonnegative(value, "igst_paise")? != split.igst.paise() {
+        return Err(invalid("igst_paise"));
     }
     let round_off = integer(value, "round_off_paise")?;
     if integer(value, "total_paise")? != line_total + round_off {
@@ -225,6 +236,7 @@ fn line_totals(value: &Value) -> Result<dzybills_domain::LineTotals, CloudError>
             taxable: Money::ZERO,
             cgst: Money::ZERO,
             sgst: Money::ZERO,
+            igst: Money::ZERO,
             total: Money::ZERO,
         });
     }
@@ -279,6 +291,7 @@ fn match_amounts(
     taxable: i64,
     cgst: i64,
     sgst: i64,
+    igst: i64,
     total: i64,
 ) -> Result<(), CloudError> {
     for (field, expected) in [
@@ -290,6 +303,9 @@ fn match_amounts(
         if integer(value, field)? != expected {
             return Err(invalid(field));
         }
+    }
+    if optional_nonnegative(value, "igst_paise")? != igst {
+        return Err(invalid("igst_paise"));
     }
     Ok(())
 }
@@ -381,11 +397,11 @@ pub(crate) async fn insert(
 
 const INVOICE: &str = "INSERT INTO cloud_invoices
     (tenant_id, id, branch_id, terminal_id, event_id, invoice_number, payment_mode, taxable_paise,
-     cgst_paise, sgst_paise, round_off_paise, total_paise, loyalty_points_earned,
+     cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, loyalty_points_earned,
      loyalty_points_redeemed, loyalty_discount_paise, created_at)
     SELECT ?1, ?2, ?3, ?4, '', json_extract(?5, '$.invoice_number'), json_extract(?5, '$.payment_mode'),
      json_extract(?5, '$.taxable_paise'), json_extract(?5, '$.cgst_paise'), json_extract(?5, '$.sgst_paise'),
-     json_extract(?5, '$.round_off_paise'), json_extract(?5, '$.total_paise'),
+     COALESCE(json_extract(?5, '$.igst_paise'), 0), json_extract(?5, '$.round_off_paise'), json_extract(?5, '$.total_paise'),
      COALESCE(json_extract(?5, '$.loyalty_points_earned'), 0),
      COALESCE(json_extract(?5, '$.loyalty_points_redeemed'), 0),
      COALESCE(json_extract(?5, '$.loyalty_discount_paise'), 0),
@@ -393,23 +409,23 @@ const INVOICE: &str = "INSERT INTO cloud_invoices
 
 const INVOICE_ITEMS: &str = "INSERT INTO cloud_invoice_items
     (tenant_id, invoice_id, line_index, medicine_id, batch_id, medicine_name, hsn_code, batch_number, expiry,
-     units, free_units, unit_price_paise, gst_rate_percent, taxable_paise, cgst_paise, sgst_paise, total_paise, cost_per_unit_paise)
+     units, free_units, unit_price_paise, gst_rate_percent, taxable_paise, cgst_paise, sgst_paise, igst_paise, total_paise, cost_per_unit_paise)
     SELECT ?1, ?2, key, json_extract(value, '$.medicine_id'), json_extract(value, '$.batch_id'),
      json_extract(value, '$.medicine_name'), json_extract(value, '$.hsn_code'), json_extract(value, '$.batch_number'),
      json_extract(value, '$.expiry'), json_extract(value, '$.units'),
      COALESCE(json_extract(value, '$.free_units'), 0),
      json_extract(value, '$.unit_price_paise'),
      json_extract(value, '$.gst_rate_percent'), json_extract(value, '$.taxable_paise'), json_extract(value, '$.cgst_paise'),
-     json_extract(value, '$.sgst_paise'), json_extract(value, '$.total_paise'), json_extract(value, '$.cost_per_unit_paise')
+     json_extract(value, '$.sgst_paise'), COALESCE(json_extract(value, '$.igst_paise'), 0), json_extract(value, '$.total_paise'), json_extract(value, '$.cost_per_unit_paise')
     FROM json_each(?3, '$.lines')";
 
 const CUSTOMER_RETURN: &str = "INSERT INTO cloud_customer_returns
     (tenant_id, id, branch_id, terminal_id, invoice_id, credit_note_number, invoice_line_id, medicine_id, batch_id,
-     units, taxable_paise, cgst_paise, sgst_paise, round_off_paise, total_paise, payload_json, created_at)
+     units, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, payload_json, created_at)
     SELECT ?1, ?2, ?3, ?4, json_extract(?5, '$.invoice_id'), json_extract(?5, '$.credit_note_number'),
      json_extract(?5, '$.invoice_line_id'), json_extract(?5, '$.medicine_id'), json_extract(?5, '$.batch_id'),
      json_extract(?5, '$.units'), json_extract(?5, '$.taxable_paise'), json_extract(?5, '$.cgst_paise'),
-     json_extract(?5, '$.sgst_paise'), json_extract(?5, '$.round_off_paise'), json_extract(?5, '$.total_paise'),
+     json_extract(?5, '$.sgst_paise'), COALESCE(json_extract(?5, '$.igst_paise'), 0), json_extract(?5, '$.round_off_paise'), json_extract(?5, '$.total_paise'),
      ?5, json_extract(?5, '$.created_at')";
 
 const SUPPLIER_RETURN: &str = "INSERT INTO cloud_supplier_returns

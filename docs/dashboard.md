@@ -61,7 +61,7 @@ branch through this API.
 - `returns_total` and `returns_count`: recorded sales-return credit notes in
   the date range.
 - `purchases_total` and `purchases_count`: posted purchase bills whose stored
-  supplier invoice date is in the range.
+  supplier invoice date is in the range; total is the GST-inclusive grand total.
 - `stock_units_on_hand`, `stock_value_at_cost`, and `stock_value_at_mrp`:
   current balances across every branch batch, including expired stock.
 - `out_of_stock_medicine_count`, `near_expiry_units`, and `expired_units`.

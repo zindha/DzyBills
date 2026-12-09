@@ -21,7 +21,7 @@ The current Step 3b slice provides:
 - FEFO stock allocation that skips expired batches.
 - Stock movement ledger for purchases and sales.
 - A modern inventory workspace with a search/scan toolbar, white medicine table with schedule, GST/HSN, stock, expiry and status columns, and a side receive-stock or new-medicine panel; add medicine, receive stock, barcode lookup and CSV import are preserved.
-- A billing workspace with debounced name/barcode search, a real FEFO batch/expiry/rate POS grid, exact per-line percentage discounts, GST-inclusive pricing, CGST/SGST split, whole-rupee rounding, and payment modes; see [Billing counter flow and screenshots](docs/pos-billing.md).
+- A billing workspace with debounced name/barcode search, a real FEFO batch/expiry/rate POS grid, exact per-line percentage discounts, GST-inclusive pricing, CGST/SGST or IGST split by place of supply, whole-rupee rounding, and payment modes; see [Billing counter flow and screenshots](docs/pos-billing.md).
 - Fiscal-year invoice numbering per branch and a stored invoice history.
 - Optional customer, prescriber, and prescription details on each bill.
 - Mandatory patient and prescriber details for Schedule H, H1, and X medicines.
@@ -30,20 +30,25 @@ The current Step 3b slice provides:
 - Customer returns with credit notes, stock restoration, and `customer_return` movements.
 - A branch-scoped customer master and a credit (**udhaar**) account ledger: credit-mode invoices post to the customer's balance in the same transaction, payments reduce it, and balances are derived by summing signed entries. Masters → Customers lists every account with its outstanding balance, edits master details, and records payments; Billing's Credit mode requires picking an account before the bill is saved. See [customers and credit](docs/customers.md).
 - Time-bound offers and schemes: a Masters → Offers screen creates percent or buy-get offers per medicine or for all medicines, and Billing auto-applies the best active scheme. Buy-get free units are deducted from stock but never charged; totals and GST use paid units only. Loyalty adds 1 point per ₹100 paid, redeems at ₹1 per point after tax, prints the redemption and points on the receipt, and keeps a signed customer ledger. See [offers and loyalty](docs/offers-loyalty.md).
+- A doctors master with council registration, specialty, commission and an active flag; Billing's Referral picker snapshots the selected doctor onto the bill, posts taxable-value commission, reverses it proportionally on returns, Masters → Doctors shows earned/paid/outstanding with cash/bank/UPI payouts, and GST shows doctor-wise sales/GST. See [doctors and referral commission](docs/doctors.md).
 - A pharmacist daily ledger with payment split and fingerprinted sign-off.
 - An expanded daily ledger with a signed day book, controlled cash/bank/UPI expenses, opening/counted cash, expected drawdown, variance and post-sign-off locking. Cash refunds only count when the original invoice was cash; account receipts and credit/UPI/card returns are shown separately. See [day book](docs/day-book.md).
 
-- GST summary reports by slab and HSN for any date range.
+- GSTR-1 and GSTR-3B working exports from invoice GST identity snapshots, including B2B/B2C/B2CL, IGST, HSN, customer credit notes, and net 3B outward liability; one-month ranges only. GSTR-9 exports a full-FY working summary with outward/credit-note/ITC, rate-wise and month-wise totals. GSTR-2B/2A purchase reconciliation imports the portal JSON, handles amendments and credit/debit notes, matches GSTIN+invoice across posted bills, flags mismatches/gaps and exports CSV. See [GST returns and e-invoice](docs/gst-returns.md).
+- Offline e-invoice INV-01 JSON plus GSP/middleware IRP submission with stored IRN/acknowledgement/signed QR SVG, and ₹50,000+ e-way bills with saved Part B and GSP submission; no direct NIC/IRP encryption or certification.
+- GST summary reports by slab and HSN for any date range; purchase bills capture supplier GSTIN/GST and feed GSTR-3B 4A input-tax credit, while GSTR-2B/2A reconciliation compares the portal statement against the purchase register.
 - Printable customer receipts and prescription register sheets.
 - A supplier master and purchase orders with fiscal-year numbering and open/received/cancelled states.
-- GST report CSV exports and Code 39 barcode label SVGs.
+- GST report CSV exports and Code 39 barcode labels as SVG, TSPL2 or ZPL II, with raw Windows/network label delivery.
 - Physical stock audits that post variance adjustments to the movement ledger.
 - Supplier payments recorded against suppliers or purchase orders.
 - Medicine master CSV import with a generated import template.
 - A bundled 244,579-product medicine reference catalogue with explicit background loading/progress and debounced name/composition/manufacturer selection in Purchasing; see [catalogue flow](docs/medicine-catalog.md).
 - A modern Purchasing workspace with a segmented Purchase bill / Purchase orders & suppliers switch, bordered inputs, one catalogue + landed-cost bill card, a sixteen-pixel totals footer and a bill-history card; the single shell scroll owner is unchanged. See [purchase bills](docs/purchase-bills.md) and [native UI design](docs/ui-design.md).
-- A permission-aware native Mobile screen with background LAN bridge start/stop, pinned scope, editable private IPv4/port, native QR/manual pairing with expiry and confirmed device revocation. The Android app can now build a phone cart, request a desktop quote (offers, free units, loyalty, GST), post an idempotent sale, and display the returned receipt; scan-to-desktop-cart remains available for counter-assisted billing. Pending phone purchase bills open a desktop evidence/review panel with approve-and-post, status retry and reasoned discard; see [mobile bridge](docs/mobile-bridge.md) and [phone sales](docs/mobile-companion.md).
+- A permission-aware native Mobile screen with background LAN bridge start/stop, pinned scope, editable private IPv4/port, native QR/manual pairing with expiry and confirmed device revocation. The Android app can build a phone cart, search and select an active referral doctor, request a desktop quote (offers, free units, loyalty, GST), post an idempotent sale with doctor attribution, display the receipt, and load/post idempotent customer returns with desktop-issued credit notes; scan-to-desktop-cart remains available for counter-assisted billing. Pending phone purchase bills open a desktop evidence/review panel with approve-and-post, status retry and reasoned discard; see [mobile bridge](docs/mobile-bridge.md) and [phone sales](docs/mobile-companion.md).
 
+- Wholesale customer accounts with pre-GST PTR, compounded trade discount, optional credit limits and minimum bills, units/strips/boxes quantity entry, and a GST wholesale margin report. See [wholesale mode](docs/wholesale.md).
+- Rack/bin locations on medicines, immutable MRP history for every receipt/purchase/transfer-in, and inter-branch stock transfers with FEFO deduction, in-transit receipt, cancellation, batch snapshots, and destination master creation. See [stock transfers](docs/stock-transfers.md).
 - Multi-branch administration: create branches with terminals, register additional terminals, and switch the active branch.
 - All billing, inventory, ledger, and purchasing operations follow the active branch.
 - Role-based access with Owner, Pharmacist, Cashier, Manager, and read-only Auditor roles.
@@ -90,11 +95,17 @@ All seven commands exit 0 with `-j1`; the workspace suite reports **366 passed,
 
 ## Native screenshots
 
-Captured from the verified `dzybills-desktop` window with `PrintWindow` against an
-isolated synthetic fixture (`docs/ui/capture-step3a.ps1`); no production data,
-bridge, LAN or firewall operation. STEP 3a: 13 screenshots at 1280×900 and
-1180×820.
+Captured from the verified `dzybills-desktop` window with native window capture
+against an isolated synthetic fixture; no production data, bridge, LAN or
+firewall operation. STEP 3a: 13 screenshots at 1280×900 and 1180×820. Set 7
+adds UI Automation captures at 1280×900.
 
 - Reports: [sales 1280](docs/ui/step3a-reports-sales-1280x900.png) · [GST 1280](docs/ui/step3a-reports-gst-1280x900.png) · [stock 1280](docs/ui/step3a-reports-stock-1280x900.png) · [sales 1180](docs/ui/step3a-reports-sales-1180x820.png)
 - Inventory: [receive 1280](docs/ui/step3a-inventory-receive-1280x900.png) · [new medicine 1280](docs/ui/step3a-inventory-new-1280x900.png) · [receive 1180](docs/ui/step3a-inventory-receive-1180x820.png) · [new medicine 1180](docs/ui/step3a-inventory-new-1180x820.png)
+- Doctor-wise GST: [report 1280](docs/ui/set10-doctor-gst.png)
+- Wholesale: [account 1280](docs/ui/set10-wholesale.png) · [PTR 1280](docs/ui/set10-ptr.png) · [pack quantity 1280](docs/ui/set10-pack-qty.png)
+- GST returns: [GSTR-1/3B and e-invoice 1280](docs/ui/set9-einvoice.png) · [purchase GST/ITC 1280](docs/ui/set10-purchase-itc.png) · [GSTR-2B reconciliation 1280](docs/ui/set10-gstr2b-reconciliation.png)
+- IGST billing: [place of supply and IGST 1280](docs/ui/set11-igst-billing.png)
+- Transfers: [incoming/outgoing 1280](docs/ui/set8-transfers.png) · [batch detail 1280](docs/ui/set8-transfer-detail.png) · [rack/bin and MRP history 1280](docs/ui/set8-inventory-mrp-history.png) · [initial inventory detail 1280](docs/ui/set8-inventory-initial.png)
+- Doctors: [master and commission 1280](docs/ui/set7-doctors.png) · [billing referral 1280](docs/ui/set7-billing-referral.png)
 - Purchasing: [bill 1280](docs/ui/step3a-purchasing-bill-1280x900.png) · [history 1280](docs/ui/step3a-purchasing-history-1280x900.png) · [orders 1280](docs/ui/step3a-purchasing-orders-1280x900.png) · [bill 1180](docs/ui/step3a-purchasing-bill-1180x820.png) · [orders 1180](docs/ui/step3a-purchasing-orders-1180x820.png)

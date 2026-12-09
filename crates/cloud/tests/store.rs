@@ -321,6 +321,7 @@ async fn discounted_buy_get_with_loyalty_materializes_paid_and_free_rows() {
             taxable: Money::ZERO,
             cgst: Money::ZERO,
             sgst: Money::ZERO,
+            igst: Money::ZERO,
             total: Money::ZERO,
         },
     ])

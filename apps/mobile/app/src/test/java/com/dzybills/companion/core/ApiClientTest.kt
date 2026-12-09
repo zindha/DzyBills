@@ -83,12 +83,36 @@ class ApiClientTest {
     @Test fun createSaleUsesClientKeyAndParsesReceipt() {
         server.enqueue(MockResponse().setBody("""{"ok":true,"client_sale_id":"phone-sale-0001","invoice_id":"i1","invoice_number":"B1/26-27/0001","payment_mode":"cash","total_paise":5000,"taxable_paise":4464,"cgst_paise":267,"sgst_paise":269,"round_off_paise":0,"loyalty_points_earned":0,"loyalty_points_redeemed":0,"loyalty_discount_paise":0,"receipt_text":"Dzy\nTOTAL 50.00","lines":[]}"""))
         val receipt = api.createSale(Requests.createSale("phone-sale-0001", "cash",
-            listOf(SaleCartLine("m1", "Dolo", 2, 2500)), null, 0, "", "", "", "", "", ""))
+            listOf(SaleCartLine("m1", "Dolo", 2, 2500)), null, 0, "", "", "", "", "", "", "doc-1"))
         assertEquals("B1/26-27/0001", receipt.invoiceNumber)
         assertEquals(5000, receipt.totalPaise)
         val request = server.takeRequest()
         assertEquals("/v1/sales", request.path)
-        assertEquals("phone-sale-0001", JSONObject(request.body.readUtf8()).getString("client_sale_id"))
+        val body = JSONObject(request.body.readUtf8())
+        assertEquals("phone-sale-0001", body.getString("client_sale_id"))
+        assertEquals("doc-1", body.getString("doctor_id"))
+    }
+
+    @Test fun returnLookupAndPostUseExactRoutesAndParseCreditNote() {
+        server.enqueue(MockResponse().setBody("""{"invoice_number":"B1/26-27/0001","customer_name":"Asha","lines":[{"invoice_line_id":"line-1","medicine_name":"Dolo","batch_number":"B1","expiry":"2027-01-01","sold_units":2,"returned_units":0,"returnable_units":2,"unit_price_paise":2500,"line_total_paise":5000,"gst_rate_percent":12}]}"""))
+        val lookup = api.lookupReturn("B1/26-27/0001")
+        assertEquals("line-1", lookup.lines.single().invoiceLineId)
+        assertEquals("B1/26-27/0001", server.takeRequest().requestUrl!!.queryParameter("invoice_number"))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"client_return_id":"return-client-0001","invoice_number":"B1/26-27/0001","credit_note_number":"B1/26-27/0001-R01","medicine_name":"Dolo","units":1,"taxable_paise":2232,"cgst_paise":134,"sgst_paise":134,"igst_paise":0,"round_off_paise":0,"total_paise":2500}"""))
+        val receipt = api.createReturn(Requests.returnSale("return-client-0001", "B1/26-27/0001", "line-1", 1, "test"))
+        assertEquals("B1/26-27/0001-R01", receipt.creditNoteNumber)
+        val request = server.takeRequest()
+        assertEquals("/v1/returns", request.path)
+        assertEquals("line-1", JSONObject(request.body.readUtf8()).getString("invoice_line_id"))
+    }
+
+    @Test fun doctorSearchEncodesQueryAndReadsRegistration() {
+        server.enqueue(MockResponse().setBody("""[{"id":"doc-1","name":"Priya","registration":"TN-MC-1234","specialty":"General"}]"""))
+        val doctors = api.doctors("Pri ya")
+        assertEquals("TN-MC-1234", doctors.single().registration)
+        val request = server.takeRequest()
+        assertEquals("/v1/doctors/search", request.requestUrl!!.encodedPath)
+        assertEquals("Pri ya", request.requestUrl!!.queryParameter("q"))
     }
 
     @Test fun customerSearchEncodesQueryAndReadsPoints() {
