@@ -30,3 +30,11 @@
 # Python bytecode from bundled tooling
 __pycache__/
 *.pyc
+
+# Local AI tooling and agent session state
+/.agents/
+/.claude/
+/.opencode/
+/.planning/
+/.unslop-anything/
+/skills-lock.json
