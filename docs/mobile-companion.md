@@ -98,11 +98,15 @@ master sends its `doctor_id`; the desktop snapshots the master name and
 registration and posts referral commission. Free-text prescriber details remain
 available when no master is selected.
 
-The phone generates a random device ID; the device name is editable. The bearer token is encrypted using an AES-GCM key held by Android Keystore, with ciphertext in private app preferences. App backup is disabled. Tokens and bill contents are never logged by the app. Unpairing erases the local credential and local bill pages; an administrator can revoke the paired device from desktop Mobile. A 401 retains bill work for pairing to the same desktop again. Pairing a different base URL, tenant or branch clears bill drafts/history to prevent sending previous pharmacy work to a new destination.
+The phone generates a random device ID; the device name is editable. The bearer token is encrypted using an AES-GCM key held by Android Keystore, with ciphertext in private app preferences. App backup is disabled. Tokens and bill contents are never logged by the app. Unpairing erases the local credential and local bill pages; an administrator can revoke the paired device from desktop Mobile. A 401 retains bill work for pairing to the same desktop again. Pairing a different base URL, tenant or branch clears bill drafts/upload history and any pending offline sale/return queue to prevent sending previous pharmacy work to a new destination.
 
-The listener is unencrypted, plain LAN HTTP. Phone-side returns and sales still
-require the paired desktop; there is no offline sale/return queue, Bluetooth
-printer path, or built-in TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+The listener is unencrypted, plain LAN HTTP. Phone-side sales and returns can be
+queued in private app storage when the desktop is unreachable or returns a
+server-side failure. The queue is capped at 50 writes, keeps the original
+`client_sale_id`/`client_return_id`, and is retried with **Sync pending
+sales/returns**; rejected items do not block later ones and can be discarded
+explicitly. There is no automatic background sync, Bluetooth printer path, or
+built-in TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
 
 ## Phone returns
 
