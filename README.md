@@ -55,7 +55,7 @@ crates/cloud        Reference cloud sync service and materialization
 Prerequisites: Windows 10/11 x64, Rust 1.85+ and the Visual Studio C++ build tools.
 
 ```powershell
-cargo run -p dzybills-desktop --offline
+cargo run -p dzybills-desktop
 ```
 
 On first run, complete pharmacy onboarding, create the tenant/branch/terminal identity, sign in and load the medicine catalogue.
@@ -83,6 +83,8 @@ The debug APK is written to `apps/mobile/app/build/outputs/apk/debug/app-debug.a
 The phone app never simulates a successful desktop write. Sales and returns can be queued when the desktop is unreachable, but sync is manual and server-authoritative pricing requires an earlier quote.
 
 ## Verification
+
+Run these after the first build has fetched dependencies:
 
 ```powershell
 cargo fmt --all -- --check
@@ -128,7 +130,7 @@ scripts/            Development helpers
 
 ## Status and boundaries
 
-The ten planned parity sets are implemented and functional. Remaining work is concentrated in external/hardware validation and production hardening:
+The ten planned parity sets have working implementations, with the boundaries below. Remaining work is concentrated in external/hardware validation and production hardening:
 
 - Physical ESC/POS, TSPL and ZPL printer validation.
 - Direct NIC/IRP authentication, encryption, CMS signing and portal acceptance.
