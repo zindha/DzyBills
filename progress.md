@@ -1,5 +1,12 @@
 # Progress log
 
+## 2026-12-11 (Screen force-close fixes)
+- Moved invoice/IRP/e-way panels off the tall GST screen into a separate
+  Invoice portals screen, removing Slint layout stack overflow.
+- Removed `vertical-stretch` from Reports tab cards to stop the same layout
+  recursion. All top-level screens and Masters sub-screens were click-tested
+  without process exit.
+
 ## 2026-12-10 (General backlog, bootstrap mirror)
 - Added a fail-safe, read-only bootstrap invoice mirror keyed by cloud event ID.
   It records accepted invoice headers and lines without touching live invoices,

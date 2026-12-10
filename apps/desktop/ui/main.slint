@@ -4050,6 +4050,7 @@ export component MainWindow inherits Window {
                     HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
                         Text { text: "Slab filter"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         gst-search := Entry { width: 220px; placeholder-text: "Filter GST slab"; }
+                        ActionButton { text: "Invoice portals"; clicked => { screen = 22; } }
                         Rectangle { horizontal-stretch: 1; background: transparent; }
                     }
                 }
@@ -4131,6 +4132,18 @@ export component MainWindow inherits Window {
                 }
             }
 
+        }
+
+        if screen == 22: VerticalBox {
+            padding: 0px;
+            spacing: 12px;
+            vertical-stretch: 1;
+            AdminPageHead {
+                title: "E-way bill";
+                caption: "Generate the local e-way JSON draft for a completed invoice.";
+                meta: "GST";
+            }
+            ActionButton { text: "Back to GST"; clicked => { screen = 4; } }
             Card {
                 VerticalLayout { padding: 16px; spacing: 8px; alignment: start;
                     EinvoicePanel {
@@ -5541,9 +5554,9 @@ export component MainWindow inherits Window {
                 report-search := Entry { placeholder-text: "Filter loaded rows · branch / GST type / HSN"; }
             }
 
-            if report-tab == 0: ReportSalesCard { vertical-stretch: 1; rows: branch-report-rows; loaded: report-loaded; row-matches(value) => { return matches-filter(value, report-search.text); } }
-            if report-tab == 1: ReportGstCard { vertical-stretch: 1; rows: report-gst-rows; loaded: report-loaded; row-matches(value) => { return matches-filter(value, report-search.text); } }
-            if report-tab == 2: ReportStockCard { vertical-stretch: 1; rows: branch-report-rows; loaded: report-loaded; row-matches(value) => { return matches-filter(value, report-search.text); } }
+            if report-tab == 0: ReportSalesCard { rows: branch-report-rows; loaded: report-loaded; row-matches(value) => { return matches-filter(value, report-search.text); } }
+            if report-tab == 1: ReportGstCard { rows: report-gst-rows; loaded: report-loaded; row-matches(value) => { return matches-filter(value, report-search.text); } }
+            if report-tab == 2: ReportStockCard { rows: branch-report-rows; loaded: report-loaded; row-matches(value) => { return matches-filter(value, report-search.text); } }
         }
 
         if screen == 11: VerticalBox {
