@@ -93,7 +93,7 @@ cargo test --workspace --offline
 cargo clippy -p dzybills-domain -p dzybills-storage -p dzybills-cloud -p dzybills-bridge --all-targets --offline -- -D warnings
 ```
 
-Current local result: **419 workspace tests passed**, 0 failed; Android **42 unit tests passed** and the debug APK assembles. Physical printer validation, real Android-device checkout and direct NIC/IRP certification still require hardware or external credentials.
+Current local result: **421 workspace tests passed**, 0 failed; Android **42 unit tests passed** and the debug APK assembles. Physical printer validation, real Android-device checkout and direct NIC/IRP certification still require hardware or external credentials.
 
 ## Documentation
 

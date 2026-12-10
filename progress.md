@@ -9,9 +9,11 @@
 - Boundaries: no ageing report or opening-balance import; offers/loyalty retain
   their documented fixed-rate/scope limits.
 - Remaining #10 scope: native captures for Customers/Billing credit, Offers/loyalty and Ledger; offer scope/thresholds and loyalty expiry/tiering are not implemented.
-- Credit returns allocate the invoice's loyalty discount proportionally and
-  reverse earned points; selection is re-found after payment refresh.
-- Gates: workspace **419 passed** (storage 156, desktop 60); fmt/clippy clean.
+- All customer returns with a customer now restore redeemed points and reverse
+  earned points proportionally, not only credit returns. Credit returns allocate
+  the invoice's loyalty discount proportionally; selection is re-found after
+  payment refresh.
+- Gates: workspace **421 passed** (storage 158, desktop 60); fmt/clippy clean.
 
 ## 2026-12-10 (Print media and UI cleanup)
 - Removed the live native-RAM badge and its background working-set sampler.
