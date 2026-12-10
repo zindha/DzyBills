@@ -417,7 +417,7 @@ component PrintPreview inherits Card {
     VerticalLayout { padding: 14px; spacing: 8px; alignment: start;
         Text { text: "Live receipt preview"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
         Text { text: "SAMPLE · not a sale or customer record"; color: ClinicalPalette.warning; font-size: Type.caption; wrap: word-wrap; }
-        Text { text: PrintUi.media == "a4" || PrintUi.media == "a3" ? "A4/A3 invoice document · HTML preview below" : PrintUi.paper-width + " characters · actual renderer output"; color: ClinicalPalette.muted; font-size: Type.caption; }
+        Text { text: PrintUi.media == "a4" || PrintUi.media == "a3" ? "Text content summary · the A4/A3 document with logo opens in the browser" : PrintUi.paper-width + " characters · actual renderer output"; color: ClinicalPalette.muted; font-size: Type.caption; }
         Rule { }
         Text { text: PrintUi.preview-text; color: ClinicalPalette.ink; font-family: Type.numeric; font-size: 11px; min-width: 0px; }
     }
@@ -430,7 +430,7 @@ component PrintSettingsPage inherits VerticalBox {
             Text { text: "Print settings"; color: ClinicalPalette.ink; font-size: Type.page; font-weight: 600; }
             Text { text: PrintUi.editable ? "Customize local customer receipts." : "Read only · an administrator can save changes."; color: ClinicalPalette.muted; font-size: Type.body; }
         }
-        ActionButton { text: "Test receipt"; enabled: PrintUi.loaded && ((PrintUi.media == "a4" || PrintUi.media == "a3") || PrintUi.output-mode != "text_file"); clicked => { PrintUi.test-print(); } }
+        ActionButton { text: "Test receipt"; enabled: PrintUi.loaded && (PrintUi.media != "thermal" || PrintUi.output-mode != "text_file"); clicked => { PrintUi.test-print(); } }
         ActionButton { text: "Test label"; enabled: PrintUi.loaded && PrintUi.output-mode != "text_file" && PrintUi.label-format != "svg"; clicked => { PrintUi.test-label(); } }
         ActionButton { text: "Reload"; clicked => { PrintUi.load(); } }
         ActionButton { text: "Save settings"; primary: true; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.save(); } }

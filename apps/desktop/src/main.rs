@@ -8613,8 +8613,10 @@ fn install_print_settings(
             }
             return;
         }
-        if settings.output == PrintOutput::TextFile {
-            ui.set_error("Choose Windows printer or Network printer before testing.".into());
+        if settings.output == PrintOutput::TextFile && settings.media == PrintMedia::Thermal {
+            ui.set_error(
+                "Choose Windows printer or Network printer before testing thermal output.".into(),
+            );
             return;
         }
         let rendered = if settings.media == PrintMedia::DotMatrix {
@@ -8622,6 +8624,22 @@ fn install_print_settings(
         } else {
             String::from_utf8_lossy(&render_receipt_escpos(&sample, &settings)).into_owned()
         };
+        if settings.output == PrintOutput::TextFile {
+            match write_file("receipts", "test-receipt.txt", &rendered)
+                .and_then(|path| open_path(&path).map(|()| path))
+            {
+                Ok(path) => ui.set_success(
+                    format!(
+                        "Test {} text saved to {} and opened.",
+                        settings.media.label(),
+                        path.display()
+                    )
+                    .into(),
+                ),
+                Err(message) => ui.set_error(format!("Test print failed: {message}").into()),
+            }
+            return;
+        }
         match printer::print_raw(&settings, rendered.as_bytes()) {
             Ok(target) => ui.set_success(
                 format!(

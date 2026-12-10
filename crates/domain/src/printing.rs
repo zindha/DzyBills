@@ -792,17 +792,29 @@ pub fn render_invoice_html(receipt: &Receipt, settings: &PrintSettings) -> Strin
     }
     let mut rows = String::new();
     for line in &receipt.lines {
+        let detail_cells = if settings.show_batch_expiry {
+            format!(
+                "<td>{}</td><td>{}</td>",
+                html_escape(&line.batch_number),
+                html_escape(&line.expiry)
+            )
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             rows,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+            "<tr><td>{}</td>{detail_cells}<td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
             html_escape(&line.name),
-            html_escape(&line.batch_number),
-            html_escape(&line.expiry),
             line.units,
             line.unit_price,
             line.total
         );
     }
+    let detail_headers = if settings.show_batch_expiry {
+        "<th>Batch</th><th>Expiry</th>"
+    } else {
+        ""
+    };
     let mut gst = String::new();
     if settings.show_gst_breakup {
         let _ = write!(
@@ -861,7 +873,7 @@ pub fn render_invoice_html(receipt: &Receipt, settings: &PrintSettings) -> Strin
          footer {{ margin-top: 24px; padding-top: 10px; border-top: 1px solid #ccc; font-size: 11px; color: #444; white-space: pre-wrap; }}\
          </style></head><body><div class=\"sheet\"><header>{logo}<div><h1>{name}</h1><div class=\"muted\">{address}</div>{gstin_line}</div></header>\
          <div class=\"meta\">{meta}</div>\
-         <table><thead><tr><th>Medicine</th><th>Batch</th><th>Expiry</th><th class=\"num\">Qty</th><th class=\"num\">Rate</th><th class=\"num\">Amount</th></tr></thead><tbody>{rows}</tbody></table>\
+         <table><thead><tr><th>Medicine</th>{detail_headers}<th class=\"num\">Qty</th><th class=\"num\">Rate</th><th class=\"num\">Amount</th></tr></thead><tbody>{rows}</tbody></table>\
          {gst}<footer>{footer}</footer></div></body></html>",
         title = html_escape(&format!("Invoice {}", receipt.invoice_number)),
         logo = logo,
@@ -872,6 +884,7 @@ pub fn render_invoice_html(receipt: &Receipt, settings: &PrintSettings) -> Strin
             .map(|value| format!("<div class=\"muted\">GSTIN {}</div>", html_escape(value)))
             .unwrap_or_default(),
         meta = meta,
+        detail_headers = detail_headers,
         rows = rows,
         gst = gst,
         footer = html_escape(&settings.footer_terms)
@@ -968,6 +981,28 @@ mod tests {
         assert!(html.contains("Dzy &lt;Pharmacy&gt;"));
         assert!(html.contains("B1P1/26-27/0001"));
         assert!(html.contains("Paracetamol 500"));
+    }
+
+    #[test]
+    fn invoice_html_honors_batch_visibility() {
+        let settings = PrintSettings {
+            media: PrintMedia::A4,
+            show_batch_expiry: false,
+            ..PrintSettings::default()
+        };
+        let html = render_invoice_html(&receipt(), &settings);
+        assert!(!html.contains("<th>Batch</th>"));
+        assert!(!html.contains("B-001"));
+        assert!(html.contains("Paracetamol 500"));
+    }
+
+    #[test]
+    fn old_saved_settings_default_new_media_fields() {
+        let settings: PrintSettings =
+            serde_json::from_str(r#"{"paper_width_chars":42,"copies":1}"#).unwrap();
+        assert_eq!(settings.media, PrintMedia::Thermal);
+        assert!(settings.logo_path.is_empty());
+        assert!(settings.validate().is_ok());
     }
 
     #[test]

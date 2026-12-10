@@ -7,7 +7,7 @@
   invoice with optional shop logo and open it for the browser print dialog.
 - Added shop logo path to print customization; A4/A3 test print opens a sample
   document. Inventory's Import medicines button now sits in a padded row.
-- Gates: workspace **414 passed**; domain printing tests 14; debug EXE rebuilt
+- Gates: workspace **416 passed**; domain printing tests 16; debug EXE rebuilt
   and login smoke-tested against the isolated test profile.
 
 ## 2026-12-10 (Post-parity backlog #9, transfer completion)
