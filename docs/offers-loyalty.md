@@ -78,6 +78,8 @@ free-only batch row, verifies header GST on the pre-loyalty total, and checks
 `total_paise + loyalty_discount_paise == grand_total`. Cloud SQLite/PostgreSQL
 schemas store the loyalty columns and per-line `free_units`.
 
+![Offers and schemes screen](ui/phase10-offers-loyalty.png)
+
 ## Verification boundary
 
 Storage tests cover percent application, buy-get stock deduction, loyalty

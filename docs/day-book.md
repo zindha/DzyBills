@@ -62,8 +62,8 @@ and drawer-count updates for that date. The UI also disables those actions.
 ## UI and API
 
 The day book, expense entry and cash reconciliation are part of **Ledger**
-(screen 3), below the daily totals. The screen has no separate native screenshot
-for this slice.
+(screen 3), below the daily totals. The day book, expenses and cash reconciliation share the
+Ledger screen; see the [native Ledger capture](ui/phase10-ledger.png).
 
 ```rust
 let entries = database.day_book(date, actor).await?;

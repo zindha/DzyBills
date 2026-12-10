@@ -8,7 +8,10 @@
   `has_more`; the Customers screen shows the ledger with Previous/Next.
 - Boundaries: no ageing report or opening-balance import; offers/loyalty retain
   their documented fixed-rate/scope limits.
-- Remaining #10 scope: native captures for Customers/Billing credit, Offers/loyalty and Ledger; offer scope/thresholds and loyalty expiry/tiering are not implemented.
+- Native captures for Billing credit, Offers/loyalty and Ledger landed under
+  `docs/ui/phase10-*.png`.
+- Remaining #10 scope: offer thresholds/coupons/categories and loyalty
+  expiry/tiering need explicit product rules; they were not invented.
 - All customer returns with a customer now restore redeemed points and reverse
   earned points proportionally, not only credit returns. Credit returns allocate
   the invoice's loyalty discount proportionally; selection is re-found after

@@ -112,6 +112,8 @@ deactivation filtering, search by name and phone, credit-invoice posting,
 payment reduction, rejection of zero payments, unknown-customer statements, and
 the guarantee that a cash invoice creates no ledger entry.
 
+![Billing credit and customer selection](ui/phase10-billing-credit.png)
+
 ## Known limits
 
 - Credit returns post a distinct `credit_return` ledger entry and allocate the
