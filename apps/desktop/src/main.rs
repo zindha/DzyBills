@@ -8119,6 +8119,71 @@ fn install_backup(
     });
 
     let weak = window.as_weak();
+    let root = data_root.clone();
+    window.on_backup_export_key(move |path| {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            window.set_backup_error("Administrator permission is required.".into());
+            return;
+        }
+        match backup::export_recovery_key(&root, &path) {
+            Ok(path) => {
+                window.set_backup_error("".into());
+                window.set_backup_status(
+                    format!(
+                        "Recovery key exported to {}. Store it offline, separately from backups.",
+                        path.display()
+                    )
+                    .into(),
+                );
+            }
+            Err(message) => window.set_backup_error(message.into()),
+        }
+    });
+
+    let weak = window.as_weak();
+    let root = data_root.clone();
+    window.on_backup_import_key(move |path| {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            window.set_backup_error("Administrator permission is required.".into());
+            return;
+        }
+        match backup::import_recovery_key(&root, &path) {
+            Ok(()) => {
+                window.set_backup_error("".into());
+                window.set_backup_status("Recovery key imported for this Windows account.".into());
+            }
+            Err(message) => window.set_backup_error(message.into()),
+        }
+    });
+
+    let weak = window.as_weak();
+    let root = data_root.clone();
+    window.on_backup_save_settings(move |schedule, retention, offsite, encrypt| {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            window.set_backup_error("Administrator permission is required.".into());
+            return;
+        }
+        let _ = (schedule, retention, offsite, encrypt);
+        let settings = match backup_settings_from_form(&window) {
+            Ok(settings) => settings,
+            Err(message) => {
+                window.set_backup_error(message.into());
+                return;
+            }
+        };
+        match backup::save_settings(&root, &settings) {
+            Ok(()) => {
+                window.set_backup_error("".into());
+                window.set_backup_status("Backup settings saved.".into());
+            }
+            Err(message) => window.set_backup_error(message.into()),
+        }
+    });
+
+    let weak = window.as_weak();
     let db = Arc::clone(database);
     let rt = Arc::clone(runtime);
     let root = data_root.clone();

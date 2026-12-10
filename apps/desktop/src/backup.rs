@@ -100,6 +100,22 @@ pub(crate) fn create_backup(
     runtime: &Runtime,
     data_root: &Path,
 ) -> Result<PathBuf, String> {
+    create_backup_with_settings(database, runtime, data_root, &BackupSettings::default())
+}
+
+/// Writes a snapshot with the configured encryption, retention and off-site copy.
+pub(crate) fn create_backup_with_settings(
+    database: &Database,
+    runtime: &Runtime,
+    data_root: &Path,
+    settings: &BackupSettings,
+) -> Result<PathBuf, String> {
+    settings.validate()?;
+    if settings.encrypt && !data_root.join("backup-recovery-exported").exists() {
+        return Err(
+            "Export the backup recovery key before writing an encrypted backup.".to_owned(),
+        );
+    }
     let backups = data_root.join("backups");
     std::fs::create_dir_all(&backups)
         .map_err(|error| format!("Could not create the backup folder: {error}"))?;
@@ -168,6 +184,169 @@ pub(crate) fn create_backup(
     Ok(folder)
 }
 
+fn load_or_create_key(data_root: &Path) -> Result<[u8; 32], String> {
+    crate::backup_crypto::load_or_create_key(data_root)
+}
+
+/// Exports the DPAPI-protected backup key as a portable recovery file.
+pub(crate) fn export_recovery_key(data_root: &Path, target: &str) -> Result<PathBuf, String> {
+    let target = PathBuf::from(target.trim());
+    if target.as_os_str().is_empty() {
+        return Err("Choose a recovery-key file path.".to_owned());
+    }
+    let root = std::fs::canonicalize(data_root)
+        .map_err(|error| format!("Could not resolve the data folder: {error}"))?;
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let parent = std::fs::canonicalize(parent)
+        .map_err(|error| format!("Could not resolve the recovery-key folder: {error}"))?;
+    let resolved = parent.join(
+        target
+            .file_name()
+            .ok_or_else(|| "Choose a recovery-key file path.".to_owned())?,
+    );
+    if resolved.starts_with(&root) {
+        return Err(
+            "Store the recovery key outside the DzyBills data and backup folders.".to_owned(),
+        );
+    }
+    let key = load_or_create_key(data_root)?;
+    let encoded = base64_encode(&key);
+    let contents = format!(
+        "DzyBills backup recovery key\nKeep this file offline and separate from backups.\n{encoded}\n"
+    );
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&resolved)
+        .map_err(|error| format!("Could not create a new recovery-key file: {error}"))?;
+    std::io::Write::write_all(&mut file, contents.as_bytes())
+        .map_err(|error| format!("Could not write the recovery key: {error}"))?;
+    std::fs::write(data_root.join("backup-recovery-exported"), b"exported")
+        .map_err(|error| format!("Could not record the recovery-key export: {error}"))?;
+    Ok(resolved)
+}
+
+/// Restores the DPAPI-protected backup key from an exported recovery file.
+pub(crate) fn import_recovery_key(data_root: &Path, source: &str) -> Result<(), String> {
+    let raw = std::fs::read_to_string(source.trim())
+        .map_err(|error| format!("Could not read the recovery key: {error}"))?;
+    let encoded = raw
+        .lines()
+        .find(|line| line.trim().len() == 44)
+        .map(str::trim)
+        .ok_or_else(|| "Recovery file does not contain a key.".to_owned())?;
+    let key =
+        base64_decode(encoded).ok_or_else(|| "Recovery key is not valid base64.".to_owned())?;
+    if key.len() != 32 {
+        return Err("Recovery key has an invalid length.".to_owned());
+    }
+    let protected = crate::backup_crypto::protect_key(&key)?;
+    std::fs::write(data_root.join("backup-key.bin"), protected)
+        .map_err(|error| format!("Could not install the recovery key: {error}"))?;
+    std::fs::write(data_root.join("backup-recovery-exported"), b"exported")
+        .map_err(|error| format!("Could not record the recovery-key import: {error}"))?;
+    Ok(())
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let value = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(TABLE[((value >> 18) & 63) as usize] as char);
+        out.push(TABLE[((value >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((value >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(value & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut buffer = 0_u32;
+    let mut bits = 0_u8;
+    let mut out = Vec::new();
+    for byte in text.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buffer >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn prune(root: &Path, retention: u32) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_dir()
+                && (path.join("dzybills.sqlite").is_file()
+                    || path.join("dzybills.sqlite.enc").is_file())
+        })
+        .collect();
+    folders.sort();
+    let keep = usize::try_from(retention).unwrap_or(7).max(1);
+    while folders.len() > keep {
+        let oldest = folders.remove(0);
+        let _ = std::fs::remove_dir_all(oldest);
+    }
+}
+
+/// Creates a scheduled backup when one is due.
+pub(crate) fn run_scheduled_backup(
+    database: &Database,
+    runtime: &Runtime,
+    data_root: &Path,
+) -> Result<Option<PathBuf>, String> {
+    if pending_restore(data_root).is_some() {
+        return Ok(None);
+    }
+    let settings = read_settings(data_root);
+    let interval_hours = match settings.schedule.as_str() {
+        "daily" => 24,
+        "weekly" => 24 * 7,
+        _ => return Ok(None),
+    };
+    if let Some(latest) = latest_backup(data_root) {
+        let raw = std::fs::read_to_string(latest.join("backup.json")).unwrap_or_default();
+        if let Ok(manifest) = serde_json::from_str::<BackupManifest>(&raw) {
+            if let Ok(created) = DateTime::parse_from_rfc3339(&manifest.created_at) {
+                let elapsed = Local::now().signed_duration_since(created.with_timezone(&Local));
+                if elapsed.num_hours() < interval_hours {
+                    return Ok(None);
+                }
+            }
+        }
+    }
+    create_backup_with_settings(database, runtime, data_root, &settings).map(Some)
+}
+
 /// Validates a folder or database file and stages it for the next start.
 pub(crate) fn stage_restore(
     runtime: &Runtime,
@@ -195,20 +374,16 @@ pub(crate) fn stage_restore(
             source_db.display()
         ));
     }
-    let live = data_root.join("dzybills.sqlite");
-    if same_path(&source_db, &live) {
-        return Err(
-            "This is the live database, not a snapshot. Use Back up now, then restore that backup folder."
-                .to_owned(),
-        );
-    }
-    for suffix in ["-wal", "-shm"] {
-        let sidecar = sidecar(&source_db, suffix);
-        if sidecar.exists() {
-            return Err(format!(
-                "This backup has an active {} file. Use Back up now so the snapshot includes every committed transaction.",
-                sidecar.display()
-            ));
+    let encrypted = source_db
+        .extension()
+        .is_some_and(|extension| extension == "enc");
+    if !encrypted {
+        let live = data_root.join("dzybills.sqlite");
+        if same_path(&source_db, &live) {
+            return Err(
+                "This is the live database, not a snapshot. Use Back up now, then restore that backup folder."
+                    .to_owned(),
+            );
         }
         for suffix in ["-wal", "-shm"] {
             let sidecar = sidecar(&source_db, suffix);
@@ -446,6 +621,88 @@ mod tests {
             stage_restore(&runtime, &copy.display().to_string(), &data_root, schema).unwrap_err();
         assert!(error.contains("active"), "{error}");
         runtime.block_on(live.pool().close());
+    }
+
+    #[test]
+    fn scheduled_backup_copies_offsite_and_prunes_older_backups() {
+        let runtime = Runtime::new().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.sqlite");
+        let source = runtime.block_on(Database::connect(&source_path)).unwrap();
+        runtime
+            .block_on(source.onboard(&onboarding("Scheduled Pharmacy")))
+            .unwrap();
+        let offsite = directory.path().join("offsite");
+        let settings = BackupSettings {
+            schedule: "daily".to_owned(),
+            retention: 1,
+            offsite: offsite.display().to_string(),
+            encrypt: false,
+        };
+        save_settings(directory.path(), &settings).unwrap();
+        let first = run_scheduled_backup(&source, &runtime, directory.path())
+            .unwrap()
+            .expect("first scheduled backup");
+        assert!(first.join("dzybills.sqlite").is_file());
+        assert!(
+            run_scheduled_backup(&source, &runtime, directory.path())
+                .unwrap()
+                .is_none()
+        );
+        let second =
+            create_backup_with_settings(&source, &runtime, directory.path(), &settings).unwrap();
+        assert!(second.is_dir());
+        let backups = std::fs::read_dir(directory.path().join("backups"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().join("backup.json").is_file())
+            .count();
+        let offsite_folders = std::fs::read_dir(&offsite)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().join("backup.json").is_file())
+            .count();
+        assert_eq!(backups, 1);
+        assert_eq!(offsite_folders, 1);
+        runtime.block_on(source.pool().close());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn encrypted_backup_round_trips_and_never_leaves_plaintext() {
+        let runtime = Runtime::new().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.sqlite");
+        let source = runtime.block_on(Database::connect(&source_path)).unwrap();
+        runtime
+            .block_on(source.onboard(&onboarding("Encrypted Pharmacy")))
+            .unwrap();
+        let settings = BackupSettings {
+            schedule: "manual".to_owned(),
+            retention: 2,
+            offsite: String::new(),
+            encrypt: true,
+        };
+        let recovery_dir = tempfile::tempdir().unwrap();
+        let recovery = recovery_dir.path().join("recovery-key.txt");
+        export_recovery_key(directory.path(), &recovery.display().to_string()).unwrap();
+        let backup =
+            create_backup_with_settings(&source, &runtime, directory.path(), &settings).unwrap();
+        assert!(!backup.join("dzybills.sqlite").exists());
+        assert!(backup.join("dzybills.sqlite.enc").is_file());
+        std::fs::remove_file(directory.path().join("backup-key.bin")).unwrap();
+        import_recovery_key(directory.path(), &recovery.display().to_string()).unwrap();
+        let schema = runtime.block_on(source.schema_version()).unwrap();
+        let marker = stage_restore(
+            &runtime,
+            &backup.display().to_string(),
+            directory.path(),
+            schema,
+        )
+        .unwrap();
+        assert_eq!(marker.tenant_name.as_deref(), Some("Encrypted Pharmacy"));
+        assert!(directory.path().join("restore/dzybills.sqlite").is_file());
+        runtime.block_on(source.pool().close());
     }
 
     #[test]
