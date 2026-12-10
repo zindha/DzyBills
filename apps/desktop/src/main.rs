@@ -3658,6 +3658,14 @@ fn main() -> Result<()> {
     });
 
     let weak_window = window.as_weak();
+    window.on_clear_customer_statement(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        clear_customer_statement(&window);
+    });
+
+    let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
     let callback_branches = Rc::clone(&branches);
@@ -4347,6 +4355,7 @@ fn main() -> Result<()> {
                     window.set_error_message("".into());
                     window.set_customer_notice("Customer saved.".into());
                     window.set_customer_selection(-1);
+                    clear_customer_statement(&window);
                     window.set_customer_name_input("".into());
                     window.set_customer_phone_input("".into());
                     window.set_customer_address_input("".into());
@@ -4412,6 +4421,13 @@ fn main() -> Result<()> {
                     &callback_customers,
                 ) {
                     window.set_error_message(message.into());
+                }
+                if let Some(index) = callback_customers
+                    .borrow()
+                    .iter()
+                    .position(|row| row.customer_id == customer.customer_id)
+                {
+                    window.set_customer_selection(i32::try_from(index).unwrap_or(-1));
                 }
                 let _ = load_customer_statement(
                     &window,
@@ -7255,6 +7271,15 @@ fn branch_view(branch: &BranchRecord, active: &ActiveBranch) -> BranchView {
         active: branch.id == active.branch_id,
     }
 }
+fn clear_customer_statement(window: &MainWindow) {
+    window.set_customer_ledger(ModelRc::new(VecModel::from(
+        Vec::<CustomerLedgerView>::new(),
+    )));
+    window.set_customer_ledger_label("Select an account.".into());
+    window.set_customer_ledger_page(0);
+    window.set_customer_ledger_has_more(false);
+}
+
 fn load_customer_statement(
     window: &MainWindow,
     database: &Database,

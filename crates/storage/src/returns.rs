@@ -210,7 +210,8 @@ impl Database {
             "SELECT l.invoice_id, l.medicine_id, l.batch_id, l.medicine_name, l.units,
                     l.free_units, l.unit_price_paise, l.gst_rate, i.invoice_number, l.discount_bp,
                     l.line_total_paise, l.igst_paise, i.discount_paise AS invoice_discount_paise,
-                    i.customer_id, i.payment_mode,
+                    i.customer_id, i.payment_mode, i.total_paise,
+                    i.loyalty_discount_paise, i.loyalty_points_earned,
                     COALESCE((SELECT SUM(sr.total_paise) FROM sales_returns sr
                               WHERE sr.invoice_id = i.id), 0) AS refunded_paise,
                     COALESCE((SELECT SUM(rl.line_total_paise) FROM sales_return_lines rl
@@ -350,26 +351,72 @@ impl Database {
 
         let customer_id: Option<String> = row.try_get("customer_id")?;
         let payment_mode: String = row.try_get("payment_mode")?;
+        let loyalty_discount: i64 = row.try_get("loyalty_discount_paise")?;
+        let invoice_total: i64 = row.try_get("total_paise")?;
+        let points_earned: i64 = row.try_get("loyalty_points_earned")?;
         if payment_mode == "credit"
-            && totals.grand_total.paise() > 0
             && let Some(customer_id) = customer_id
         {
-            sqlx::query(
-                "INSERT INTO customer_ledger_entries
-                    (id, tenant_id, branch_id, customer_id, kind, amount_paise,
-                     invoice_id, note, created_by_user_id, created_at)
-                 VALUES (?, ?, ?, ?, 'credit_return', ?, NULL, ?, ?, ?)",
-            )
-            .bind(Uuid::new_v4().to_string())
-            .bind(&context.tenant_id)
-            .bind(&context.branch_id)
-            .bind(&customer_id)
-            .bind(totals.grand_total.paise())
-            .bind(format!("Credit note {credit_note_number}"))
-            .bind(actor_user_id)
-            .bind(now)
-            .execute(&mut *transaction)
-            .await?;
+            let prior_net: i64 = row.try_get("returned_net_paise")?;
+            let current_net = totals.total.paise();
+            let pre_loyalty = invoice_total.saturating_add(loyalty_discount);
+            let credited = |net: i64| -> i64 {
+                if loyalty_discount == 0 || pre_loyalty <= 0 {
+                    return net;
+                }
+                let loyalty =
+                    (i128::from(loyalty_discount) * i128::from(net) + i128::from(pre_loyalty) - 1)
+                        / i128::from(pre_loyalty);
+                net.saturating_sub(i64::try_from(loyalty).unwrap_or(net))
+            };
+            let target = credited(prior_net.saturating_add(current_net));
+            let already = credited(prior_net);
+            let ledger_amount = target.saturating_sub(already).max(0);
+            if ledger_amount > 0 {
+                sqlx::query(
+                    "INSERT INTO customer_ledger_entries
+                        (id, tenant_id, branch_id, customer_id, kind, amount_paise,
+                         invoice_id, note, created_by_user_id, created_at)
+                     VALUES (?, ?, ?, ?, 'credit_return', ?, NULL, ?, ?, ?)",
+                )
+                .bind(Uuid::new_v4().to_string())
+                .bind(&context.tenant_id)
+                .bind(&context.branch_id)
+                .bind(&customer_id)
+                .bind(ledger_amount)
+                .bind(format!("Credit note {credit_note_number}"))
+                .bind(actor_user_id)
+                .bind(now)
+                .execute(&mut *transaction)
+                .await?;
+            }
+            if points_earned > 0 && pre_loyalty > 0 {
+                let prior_points =
+                    i128::from(points_earned) * i128::from(prior_net) / i128::from(pre_loyalty);
+                let target_points = i128::from(points_earned)
+                    * i128::from(prior_net.saturating_add(current_net))
+                    / i128::from(pre_loyalty);
+                let reversed =
+                    i64::try_from(target_points.saturating_sub(prior_points)).unwrap_or(0);
+                if reversed > 0 {
+                    sqlx::query(
+                        "INSERT INTO loyalty_entries
+                            (id, tenant_id, branch_id, customer_id, invoice_id,
+                             points_delta, note, created_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    )
+                    .bind(Uuid::new_v4().to_string())
+                    .bind(&context.tenant_id)
+                    .bind(&context.branch_id)
+                    .bind(&customer_id)
+                    .bind(&invoice_id)
+                    .bind(-reversed)
+                    .bind(format!("Return {credit_note_number}"))
+                    .bind(now)
+                    .execute(&mut *transaction)
+                    .await?;
+                }
+            }
         }
 
         sqlx::query(
@@ -824,6 +871,78 @@ mod tests {
             entry.reference == "Account payment"
                 && entry.party.as_deref() == Some("Credit Customer")
         }));
+    }
+
+    #[tokio::test]
+    async fn a_credit_return_allocates_loyalty_and_reverses_earned_points() {
+        let (_directory, database, medicine_id) = billed_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Loyalty Credit".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: None,
+                kind: CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let (tenant_id, branch_id): (String, String) =
+            sqlx::query_as("SELECT tenant_id, branch_id FROM customers WHERE id = ?")
+                .bind(&customer_id)
+                .fetch_one(database.pool())
+                .await
+                .unwrap();
+        sqlx::query(
+            "INSERT INTO loyalty_entries
+                (id, tenant_id, branch_id, customer_id, invoice_id, points_delta, note, created_at)
+             VALUES ('opening-credit-points', ?, ?, ?, NULL, 100, 'Opening points', 1)",
+        )
+        .bind(&tenant_id)
+        .bind(&branch_id)
+        .bind(&customer_id)
+        .execute(database.pool())
+        .await
+        .unwrap();
+        let mut draft = bill(&medicine_id, 3);
+        draft.customer_id = Some(customer_id.clone());
+        draft.payment_mode = PaymentMode::Credit;
+        let invoice = database
+            .create_invoice_with_loyalty(&draft, 100, None)
+            .await
+            .unwrap();
+        let before = database.customer_statement(&customer_id).await.unwrap();
+        let line = database
+            .invoice_by_number(&invoice.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap()
+            .lines
+            .remove(0);
+        let returned = database
+            .create_sales_return(
+                &invoice.invoice.invoice_number,
+                &line.id,
+                1,
+                Some("Loyalty return"),
+                None,
+            )
+            .await
+            .unwrap();
+        let after = database.customer_statement(&customer_id).await.unwrap();
+        let reduction = before.outstanding.paise() - after.outstanding.paise();
+        assert!(reduction > 0);
+        assert!(reduction < returned.total.paise());
+        assert!(
+            database
+                .customer_loyalty_points(&customer_id, None)
+                .await
+                .unwrap()
+                < 100
+        );
     }
 
     #[tokio::test]

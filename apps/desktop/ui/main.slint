@@ -1913,6 +1913,7 @@ export component MainWindow inherits Window {
     callback load-customer-statement(int);
     callback prev-customer-statement();
     callback next-customer-statement();
+    callback clear-customer-statement();
     callback save-customer(string, string, string, string, int, string, string, string);
     callback recalculate-bill();
     callback record-customer-payment(string, string);
@@ -5086,6 +5087,7 @@ export component MainWindow inherits Window {
                                     customer-payment-amount = "";
                                     customer-payment-note = "";
                                     customer-notice = "";
+                                    clear-customer-statement();
                                 }
                             }
                         }

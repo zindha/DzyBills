@@ -114,9 +114,10 @@ the guarantee that a cash invoice creates no ledger entry.
 
 ## Known limits
 
-- Credit returns post a distinct `credit_return` ledger entry for the credit-note
-  total, so udhaar reduces without appearing as an account payment in the day
-  book.
+- Credit returns post a distinct `credit_return` ledger entry, allocate the
+  invoice's loyalty redemption proportionally, and reverse earned points
+  proportionally. Udhaar reduces without appearing as an account payment in the
+  day book.
 - No opening-balance import for shops migrating from Localwell or ShopAid.
 - No ageing report (0–30 / 31–60 / 61+ days).
 - Statements page in 100-entry blocks in the customer screen; there is no
