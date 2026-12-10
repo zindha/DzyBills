@@ -1834,6 +1834,7 @@ export component MainWindow inherits Window {
     callback receive-transfer();
     callback receive-transfer-partial(string);
     callback export-transfer-document();
+    callback export-transit-valuation();
     callback cancel-transfer();
     callback return-stock(int, string, string, string);
     callback find-barcode(string);
@@ -2976,6 +2977,7 @@ export component MainWindow inherits Window {
                                     enabled: transfer-selection >= 0 && transfer-selection < stock-transfers.length;
                                     clicked => { export-transfer-document(); }
                                 }
+                                ActionButton { text: "Export in-transit"; clicked => { export-transit-valuation(); } }
                                 ActionButton {
                                     text: "Cancel in transit";
                                     horizontal-stretch: 1;
@@ -4999,7 +5001,7 @@ export component MainWindow inherits Window {
                                 GridCell { text: "Reference"; strong: true; horizontal-stretch: 1; }
                                 GridCell { text: "Date"; strong: true; numeric: true; width: 84px; }
                             } }
-                            if customer-ledger.length == 0: ReportEmpty { text: "Select an account to load its credit ledger."; }
+                            if customer-ledger.length == 0: ReportEmpty { text: customer-ledger-label == "Select an account." ? "Select an account to load its credit ledger." : "No ledger entries for this account."; }
                             for row in customer-ledger: HorizontalLayout { height: 28px; spacing: 0px;
                                 GridCell { text: row.kind; width: 100px; }
                                 GridCell { text: row.amount; numeric: true; align-right: true; width: 100px; }

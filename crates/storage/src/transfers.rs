@@ -95,7 +95,75 @@ pub struct StockTransferItem {
     pub remaining_units: i64,
 }
 
+/// Tenant-wide valuation of a transfer still in transit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InTransitTransferValuation {
+    /// Source transfer number.
+    pub transfer_number: String,
+    /// Sending branch name.
+    pub from_branch_name: String,
+    /// Receiving branch name.
+    pub to_branch_name: String,
+    /// Send timestamp in Unix seconds.
+    pub created_at: i64,
+    /// Total units.
+    pub units: i64,
+    /// Cost value in paise.
+    pub cost_value_paise: i64,
+    /// GST value in paise.
+    pub gst_value_paise: i64,
+    /// MRP value in paise.
+    pub mrp_value_paise: i64,
+}
+
 impl Database {
+    /// Lists every in-transit transfer in the tenant with cost/GST/MRP value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::Forbidden`] without report access or a database error.
+    pub async fn in_transit_transfer_valuation(
+        &self,
+        actor_user_id: Option<&str>,
+    ) -> Result<Vec<InTransitTransferValuation>, StorageError> {
+        self.require_permission(actor_user_id, Permission::ViewReports)
+            .await?;
+        let context = self.branch_context().await?;
+        let rows = sqlx::query(
+            "SELECT t.transfer_number, fb.name AS from_name, tb.name AS to_name,
+                    t.created_at,
+                    COALESCE(SUM(l.units - l.received_units), 0) AS units,
+                    COALESCE(SUM((l.units - l.received_units) * l.cost_per_unit_paise), 0) AS cost_value,
+                    COALESCE(SUM(((l.units - l.received_units) * l.cost_per_unit_paise * l.gst_rate) / 100), 0) AS gst_value,
+                    COALESCE(SUM((l.units - l.received_units) * l.mrp_per_unit_paise), 0) AS mrp_value
+             FROM stock_transfers t
+             JOIN branches fb ON fb.id = t.from_branch_id
+             JOIN branches tb ON tb.id = t.to_branch_id
+             JOIN stock_transfer_lines l ON l.stock_transfer_id = t.id
+             WHERE t.tenant_id = ? AND t.status = 'in_transit'
+             GROUP BY t.id, t.transfer_number, fb.name, tb.name, t.created_at
+             HAVING units > 0
+             ORDER BY t.created_at, t.transfer_number",
+        )
+        .bind(&context.tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(InTransitTransferValuation {
+                    transfer_number: row.try_get("transfer_number")?,
+                    from_branch_name: row.try_get("from_name")?,
+                    to_branch_name: row.try_get("to_name")?,
+                    created_at: row.try_get("created_at")?,
+                    units: row.try_get("units")?,
+                    cost_value_paise: row.try_get("cost_value")?,
+                    gst_value_paise: row.try_get("gst_value")?,
+                    mrp_value_paise: row.try_get("mrp_value")?,
+                })
+            })
+            .collect()
+    }
+
     /// Sends stock from the active branch and deducts the selected lots.
     ///
     /// # Errors
@@ -1260,6 +1328,39 @@ mod tests {
             .find(|medicine| medicine.name == "Barcode copy")
             .unwrap();
         assert_eq!(barcoded.units_on_hand, 3);
+    }
+
+    #[tokio::test]
+    async fn in_transit_valuation_lists_tenant_open_transfers() {
+        let (_directory, database, medicine_id, branch_id) = configured().await;
+        let mut draft = request(&branch_id, 4);
+        draft.lines[0].medicine_id = medicine_id;
+        database.send_stock_transfer(&draft, None).await.unwrap();
+        let rows = database.in_transit_transfer_valuation(None).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].units, 4);
+        assert_eq!(rows[0].cost_value_paise, 400);
+        assert_eq!(rows[0].gst_value_paise, 48);
+        assert_eq!(rows[0].mrp_value_paise, 800);
+        let transfer_id = database.stock_transfers().await.unwrap()[0].id.clone();
+        database
+            .switch_branch(&branch_id, None, None)
+            .await
+            .unwrap();
+        let line = database
+            .stock_transfer_items(&transfer_id)
+            .await
+            .unwrap()
+            .remove(0);
+        database
+            .receive_stock_transfer_quantities(&transfer_id, &[(line.id, 2)], None)
+            .await
+            .unwrap();
+        let rows = database.in_transit_transfer_valuation(None).await.unwrap();
+        assert_eq!(rows[0].units, 2);
+        assert_eq!(rows[0].cost_value_paise, 200);
+        assert_eq!(rows[0].gst_value_paise, 24);
+        assert_eq!(rows[0].mrp_value_paise, 400);
     }
 
     #[tokio::test]

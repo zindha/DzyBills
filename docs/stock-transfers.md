@@ -60,7 +60,10 @@ to one inventory row.
 ## Boundaries
 
 - The transfer document is a working JSON draft, not a NIC e-way submission.
-- No cross-branch in-transit stock valuation report yet.
+- **Export in-transit** writes a tenant-wide CSV of open transfers using the
+  remaining units, cost, GST and MRP; partially received transfers value only
+  their unreceived remainder.
+- Not a NIC e-way portal submission; that remains GSP/external.
 - Expired lots cannot be sent (FEFO excludes them) and cannot be received if
   they expire while in transit; the source may cancel them back.
 - Reception creates a missing destination master; it does not merge differently

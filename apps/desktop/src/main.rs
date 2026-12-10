@@ -1118,6 +1118,55 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_export_transit_valuation(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        match callback_runtime.block_on(
+            callback_database.in_transit_transfer_valuation(callback_user.borrow().as_deref()),
+        ) {
+            Ok(rows) => {
+                let mut csv = String::from("Transfer,From,To,Sent,Units,Cost,GST,MRP\n");
+                for row in rows {
+                    let amount = |paise: i64| format!("{}.{:02}", paise / 100, paise % 100);
+                    csv.push_str(&format!(
+                        "{},{},{},{},{},{},{},{}\n",
+                        row.transfer_number,
+                        row.from_branch_name.replace(',', " "),
+                        row.to_branch_name.replace(',', " "),
+                        row.created_at,
+                        row.units,
+                        amount(row.cost_value_paise),
+                        amount(row.gst_value_paise),
+                        amount(row.mrp_value_paise)
+                    ));
+                }
+                match write_file("exports", "in-transit-valuation.csv", &csv)
+                    .and_then(|path| open_path(&path).map(|()| path))
+                {
+                    Ok(path) => {
+                        window.set_transfer_notice(
+                            format!("In-transit valuation saved to {}.", path.display()).into(),
+                        );
+                        window.set_transfer_error("".into());
+                    }
+                    Err(message) => {
+                        window.set_transfer_notice(message.into());
+                        window.set_transfer_error("1".into());
+                    }
+                }
+            }
+            Err(error) => {
+                window.set_transfer_notice(error.to_string().into());
+                window.set_transfer_error("1".into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
     let callback_transfers = Rc::clone(&stock_transfers);
     window.on_export_transfer_document(move || {
         let Some(window) = weak_window.upgrade() else {

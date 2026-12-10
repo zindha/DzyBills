@@ -70,7 +70,9 @@ pub use reports::reports_csv;
 pub use returns::{InvoiceDetail, InvoiceDetailLine, SalesReturnRecord};
 pub use statutory::Gstr9cInput;
 pub use sync::{LoopbackTransport, RemoteApplyOutcome, SyncTransport};
-pub use transfers::{StockTransferItem, StockTransferRecord, TransferDirection};
+pub use transfers::{
+    InTransitTransferValuation, StockTransferItem, StockTransferRecord, TransferDirection,
+};
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};

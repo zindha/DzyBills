@@ -1,5 +1,12 @@
 # Progress log
 
+## 2026-12-10 (Backlog #9/#10 remaining slices)
+- Added a tenant-wide in-transit stock valuation report with remaining units,
+  cost, GST and MRP, plus CSV export from Transfers.
+- Captured the Customers screen and documented it; selected-customer loyalty
+  panel and offer/loyalty policy rules remain.
+- Gates: storage valuation test pass; workspace count updated after full run.
+
 ## 2026-12-10 (Post-parity backlog #7, automatic queue sync)
 - The Android queue now retries on app start when the desktop is reachable and
   when Android reports a newly available network, in addition to the manual

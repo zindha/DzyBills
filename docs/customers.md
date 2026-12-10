@@ -114,6 +114,8 @@ the guarantee that a cash invoice creates no ledger entry.
 
 ![Billing credit and customer selection](ui/phase10-billing-credit.png)
 
+![Customers screen with account statement](ui/phase10-customers.png)
+
 ## Known limits
 
 - Credit returns post a distinct `credit_return` ledger entry and allocate the
