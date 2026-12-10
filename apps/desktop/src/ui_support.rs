@@ -99,10 +99,9 @@ pub(super) fn parse_print_settings(
     width: &str,
     copies: &str,
 ) -> Result<dzybills_domain::PrintSettings, String> {
-    settings.paper_width_chars = width
-        .trim()
-        .parse::<u16>()
-        .map_err(|_| "Paper width must be 32, 42, or 58 characters.".to_owned())?;
+    settings.paper_width_chars = width.trim().parse::<u16>().map_err(|_| {
+        "Paper width must be 32/42/58 for thermal or 80/132 for dot matrix.".to_owned()
+    })?;
     settings.copies = copies
         .trim()
         .parse::<u8>()
@@ -1299,7 +1298,7 @@ use std::{
 
 use dzybills_domain::{
     BusinessDate, CashBalance, DrugSchedule, MedicineDraft, Money, PackConfiguration,
-    PurchaseBillDraft, PurchaseBillLineDraft, UiLanguage, cash_balance, native_memory_label,
+    PurchaseBillDraft, PurchaseBillLineDraft, UiLanguage, cash_balance,
 };
 use dzybills_storage::{
     CatalogMedicine, CatalogStatus, Database, MedicineRecord, PurchaseBillRecord, SeedReport,
@@ -1344,7 +1343,6 @@ pub(super) fn install(
         update_cash_change(&window, &text);
     });
 
-    window.set_memory_label(native_memory_label(working_set_bytes()).into());
     update_counter_clock(window);
     let weak = window.as_weak();
     let timer = slint::Timer::default();
@@ -1353,7 +1351,6 @@ pub(super) fn install(
         Duration::from_secs(3),
         move || {
             if let Some(window) = weak.upgrade() {
-                window.set_memory_label(native_memory_label(working_set_bytes()).into());
                 update_counter_clock(&window);
             }
         },
@@ -1388,38 +1385,6 @@ fn update_cash_change(window: &MainWindow, text: &str) {
     };
     window.set_cash_change(label.into());
     window.set_cash_warning(warning);
-}
-
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Windows exposes process working-set counters through a C API"
-)]
-fn working_set_bytes() -> Option<u64> {
-    use windows_sys::Win32::System::{
-        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-        Threading::GetCurrentProcess,
-    };
-    let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS>()).ok()?;
-    // SAFETY: the zero-initialized C counter struct has no invalid bit patterns.
-    // cb and the API size match its allocation; the exclusive pointer is valid
-    // for the synchronous call. GetCurrentProcess returns a borrowed pseudo-
-    // handle for this process and must not be closed. Success initializes the
-    // counters before WorkingSetSize is read; failure returns None.
-    unsafe {
-        let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
-        counters.cb = size;
-        if K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, size) == 0 {
-            None
-        } else {
-            u64::try_from(counters.WorkingSetSize).ok()
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn working_set_bytes() -> Option<u64> {
-    None
 }
 
 // Purchase entry helpers keep validation and reference defaults independent of Slint.

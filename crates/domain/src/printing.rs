@@ -63,6 +63,57 @@ impl PrintOutput {
     }
 }
 
+/// Paper/document medium selected for customer invoices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintMedia {
+    /// Thermal receipt printer (ESC/POS or text file).
+    #[default]
+    Thermal,
+    /// Dot-matrix continuous stationery using a fixed character width.
+    DotMatrix,
+    /// A4 invoice document opened for printing.
+    A4,
+    /// A3 invoice document opened for printing.
+    A3,
+}
+
+impl PrintMedia {
+    /// Returns the stable settings/UI code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Thermal => "thermal",
+            Self::DotMatrix => "dot_matrix",
+            Self::A4 => "a4",
+            Self::A3 => "a3",
+        }
+    }
+
+    /// Parses a stable settings/UI code.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code.trim() {
+            "thermal" => Some(Self::Thermal),
+            "dot_matrix" => Some(Self::DotMatrix),
+            "a4" => Some(Self::A4),
+            "a3" => Some(Self::A3),
+            _ => None,
+        }
+    }
+
+    /// Returns the human-readable label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Thermal => "Thermal",
+            Self::DotMatrix => "Dot matrix",
+            Self::A4 => "A4",
+            Self::A3 => "A3",
+        }
+    }
+}
+
 /// Label command language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -163,6 +214,10 @@ pub struct PrintSettings {
     pub show_batch_expiry: bool,
     /// Whether taxable, CGST, and SGST lines are shown.
     pub show_gst_breakup: bool,
+    /// Paper/document medium for customer invoices.
+    pub media: PrintMedia,
+    /// Optional logo image path used by A4/A3 invoice documents.
+    pub logo_path: String,
     /// Receipt paper width in characters.
     pub paper_width_chars: u16,
     /// Number of copies requested by a print client.
@@ -201,6 +256,8 @@ impl Default for PrintSettings {
             show_patient: true,
             show_batch_expiry: true,
             show_gst_breakup: true,
+            media: PrintMedia::Thermal,
+            logo_path: String::new(),
             paper_width_chars: 42,
             copies: 1,
             auto_print: false,
@@ -252,8 +309,21 @@ impl PrintSettings {
                 max: MAX_GSTIN_LENGTH,
             });
         }
-        if !matches!(self.paper_width_chars, 32 | 42 | 58) {
+        let width_ok = match self.media {
+            PrintMedia::Thermal => matches!(self.paper_width_chars, 32 | 42 | 58),
+            PrintMedia::DotMatrix => matches!(self.paper_width_chars, 80 | 132),
+            PrintMedia::A4 | PrintMedia::A3 => {
+                matches!(self.paper_width_chars, 32 | 42 | 58 | 80 | 132)
+            }
+        };
+        if !width_ok {
             return Err(PrintSettingsError::InvalidPaperWidth);
+        }
+        if self.logo_path.chars().count() > 1000 || self.logo_path.chars().any(char::is_control) {
+            return Err(PrintSettingsError::FieldTooLong {
+                field: "logo path",
+                max: 1000,
+            });
         }
         if !(1..=3).contains(&self.copies) {
             return Err(PrintSettingsError::InvalidCopies);
@@ -684,14 +754,147 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|text| !text.is_empty())
 }
 
+/// Renders an A4/A3 invoice document with optional shop logo.
+#[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one self-contained HTML invoice template is clearer than partial string assembly"
+)]
+pub fn render_invoice_html(receipt: &Receipt, settings: &PrintSettings) -> String {
+    let page = match settings.media {
+        PrintMedia::A3 => "A3",
+        _ => "A4",
+    };
+    let pharmacy_name = non_empty(Some(settings.pharmacy_name.as_str()))
+        .unwrap_or_else(|| receipt.pharmacy_name.trim());
+    let address =
+        non_empty(Some(settings.address.as_str())).unwrap_or_else(|| receipt.address.trim());
+    let gstin = if settings.show_gstin {
+        settings.gstin.as_deref().or(receipt.gstin.as_deref())
+    } else {
+        None
+    };
+    let mut logo = String::new();
+    if let Some(path) = non_empty(Some(settings.logo_path.as_str())) {
+        let path = path.replace('\\', "/");
+        let src = if path.starts_with("file:") {
+            path
+        } else if path.starts_with('/') {
+            format!("file://{path}")
+        } else {
+            format!("file:///{path}")
+        };
+        let _ = write!(
+            logo,
+            r#"<img class="logo" src="{}" alt="Shop logo">"#,
+            html_escape(&src)
+        );
+    }
+    let mut rows = String::new();
+    for line in &receipt.lines {
+        let _ = writeln!(
+            rows,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+            html_escape(&line.name),
+            html_escape(&line.batch_number),
+            html_escape(&line.expiry),
+            line.units,
+            line.unit_price,
+            line.total
+        );
+    }
+    let mut gst = String::new();
+    if settings.show_gst_breakup {
+        let _ = write!(
+            gst,
+            "<div class=\"summary\"><span>Taxable {}</span><span>CGST {}</span><span>SGST {}</span><span>IGST {}</span><span class=\"grand\">Total {}</span></div>",
+            receipt.taxable, receipt.cgst, receipt.sgst, receipt.igst, receipt.total
+        );
+    } else {
+        let _ = write!(
+            gst,
+            "<div class=\"summary\"><span class=\"grand\">Total {}</span></div>",
+            receipt.total
+        );
+    }
+    let customer = if settings.show_patient {
+        receipt.customer.as_deref().unwrap_or("Walk-in")
+    } else {
+        "Walk-in"
+    };
+    let doctor = if settings.show_doctor {
+        receipt.doctor.as_deref()
+    } else {
+        None
+    };
+    let mut meta = format!(
+        "<div><strong>Invoice</strong> {}</div><div><strong>Date</strong> {}</div><div><strong>Customer</strong> {}</div><div><strong>Payment</strong> {}</div>",
+        html_escape(&receipt.invoice_number),
+        html_escape(&receipt.date),
+        html_escape(customer),
+        html_escape(&receipt.payment_mode)
+    );
+    if let Some(doctor) = doctor {
+        let _ = write!(
+            meta,
+            "<div><strong>Doctor</strong> {}</div>",
+            html_escape(doctor)
+        );
+    }
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title><style>\
+         @page {{ size: {page}; margin: 12mm; }}\
+         * {{ box-sizing: border-box; }}\
+         body {{ font-family: Arial, sans-serif; color: #111; margin: 0; }}\
+         .sheet {{ max-width: 100%; }}\
+         header {{ display: flex; gap: 18px; align-items: center; border-bottom: 2px solid #1f6f5c; padding-bottom: 12px; }}\
+         .logo {{ max-height: 84px; max-width: 180px; object-fit: contain; }}\
+         h1 {{ font-size: 22px; margin: 0 0 4px; }}\
+         .muted {{ color: #555; font-size: 12px; }}\
+         .meta {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 16px 0; font-size: 13px; }}\
+         table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}\
+         th {{ background: #eef5f2; text-align: left; padding: 7px 6px; border-bottom: 1px solid #bbb; }}\
+         td {{ padding: 6px; border-bottom: 1px solid #ddd; }}\
+         .num {{ text-align: right; white-space: nowrap; }}\
+         .summary {{ margin-top: 14px; display: flex; justify-content: flex-end; gap: 18px; flex-wrap: wrap; font-size: 13px; }}\
+         .grand {{ font-weight: 700; font-size: 15px; }}\
+         footer {{ margin-top: 24px; padding-top: 10px; border-top: 1px solid #ccc; font-size: 11px; color: #444; white-space: pre-wrap; }}\
+         </style></head><body><div class=\"sheet\"><header>{logo}<div><h1>{name}</h1><div class=\"muted\">{address}</div>{gstin_line}</div></header>\
+         <div class=\"meta\">{meta}</div>\
+         <table><thead><tr><th>Medicine</th><th>Batch</th><th>Expiry</th><th class=\"num\">Qty</th><th class=\"num\">Rate</th><th class=\"num\">Amount</th></tr></thead><tbody>{rows}</tbody></table>\
+         {gst}<footer>{footer}</footer></div></body></html>",
+        title = html_escape(&format!("Invoice {}", receipt.invoice_number)),
+        logo = logo,
+        name = html_escape(pharmacy_name),
+        address = html_escape(address),
+        gstin_line = gstin
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| format!("<div class=\"muted\">GSTIN {}</div>", html_escape(value)))
+            .unwrap_or_default(),
+        meta = meta,
+        rows = rows,
+        gst = gst,
+        footer = html_escape(&settings.footer_terms)
+    )
+}
+
+fn html_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use crate::Money;
 
     use super::{
-        PrescriptionSheet, PrintOutput, PrintSettings, PrintSettingsError, Receipt, ReceiptLine,
-        RegisterEntry, encode_receipt_escpos_text, render_prescription_sheet, render_receipt,
-        render_receipt_escpos, render_receipt_with_options,
+        PrescriptionSheet, PrintMedia, PrintOutput, PrintSettings, PrintSettingsError, Receipt,
+        ReceiptLine, RegisterEntry, encode_receipt_escpos_text, render_invoice_html,
+        render_prescription_sheet, render_receipt, render_receipt_escpos,
+        render_receipt_with_options,
     };
 
     fn receipt() -> Receipt {
@@ -749,6 +952,22 @@ mod tests {
                 "line exceeds receipt width: {line:?}"
             );
         }
+    }
+
+    #[test]
+    fn a3_invoice_html_carries_logo_paper_size_and_escaped_identity() {
+        let settings = PrintSettings {
+            media: PrintMedia::A3,
+            logo_path: "C:\\Shop\\logo.png".to_owned(),
+            pharmacy_name: "Dzy <Pharmacy>".to_owned(),
+            ..PrintSettings::default()
+        };
+        let html = render_invoice_html(&receipt(), &settings);
+        assert!(html.contains("@page { size: A3;"));
+        assert!(html.contains("file:///C:/Shop/logo.png"));
+        assert!(html.contains("Dzy &lt;Pharmacy&gt;"));
+        assert!(html.contains("B1P1/26-27/0001"));
+        assert!(html.contains("Paracetamol 500"));
     }
 
     #[test]

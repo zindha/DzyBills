@@ -263,6 +263,8 @@ export global PrintUi {
     in-out property <bool> show-patient: true;
     in-out property <bool> show-batch-expiry: true;
     in-out property <bool> show-gst-breakup: true;
+    in-out property <string> media: "thermal";
+    in-out property <string> logo-path: "";
     in-out property <string> paper-width: "42";
     in-out property <string> copies: "1";
     in-out property <bool> auto-print: false;
@@ -318,6 +320,8 @@ component PrintIdentity inherits Card {
         PrintMultiline { label: "Address"; text <=> PrintUi.address; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
         Text { text: "GSTIN · max 15 characters"; color: ClinicalPalette.muted; font-size: Type.caption; }
         Entry { text <=> PrintUi.gstin; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
+        Text { text: "Shop logo path for A4/A3 · PNG/JPG"; color: ClinicalPalette.muted; font-size: Type.caption; }
+        Entry { text <=> PrintUi.logo-path; placeholder-text: "C:/Shop/logo.png"; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
         Text { text: "Footer / terms · max 500 characters"; color: ClinicalPalette.muted; font-size: Type.caption; }
         PrintMultiline { label: "Footer / terms"; text <=> PrintUi.footer; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
     }
@@ -336,10 +340,29 @@ component PrintOptions inherits Card {
             CheckBox { text: "Batch / expiry"; checked <=> PrintUi.show-batch-expiry; enabled: PrintUi.loaded && PrintUi.editable; toggled => { PrintUi.preview(); } }
             CheckBox { text: "GST breakup"; checked <=> PrintUi.show-gst-breakup; enabled: PrintUi.loaded && PrintUi.editable; toggled => { PrintUi.preview(); } }
         }
+        Text { text: "Paper / document"; color: ClinicalPalette.muted; font-size: Type.caption; }
         HorizontalLayout { spacing: 8px;
+            for media in ["thermal", "dot_matrix", "a4", "a3"]: ActionButton {
+                text: media == "thermal" ? "Thermal" : media == "dot_matrix" ? "Dot matrix" : media == "a4" ? "A4" : "A3";
+                selected: PrintUi.media == media;
+                enabled: PrintUi.loaded && PrintUi.editable;
+                clicked => {
+                    PrintUi.media = media;
+                    if media == "thermal" && PrintUi.paper-width != "32" && PrintUi.paper-width != "42" && PrintUi.paper-width != "58" { PrintUi.paper-width = "42"; }
+                    if media == "dot_matrix" && PrintUi.paper-width != "80" && PrintUi.paper-width != "132" { PrintUi.paper-width = "80"; }
+                    PrintUi.preview();
+                }
+            }
+        }
+        if PrintUi.media == "thermal": HorizontalLayout { spacing: 8px;
             Text { text: "Text wrap · 32 ≈ 58 mm, 42 ≈ 80 mm"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
             for width in ["32", "42", "58"]: ActionButton { text: width; selected: PrintUi.paper-width == width; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.paper-width = width; PrintUi.preview(); } }
         }
+        if PrintUi.media == "dot_matrix": HorizontalLayout { spacing: 8px;
+            Text { text: "Dot-matrix columns"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
+            for width in ["80", "132"]: ActionButton { text: width; selected: PrintUi.paper-width == width; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.paper-width = width; PrintUi.preview(); } }
+        }
+        if PrintUi.media == "a4" || PrintUi.media == "a3": Text { text: "A4/A3 invoices open as an HTML print document with the shop logo. Use the browser print dialog and choose the paper size."; color: ClinicalPalette.muted; font-size: 11px; wrap: word-wrap; }
         HorizontalLayout { spacing: 8px;
             Text { text: "Copies requested · 1–3"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
             Entry { width: 64px; text <=> PrintUi.copies; enabled: PrintUi.loaded && PrintUi.editable; edited => { PrintUi.preview(); } }
@@ -394,7 +417,7 @@ component PrintPreview inherits Card {
     VerticalLayout { padding: 14px; spacing: 8px; alignment: start;
         Text { text: "Live receipt preview"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
         Text { text: "SAMPLE · not a sale or customer record"; color: ClinicalPalette.warning; font-size: Type.caption; wrap: word-wrap; }
-        Text { text: PrintUi.paper-width + " characters · actual renderer output"; color: ClinicalPalette.muted; font-size: Type.caption; }
+        Text { text: PrintUi.media == "a4" || PrintUi.media == "a3" ? "A4/A3 invoice document · HTML preview below" : PrintUi.paper-width + " characters · actual renderer output"; color: ClinicalPalette.muted; font-size: Type.caption; }
         Rule { }
         Text { text: PrintUi.preview-text; color: ClinicalPalette.ink; font-family: Type.numeric; font-size: 11px; min-width: 0px; }
     }
@@ -407,7 +430,7 @@ component PrintSettingsPage inherits VerticalBox {
             Text { text: "Print settings"; color: ClinicalPalette.ink; font-size: Type.page; font-weight: 600; }
             Text { text: PrintUi.editable ? "Customize local customer receipts." : "Read only · an administrator can save changes."; color: ClinicalPalette.muted; font-size: Type.body; }
         }
-        ActionButton { text: "Test receipt"; enabled: PrintUi.loaded && PrintUi.output-mode != "text_file"; clicked => { PrintUi.test-print(); } }
+        ActionButton { text: "Test receipt"; enabled: PrintUi.loaded && ((PrintUi.media == "a4" || PrintUi.media == "a3") || PrintUi.output-mode != "text_file"); clicked => { PrintUi.test-print(); } }
         ActionButton { text: "Test label"; enabled: PrintUi.loaded && PrintUi.output-mode != "text_file" && PrintUi.label-format != "svg"; clicked => { PrintUi.test-label(); } }
         ActionButton { text: "Reload"; clicked => { PrintUi.load(); } }
         ActionButton { text: "Save settings"; primary: true; enabled: PrintUi.loaded && PrintUi.editable; clicked => { PrintUi.save(); } }
@@ -1399,7 +1422,6 @@ export component MainWindow inherits Window {
     private property <string> purchase-line-detail: "";
     in-out property <int> screen: 13;
     in-out property <bool> tamil <=> I18n.tamil;
-    in-out property <string> memory-label: "Native · measuring…";
     in-out property <string> home-date: "";
     in-out property <string> home-sales: "—";
     in-out property <string> home-bills: "—";
@@ -2183,7 +2205,6 @@ export component MainWindow inherits Window {
                     ActionButton { text: "EN"; selected: !tamil; min-width: 34px; clicked => { set-language(false); } }
                     ActionButton { text: "தமிழ்"; selected: tamil; clicked => { set-language(true); } }
                 }
-                StatusBadge { text: memory-label; }
                 Rectangle { width: 30px; height: 30px; border-radius: 15px; background: ClinicalPalette.info-surface;
                     Image { source: @image-url("icons/users.svg"); width: 16px; height: 16px; colorize: ClinicalPalette.info; }
                 }
@@ -2976,12 +2997,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     VerticalLayout { padding: 16px; spacing: 8px;
                         Text { text: I18n.tr("Why it stays light", "குறைந்த நினைவகப் பயன்பாடு"); color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
-                        HorizontalBox { height: 24px; padding: 0px; spacing: 8px;
-                            StatusBadge { text: memory-label; }
-                            Rectangle { horizontal-stretch: 1; background: transparent; }
-                        }
                         Text { text: "Slint native UI\nSQLite local DB\nNo browser engine\nNo background services"; color: ClinicalPalette.ink; font-size: Type.body; }
-                        Text { text: I18n.tr("Live Windows resident working set, sampled every 3 seconds. MB uses 1,000,000 bytes. Usage changes with your workload.", "Windows நினைவகப் பயன்பாடு 3 வினாடிக்கு ஒருமுறை அளவிடப்படுகிறது. 1 MB = 1,000,000 bytes. பயன்பாட்டிற்கு ஏற்ப மாறும்."); color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
                     }
                 }
 
@@ -3320,7 +3336,7 @@ export component MainWindow inherits Window {
                         }
                         ActionButton { text: I18n.tr("Refresh", "புதுப்பி"); clicked => { refresh-inventory(); } }
                     }
-                    HorizontalBox { height: 32px; spacing: 8px;
+                    HorizontalBox { height: 40px; spacing: 8px;
                         Rectangle {
                             width: 296px; height: 32px;
                             background: ClinicalPalette.subtle;

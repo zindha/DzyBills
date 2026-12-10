@@ -15,14 +15,15 @@ use dzybills_domain::{
     DayBookEntry, DoctorDraft, DoctorPayoutDraft, DoctorPayoutMode, DoctorRecord, DrugSchedule,
     ExpenseCategory, ExpenseDraft, ExpenseMode, InvoiceDraft, Label, LabelFormat,
     MEDICINE_CSV_HEADER, MedicineDraft, Money, OfferDraft, OfferKind, OfferRecord, OnboardingDraft,
-    PackConfiguration, PaymentMode, Permission, PrescriptionSheet, PrintOutput, PrintSettings,
-    PurchaseBillDraft, PurchaseOrderDraft, PurchaseOrderLineDraft, PurchaseOrderStatus, Receipt,
-    ReceiptLine, RegisterEntry, ReportFilter, Role, SaleLineDraft, SignatureMethod,
-    StockAuditDraft, StockAuditLineDraft, StockReceipt, StockTransferDraft, StockTransferLineDraft,
-    StockTransferStatus, SupplierDraft, SupplierPaymentDraft, SupplierPaymentMode, SyncConflict,
-    SyncConflictResolution, TerminalDraft, UserDraft, generate_eway_bill, parse_gstr2,
-    parse_medicine_csv, permits_any, render_label_svg, render_label_tspl, render_label_zpl,
-    render_prescription_sheet, render_receipt_escpos, render_receipt_with_options,
+    PackConfiguration, PaymentMode, Permission, PrescriptionSheet, PrintMedia, PrintOutput,
+    PrintSettings, PurchaseBillDraft, PurchaseOrderDraft, PurchaseOrderLineDraft,
+    PurchaseOrderStatus, Receipt, ReceiptLine, RegisterEntry, ReportFilter, Role, SaleLineDraft,
+    SignatureMethod, StockAuditDraft, StockAuditLineDraft, StockReceipt, StockTransferDraft,
+    StockTransferLineDraft, StockTransferStatus, SupplierDraft, SupplierPaymentDraft,
+    SupplierPaymentMode, SyncConflict, SyncConflictResolution, TerminalDraft, UserDraft,
+    generate_eway_bill, parse_gstr2, parse_medicine_csv, permits_any, render_invoice_html,
+    render_label_svg, render_label_tspl, render_label_zpl, render_prescription_sheet,
+    render_receipt_escpos, render_receipt_with_options,
 };
 use dzybills_storage::{
     ActiveBranch, AuditEntry, AuditFilter, BranchRecord, CompletedInvoice, CustomerOutstanding,
@@ -96,7 +97,7 @@ fn main() -> Result<()> {
             })?,
     );
     let window = MainWindow::new().context("failed to create the main window")?;
-    let memory_timer = ui_support::install(&window, &database, &runtime);
+    let clock_timer = ui_support::install(&window, &database, &runtime);
     let medicines: Rc<RefCell<Vec<MedicineRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let bill_lines: Rc<RefCell<Vec<CartLine>>> = Rc::new(RefCell::new(Vec::new()));
     let session_user: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
@@ -4870,7 +4871,7 @@ fn main() -> Result<()> {
     });
 
     let result = window.run();
-    drop(memory_timer);
+    drop(clock_timer);
     drop(mobile_worker);
     drop(remote_worker);
     drop(purchasing_worker);
@@ -8590,15 +8591,42 @@ fn install_print_settings(
                 return;
             }
         };
+        let sample = ui_support::sample_receipt();
+        if matches!(settings.media, PrintMedia::A4 | PrintMedia::A3) {
+            match write_file(
+                "exports",
+                "test-invoice.html",
+                &render_invoice_html(&sample, &settings),
+            )
+            .and_then(|path| open_path(&path).map(|()| path))
+            {
+                Ok(path) => ui.set_success(
+                    format!(
+                        "Test {} invoice opened from {}. Choose {} in the browser print dialog.",
+                        settings.media.label(),
+                        path.display(),
+                        settings.media.label()
+                    )
+                    .into(),
+                ),
+                Err(message) => ui.set_error(format!("Test document failed: {message}").into()),
+            }
+            return;
+        }
         if settings.output == PrintOutput::TextFile {
             ui.set_error("Choose Windows printer or Network printer before testing.".into());
             return;
         }
-        let bytes = render_receipt_escpos(&ui_support::sample_receipt(), &settings);
-        match printer::print_raw(&settings, &bytes) {
+        let rendered = if settings.media == PrintMedia::DotMatrix {
+            render_receipt_with_options(&sample, &settings)
+        } else {
+            String::from_utf8_lossy(&render_receipt_escpos(&sample, &settings)).into_owned()
+        };
+        match printer::print_raw(&settings, rendered.as_bytes()) {
             Ok(target) => ui.set_success(
                 format!(
-                    "Test receipt sent to {} ({} {}).",
+                    "Test {} receipt sent to {} ({} {}).",
+                    settings.media.label(),
                     target.label(),
                     settings.copies,
                     if settings.copies == 1 {
@@ -8625,6 +8653,8 @@ fn apply_print_settings(window: &MainWindow, settings: &PrintSettings) {
     ui.set_show_patient(settings.show_patient);
     ui.set_show_batch_expiry(settings.show_batch_expiry);
     ui.set_show_gst_breakup(settings.show_gst_breakup);
+    ui.set_media(settings.media.code().into());
+    ui.set_logo_path(settings.logo_path.clone().into());
     ui.set_paper_width(settings.paper_width_chars.to_string().into());
     ui.set_copies(settings.copies.to_string().into());
     ui.set_auto_print(settings.auto_print);
@@ -8665,6 +8695,9 @@ fn print_settings_from_form(window: &MainWindow) -> Result<PrintSettings, String
             show_patient: ui.get_show_patient(),
             show_batch_expiry: ui.get_show_batch_expiry(),
             show_gst_breakup: ui.get_show_gst_breakup(),
+            media: PrintMedia::from_code(&ui.get_media())
+                .ok_or_else(|| "Choose a paper or document medium.".to_owned())?,
+            logo_path: ui.get_logo_path().to_string(),
             paper_width_chars: 42,
             copies: 1,
             auto_print: ui.get_auto_print(),
@@ -8724,6 +8757,7 @@ struct ReceiptOutput {
 
 enum ReceiptDelivery {
     TextFile(PathBuf),
+    Document(PathBuf),
     Printer(String),
 }
 
@@ -8735,6 +8769,17 @@ impl ReceiptOutput {
                 self.copies,
                 automatic,
             ),
+            ReceiptDelivery::Document(path) => {
+                let action = if automatic {
+                    "automatically opened"
+                } else {
+                    "opened"
+                };
+                format!(
+                    "Invoice document saved to {} and {action}. Choose paper size in the browser print dialog.",
+                    path.display()
+                )
+            }
             ReceiptDelivery::Printer(target) => {
                 let action = if automatic {
                     "automatically sent"
@@ -8743,7 +8788,7 @@ impl ReceiptOutput {
                 };
                 let copies = if self.copies == 1 { "copy" } else { "copies" };
                 format!(
-                    "Receipt {action} to {target} as raw ESC/POS. {} {copies} submitted; no Notepad window opened.",
+                    "Receipt {action} to {target}. {} {copies} submitted; no Notepad window opened.",
                     self.copies
                 )
             }
@@ -8807,6 +8852,35 @@ fn print_receipt(
             })
             .collect(),
     };
+    if matches!(settings.media, PrintMedia::A4 | PrintMedia::A3) {
+        let file_name = format!("{}.html", safe_file_name(&completed.invoice.invoice_number));
+        let path = write_and_open(
+            "invoices",
+            &file_name,
+            &render_invoice_html(&receipt, &settings),
+        )?;
+        return Ok(Some(ReceiptOutput {
+            delivery: ReceiptDelivery::Document(path),
+            copies: 1,
+        }));
+    }
+    if settings.media == PrintMedia::DotMatrix {
+        let text = render_receipt_with_options(&receipt, &settings);
+        if settings.output != PrintOutput::TextFile {
+            let target = printer::print_raw(&settings, text.as_bytes())
+                .map_err(|error| format!("Dot-matrix printing failed: {error}"))?;
+            return Ok(Some(ReceiptOutput {
+                delivery: ReceiptDelivery::Printer(target.label()),
+                copies: settings.copies,
+            }));
+        }
+        let file_name = format!("{}.txt", safe_file_name(&completed.invoice.invoice_number));
+        let path = write_and_open("receipts", &file_name, &text)?;
+        return Ok(Some(ReceiptOutput {
+            delivery: ReceiptDelivery::TextFile(path),
+            copies: settings.copies,
+        }));
+    }
     if settings.output != PrintOutput::TextFile {
         let bytes = render_receipt_escpos(&receipt, &settings);
         let target = printer::print_raw(&settings, &bytes)

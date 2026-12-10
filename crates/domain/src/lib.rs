@@ -63,9 +63,9 @@ pub use loyalty::{
 };
 pub use offers::{OfferApplication, OfferDraft, OfferError, OfferKind, OfferRecord};
 pub use printing::{
-    LabelFormat, PrescriptionSheet, PrintOutput, PrintSettings, PrintSettingsError, Receipt,
-    ReceiptLine, RegisterEntry, encode_receipt_escpos_text, render_prescription_sheet,
-    render_receipt, render_receipt_escpos, render_receipt_with_options,
+    LabelFormat, PrescriptionSheet, PrintMedia, PrintOutput, PrintSettings, PrintSettingsError,
+    Receipt, ReceiptLine, RegisterEntry, encode_receipt_escpos_text, render_invoice_html,
+    render_prescription_sheet, render_receipt, render_receipt_escpos, render_receipt_with_options,
 };
 pub use purchase_bills::{PurchaseBillDraft, PurchaseBillError, PurchaseBillLineDraft};
 pub use purchasing::{

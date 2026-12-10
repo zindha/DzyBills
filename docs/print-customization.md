@@ -43,6 +43,23 @@ and opened for inspection. With Windows or network delivery they are sent as raw
 bytes using the configured queue/host, copies and timeout. SVG labels always use
 the file/open path. Physical label printer output has not been hardware-tested.
 
+## Paper and document media
+
+Print settings supports four media:
+
+- **Thermal** — ESC/POS receipt or text file; 32/42/58-character widths.
+- **Dot matrix** — fixed-column text at 80 or 132 columns, sent as raw text to
+  the selected Windows/network printer or written as a `.txt` file.
+- **A4** / **A3** — a printable HTML invoice opened in the default browser for
+  the operating-system print dialog. The document includes the shop logo when a
+  PNG/JPG path is configured, plus invoice, customer, batch, quantity, rate, GST
+  and total sections. Paper size is set with CSS `@page`.
+
+The shop logo path is stored in print settings and embedded as a local `file://`
+image for HTML documents. It is not printed on ESC/POS or dot-matrix output.
+Receipt/detail visibility switches apply to all media; A4/A3 bypass the raw
+printer delivery setting because the browser owns the print dialog.
+
 ## Delivery, ESC/POS, and auto-print
 
 **Delivery** selects one of three destinations:
@@ -76,7 +93,9 @@ printer and copy count in Notepad. The success message names the actual
 destination, and no physical output is claimed when the operating system
 rejects the job.
 
-**Verification boundary.** No physical thermal printer was attached. The
+**Verification boundary.** No physical thermal, dot-matrix, A4 or A3 printer was
+attached. HTML documents are generated and opened, but physical page alignment
+and logo scaling must be checked per printer. The
 Windows spooler transport compiles and submits a `RAW` job but has not printed
 on hardware. The network transport was exercised only against a loopback TCP
 listener (two copies over one connection), not against a real printer. Network

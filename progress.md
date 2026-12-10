@@ -1,5 +1,15 @@
 # Progress log
 
+## 2026-12-10 (Print media and UI cleanup)
+- Removed the live native-RAM badge and its background working-set sampler.
+- Print settings now choose Thermal, Dot matrix, A4 or A3. Thermal uses
+  32/42/58 columns; dot matrix uses 80/132 fixed columns; A4/A3 generate an HTML
+  invoice with optional shop logo and open it for the browser print dialog.
+- Added shop logo path to print customization; A4/A3 test print opens a sample
+  document. Inventory's Import medicines button now sits in a padded row.
+- Gates: workspace **414 passed**; domain printing tests 14; debug EXE rebuilt
+  and login smoke-tested against the isolated test profile.
+
 ## 2026-12-10 (Post-parity backlog #9, transfer completion)
 - Transfers support per-line partial receipt with received/remaining progress;
   omitted lines receive zero and the header remains in transit until complete.
