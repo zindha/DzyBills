@@ -3,7 +3,8 @@
 ## 2026-12-10 (Post-parity backlog #9, transfer completion)
 - Transfers support per-line partial receipt with received/remaining progress;
   omitted lines receive zero and the header remains in transit until complete.
-  Cancellation is refused after any receipt.
+  Cancellation restores only unreceived units, so a short remainder cannot
+  strand source stock. Migration 0039 backfills completed history.
 - Destination masters copy source barcodes when absent. Transfer records now
   expose cost/MRP/GST valuation and an e-way threshold, and export a working
   stock-transfer/e-way Part-A JSON document.

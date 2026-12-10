@@ -38,9 +38,10 @@ and each batch lot onto the transfer.
    display order (comma-separated). Omitted lines receive zero; the header stays
    **In transit** with received/remaining units visible until every line is
    complete. An empty quantity list receives all remaining units.
-4. **Cancel** (source branch, before any receipt): source lots are restored and
-   `transfer_cancel` movements are posted. Cancellation is refused after any
-   partial receipt.
+4. **Cancel** (source branch, while in transit): only the unreceived remainder
+   is restored to the source lots and `transfer_cancel` movements are posted.
+   Units already received stay at the destination; the transfer becomes
+   cancelled.
 
 Transfer numbers are per source branch and fiscal year (`TR/<FY>/<seq>`). The
 Transfers screen lists the 100 newest incoming and outgoing transfers for the

@@ -629,13 +629,10 @@ impl Database {
         if StockTransferStatus::from_code(&status) != Some(StockTransferStatus::InTransit) {
             return Err(StorageError::TransferNotInTransit);
         }
-        let received_units: i64 = header.try_get("received_units")?;
-        if received_units > 0 {
-            return Err(dzybills_domain::TransferError::PartiallyReceived.into());
-        }
+        let _received_units: i64 = header.try_get("received_units")?;
         let transfer_number: String = header.try_get("transfer_number")?;
         let lines = sqlx::query(
-            "SELECT source_medicine_id, source_batch_id, units
+            "SELECT source_medicine_id, source_batch_id, units, received_units
              FROM stock_transfer_lines WHERE stock_transfer_id = ?",
         )
         .bind(transfer_id)
@@ -645,6 +642,11 @@ impl Database {
             let medicine_id: String = line.try_get("source_medicine_id")?;
             let batch_id: String = line.try_get("source_batch_id")?;
             let units: i64 = line.try_get("units")?;
+            let received: i64 = line.try_get("received_units")?;
+            let restore_units = units.saturating_sub(received);
+            if restore_units == 0 {
+                continue;
+            }
             let on_hand: i64 = sqlx::query_scalar(
                 "SELECT units_on_hand FROM batches WHERE id = ? AND branch_id = ?",
             )
@@ -653,7 +655,7 @@ impl Database {
             .fetch_one(&mut *transaction)
             .await?;
             let units_after = on_hand
-                .checked_add(units)
+                .checked_add(restore_units)
                 .ok_or(InventoryError::QuantityOverflow)?;
             sqlx::query("UPDATE batches SET units_on_hand = ?, updated_at = ? WHERE id = ?")
                 .bind(units_after)
@@ -668,7 +670,7 @@ impl Database {
                     medicine_id: &medicine_id,
                     batch_id: &batch_id,
                     kind: StockMovementKind::TransferCancel,
-                    units_delta: units,
+                    units_delta: restore_units,
                     units_after,
                     reference: Some(&transfer_number),
                     actor_user_id,
@@ -684,7 +686,10 @@ impl Database {
         .bind(transfer_id)
         .execute(&mut *transaction)
         .await?;
-        let payload = serde_json::json!({ "transfer_number": transfer_number });
+        let payload = serde_json::json!({
+            "transfer_number": transfer_number,
+            "restored_remaining_units": true,
+        });
         record_audit(
             &mut *transaction,
             &context,
@@ -1177,7 +1182,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn partial_receive_tracks_remaining_units_copies_barcodes_and_blocks_cancel() {
+    async fn partial_receive_tracks_remaining_units_copies_barcodes_and_restores_remainder() {
         let (_directory, database, _medicine_id, branch_id) = configured().await;
         let mut barcoded = medicine();
         barcoded.name = "Barcode copy".to_owned();
@@ -1241,26 +1246,20 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(matches!(
-            database.cancel_stock_transfer(&transfer_id, None).await,
-            Err(StorageError::Transfer(
-                dzybills_domain::TransferError::PartiallyReceived
-            ))
-        ));
-
         database
-            .switch_branch(&branch_id, None, None)
-            .await
-            .unwrap();
-        database
-            .receive_stock_transfer_quantities(&transfer_id, &[(items[0].id.clone(), 3)], None)
+            .cancel_stock_transfer(&transfer_id, None)
             .await
             .unwrap();
         assert_eq!(
             database.stock_transfers().await.unwrap()[0].status_code,
-            "received"
+            "cancelled"
         );
-        assert_eq!(database.medicines().await.unwrap()[0].units_on_hand, 5);
+        let source = database.medicines().await.unwrap();
+        let barcoded = source
+            .iter()
+            .find(|medicine| medicine.name == "Barcode copy")
+            .unwrap();
+        assert_eq!(barcoded.units_on_hand, 3);
     }
 
     #[tokio::test]
