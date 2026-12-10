@@ -8,15 +8,17 @@
   `has_more`; the Customers screen shows the ledger with Previous/Next.
 - Boundaries: no ageing report or opening-balance import; offers/loyalty retain
   their documented fixed-rate/scope limits.
-- Native captures for Billing credit, Offers/loyalty and Ledger landed under
-  `docs/ui/phase10-*.png`.
+- Native captures for Billing credit, Offers and Ledger landed under
+  `docs/ui/phase10-*.png`. The selected-customer loyalty panel is still pending.
 - Remaining #10 scope: offer thresholds/coupons/categories and loyalty
   expiry/tiering need explicit product rules; they were not invented.
 - All customer returns with a customer now restore redeemed points and reverse
   earned points proportionally, not only credit returns. Credit returns allocate
   the invoice's loyalty discount proportionally; selection is re-found after
   payment refresh.
-- Gates: workspace **421 passed** (storage 158, desktop 60); fmt/clippy clean.
+- Added regression coverage for a credit invoice, partial payment and later
+  return producing a customer advance.
+- Gates: workspace **422 passed** (storage 159, desktop 60); fmt/clippy clean.
 
 ## 2026-12-10 (Print media and UI cleanup)
 - Removed the live native-RAM badge and its background working-set sampler.

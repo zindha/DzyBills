@@ -1081,6 +1081,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_return_after_partial_payment_can_leave_a_customer_advance() {
+        let (_directory, database, medicine_id) = billed_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Advance Customer".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: None,
+                kind: CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let mut draft = bill(&medicine_id, 3);
+        draft.customer_id = Some(customer_id.clone());
+        draft.payment_mode = PaymentMode::Credit;
+        let invoice = database.create_invoice(&draft, None).await.unwrap();
+        let remaining = Money::from_paise(100);
+        database
+            .record_customer_payment(
+                &customer_id,
+                Money::from_paise(invoice.invoice.total.paise() - remaining.paise()),
+                Some("Part payment"),
+                None,
+            )
+            .await
+            .unwrap();
+        let line = database
+            .invoice_by_number(&invoice.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap()
+            .lines
+            .remove(0);
+        let returned = database
+            .create_sales_return(
+                &invoice.invoice.invoice_number,
+                &line.id,
+                1,
+                Some("Return after payment"),
+                None,
+            )
+            .await
+            .unwrap();
+        let statement = database.customer_statement(&customer_id).await.unwrap();
+        assert_eq!(
+            statement.outstanding.paise(),
+            remaining.paise() - returned.total.paise()
+        );
+        assert!(statement.outstanding.paise() < 0);
+    }
+
+    #[tokio::test]
     async fn credit_notes_number_sequentially_per_bill() {
         let (_directory, database, _medicine_id) = billed_database().await;
         let invoice_number = database
