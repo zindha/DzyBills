@@ -30,7 +30,7 @@ The design goal is practical feature parity with established Tamil Nadu pharmacy
 | Operations | Day book, expenses, cash reconciliation, offers/schemes, free quantity, loyalty, stock transfers, multi-branch administration |
 | Phone | Android sales, quotes, returns, barcode scan, purchase-bill OCR, offline write queue with automatic retry on connectivity, LAN pairing/revocation |
 | Resilience | Encrypted scheduled backups, recovery key, retention, off-site folder copy, staged restore and rollback |
-| Sync | Local outbox, authenticated LAN/remote sync, reference cloud service, conflict ledger, audit log |
+| Sync | Local outbox, authenticated LAN/remote sync, reference cloud service, conflict ledger, read-only bootstrap invoice mirror, audit log |
 
 ## Architecture
 

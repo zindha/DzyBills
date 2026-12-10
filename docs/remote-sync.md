@@ -43,7 +43,14 @@ Local migration `0011_remote_sync.sql` adds per-tenant/branch/terminal settings.
 
 Endpoint/device changes reset the endpoint-specific cursor; changing only the secret preserves it. Worker results are rejected if credentials/settings changed while work ran. Push marks only acknowledged events sent and retains failed attempts/errors for retry. Pull validates tenant and cursor order, writes to the existing idempotent local applied-event/conflict ledger, then advances the cursor. Unknown local branches or terminals stop pull without skipping the failing event. Already durable earlier events retain their progress.
 
-Incoming events are **not materialized into local business tables**. Full second-installation bootstrap, master-data replication, local financial reconstruction, inventory reconciliation, conflict-resolution operations, and broader multi-terminal replication remain roadmap work.
+Incoming events are **not materialized into live business tables**. A bounded,
+read-only bootstrap mirror now stores accepted `invoice/create` events in
+`bootstrap_invoices` / `bootstrap_invoice_lines`, keyed by cloud `event_id`;
+re-pulling the same event does not duplicate rows. This mirror never writes
+invoices, stock, batches, customers or ledgers, so it cannot corrupt the live
+branch. Master-data replication, complete entity coverage (returns, purchases,
+stock audits), local financial reconstruction and merge policies remain
+roadmap work.
 
 ## SQLite and PostgreSQL verification boundary
 

@@ -193,6 +193,10 @@ impl Database {
     ///
     /// Returns [`StorageError::Forbidden`] without sync access, a validation
     /// error for malformed events, or a database error.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one transaction validates, conflict-checks, applies and mirrors the remote event"
+    )]
     pub async fn apply_remote_event(
         &self,
         event: &SyncEvent,
@@ -293,8 +297,31 @@ impl Database {
             }
         }
         insert_outbox_event(&mut transaction, event, SyncStatus::Applied, now, Some(now)).await?;
+        if event.entity_type == "invoice" && event.operation == "create" {
+            insert_bootstrap_invoice(&mut transaction, event, now).await?;
+        }
         transaction.commit().await?;
         Ok(RemoteApplyOutcome::Applied)
+    }
+
+    /// Returns the number of read-only bootstrap invoice mirrors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::Forbidden`] without sync access or a database error.
+    pub async fn bootstrap_invoice_count(
+        &self,
+        actor_user_id: Option<&str>,
+    ) -> Result<i64, StorageError> {
+        self.require_permission(actor_user_id, Permission::Sync)
+            .await?;
+        let context = self.branch_context().await?;
+        Ok(
+            sqlx::query_scalar("SELECT COUNT(*) FROM bootstrap_invoices WHERE tenant_id = ?")
+                .bind(&context.tenant_id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
     }
 
     /// Advances a branch/terminal cursor without moving it backwards.
@@ -540,6 +567,73 @@ impl Database {
         transaction.commit().await?;
         Ok(())
     }
+}
+
+async fn insert_bootstrap_invoice(
+    transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    event: &SyncEvent,
+    now: i64,
+) -> Result<(), StorageError> {
+    let value: serde_json::Value = serde_json::from_str(&event.payload_json)
+        .map_err(|_| StorageError::InventoryInconsistent)?;
+    let text = |key: &str| value.get(key).and_then(serde_json::Value::as_str);
+    let number = |key: &str| value.get(key).and_then(serde_json::Value::as_i64);
+    sqlx::query(
+        "INSERT OR IGNORE INTO bootstrap_invoices
+            (event_id, tenant_id, branch_id, invoice_id, invoice_number, payment_mode,
+             taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise,
+             total_paise, source_created_at, payload_json, materialized_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&event.event_id)
+    .bind(&event.tenant_id)
+    .bind(&event.branch_id)
+    .bind(&event.entity_id)
+    .bind(text("invoice_number"))
+    .bind(text("payment_mode"))
+    .bind(number("taxable_paise"))
+    .bind(number("cgst_paise"))
+    .bind(number("sgst_paise"))
+    .bind(number("igst_paise"))
+    .bind(number("round_off_paise"))
+    .bind(number("total_paise"))
+    .bind(number("created_at"))
+    .bind(&event.payload_json)
+    .bind(now)
+    .execute(&mut **transaction)
+    .await?;
+    if let Some(lines) = value.get("lines").and_then(serde_json::Value::as_array) {
+        for (index, line) in lines.iter().enumerate() {
+            let line_text = |key: &str| line.get(key).and_then(serde_json::Value::as_str);
+            let line_number = |key: &str| line.get(key).and_then(serde_json::Value::as_i64);
+            sqlx::query(
+                "INSERT OR IGNORE INTO bootstrap_invoice_lines
+                    (id, event_id, line_index, medicine_id, batch_id, medicine_name,
+                     batch_number, expiry, units, free_units, unit_price_paise,
+                     taxable_paise, cgst_paise, sgst_paise, igst_paise, total_paise)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(format!("{}:{index}", event.event_id))
+            .bind(&event.event_id)
+            .bind(i64::try_from(index).unwrap_or(i64::MAX))
+            .bind(line_text("medicine_id"))
+            .bind(line_text("batch_id"))
+            .bind(line_text("medicine_name"))
+            .bind(line_text("batch_number"))
+            .bind(line_text("expiry"))
+            .bind(line_number("units"))
+            .bind(line_number("free_units"))
+            .bind(line_number("unit_price_paise"))
+            .bind(line_number("taxable_paise"))
+            .bind(line_number("cgst_paise"))
+            .bind(line_number("sgst_paise"))
+            .bind(line_number("igst_paise"))
+            .bind(line_number("total_paise"))
+            .execute(&mut **transaction)
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 fn existing_conflict_outcome(resolution: &str) -> RemoteApplyOutcome {
@@ -885,6 +979,7 @@ mod tests {
                 .unwrap(),
             RemoteApplyOutcome::Applied
         );
+        assert_eq!(db.bootstrap_invoice_count(Some(&actor)).await.unwrap(), 1);
         assert_eq!(
             db.apply_remote_event(&incoming, Some(&actor))
                 .await

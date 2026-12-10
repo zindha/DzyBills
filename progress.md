@@ -1,5 +1,12 @@
 # Progress log
 
+## 2026-12-10 (General backlog, bootstrap mirror)
+- Added a fail-safe, read-only bootstrap invoice mirror keyed by cloud event ID.
+  It records accepted invoice headers and lines without touching live invoices,
+  stock, customers or ledgers; re-pulls are idempotent.
+- Boundary: master-data bootstrap, returns/purchases/stock-audit mirrors and
+  merge policies remain unimplemented.
+
 ## 2026-12-10 (Backlog #9/#10 remaining slices)
 - Added a tenant-wide in-transit stock valuation report with remaining units,
   cost, GST and MRP, plus CSV export from Transfers.
