@@ -105,8 +105,10 @@ queued in private app storage when the desktop is unreachable or returns a
 server-side failure. The queue is capped at 50 writes, keeps the original
 `client_sale_id`/`client_return_id`, and is retried with **Sync pending
 sales/returns**; rejected items do not block later ones and can be discarded
-explicitly. There is no automatic background sync, Bluetooth printer path, or
-built-in TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+explicitly. It also retries automatically on app start when the desktop is
+reachable and when Android reports a newly available network. There is no OS
+background worker while the app is closed, Bluetooth printer path, or built-in
+TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
 
 ## Phone returns
 

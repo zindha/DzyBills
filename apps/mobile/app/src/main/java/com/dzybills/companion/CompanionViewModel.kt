@@ -1,6 +1,9 @@
 package com.dzybills.companion
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +66,13 @@ class CompanionViewModel(application: Application, private val saved: SavedState
     private val images = ImageProcessor(application, store.pagesDir)
     private var saveJob: Job? = null
     private var pendingReturnId: String? = null
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+    private var networkCallbackRegistered = false
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            viewModelScope.launch { attemptAutoSync() }
+        }
+    }
     var state by mutableStateOf(CompanionState(deviceName = store.deviceName, baseUrl = store.lastBaseUrl))
         private set
 
@@ -80,7 +90,43 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         val pendingWrites = runCatching { store.readPendingWrites() }.getOrDefault(emptyList())
         state = state.copy(session = session, pages = pages, uploads = uploads, pendingWrites = pendingWrites, acceptedBillId = runCatching { store.acceptedBillId(pages) }.getOrNull(),
             screen = if (session == null) Screen.PAIR else Screen.HOME)
-        if (session != null) checkConnection()
+        if (session != null) {
+            checkConnection()
+            startAutoSync()
+        }
+    }
+
+    private fun startAutoSync() {
+        if (networkCallbackRegistered || state.session == null) return
+        val manager = connectivity ?: return
+        runCatching { manager.registerDefaultNetworkCallback(networkCallback) }
+            .onSuccess {
+                networkCallbackRegistered = true
+                viewModelScope.launch {
+                    delay(500)
+                    attemptAutoSync()
+                }
+            }
+    }
+
+    private fun stopAutoSync() {
+        if (!networkCallbackRegistered) return
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
+        networkCallbackRegistered = false
+    }
+
+    override fun onCleared() {
+        stopAutoSync()
+        super.onCleared()
+    }
+
+    private suspend fun attemptAutoSync() {
+        if (state.session == null || state.busy != null) return
+        val pending = io { store.readPendingWrites() }
+        if (pending.isEmpty()) return
+        val capabilities = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+        if (capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) return
+        syncPendingWritesInternal(automatic = true)
     }
 
     fun navigate(screen: Screen) {
@@ -127,10 +173,12 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         io { store.saveSession(session) }
         state = state.copy(session = session, baseUrl = session.baseUrl, pairingToken = "", screen = Screen.HOME,
             connected = null, notice = "Paired with ${session.tenantName} · ${session.branchName}.")
+        startAutoSync()
         // Pairing success is not a health response; the home screen can check it separately.
     }
 
     fun unpair() = operation("Removing pairing…") {
+        stopAutoSync()
         saveJob?.cancel()
         io { store.forgetCredential(); store.clearAllBillData(); store.clearPendingWrites(); store.saveUploads(emptyList()) }
         state = CompanionState(baseUrl = store.lastBaseUrl, deviceName = store.deviceName, notice = "Phone unpaired. Revoke this device on the desktop if needed.")
@@ -140,6 +188,9 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         val health = io { api().health() }
         state = state.copy(health = health, connected = health.status.lowercase() in setOf("ok", "healthy", "ready", "up"),
             notice = "Desktop: ${health.status} · ${health.version}")
+        if (state.pendingWrites.isNotEmpty() && state.connected == true) {
+            viewModelScope.launch { delay(250); attemptAutoSync() }
+        }
     }
 
     fun acceptBarcode(raw: String, mode: String, incrementQuantity: Boolean = true, afterLookup: (() -> Unit)? = null) = operation("Looking up medicine…") {
@@ -480,42 +531,51 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         state = state.copy(pendingWrites = io { store.readPendingWrites() }, error = null)
     }
 
-    fun syncPendingWrites() = operation("Syncing offline writes…", write = true, saleWrite = true) {
-        val pending = io { store.readPendingWrites() }
-        if (pending.isEmpty()) {
-            state = state.copy(notice = "No offline sales or returns are waiting.")
-            return@operation
-        }
-        var posted = 0
-        var failed = 0
-        var failure: String? = null
-        for (write in pending) {
-            try {
-                if (write.kind == "sale") {
-                    api().createSale(org.json.JSONObject(write.payload))
-                } else {
-                    api().createReturn(org.json.JSONObject(write.payload))
-                }
-            } catch (error: IOException) {
-                state = state.copy(connected = false, pendingWrites = io { store.readPendingWrites() },
-                    error = "$posted pending write(s) posted. ${pending.size - posted} still waiting; the desktop is unreachable.")
+    fun syncPendingWrites() = syncPendingWritesInternal(automatic = false)
+
+    private fun syncPendingWritesInternal(automatic: Boolean) =
+        operation("Syncing offline writes…", write = true, saleWrite = true) {
+            val pending = io { store.readPendingWrites() }
+            if (pending.isEmpty()) {
+                if (!automatic) state = state.copy(notice = "No offline sales or returns are waiting.")
                 return@operation
-            } catch (error: ApiFailure) {
-                if (error.rePair) throw error
-                failed++
-                failure = error.message
-                continue
             }
-            io { store.removePendingWrite(write.id) }
-            posted++
-            state = state.copy(pendingWrites = io { store.readPendingWrites() }, connected = true)
+            var posted = 0
+            var failed = 0
+            var failure: String? = null
+            for (write in pending) {
+                try {
+                    if (write.kind == "sale") {
+                        api().createSale(org.json.JSONObject(write.payload))
+                    } else {
+                        api().createReturn(org.json.JSONObject(write.payload))
+                    }
+                } catch (error: IOException) {
+                    state = state.copy(
+                        connected = false,
+                        pendingWrites = io { store.readPendingWrites() },
+                        error = if (automatic) null else "$posted pending write(s) posted. ${pending.size - posted} still waiting; the desktop is unreachable.",
+                    )
+                    return@operation
+                } catch (error: ApiFailure) {
+                    if (error.rePair) throw error
+                    failed++
+                    failure = error.message
+                    continue
+                }
+                io { store.removePendingWrite(write.id) }
+                posted++
+                state = state.copy(pendingWrites = io { store.readPendingWrites() }, connected = true)
+            }
+            state = if (automatic) {
+                if (posted > 0) state.copy(notice = "Auto-synced $posted offline write(s) to the desktop.", error = null)
+                else state
+            } else if (failed > 0) {
+                state.copy(error = "$posted offline write(s) posted. $failed still waiting: ${failure ?: "desktop rejected the write"}")
+            } else {
+                state.copy(notice = "$posted offline write(s) posted to the desktop.", connected = true)
+            }
         }
-        state = if (failed > 0) {
-            state.copy(error = "$posted offline write(s) posted. $failed still waiting: ${failure ?: "desktop rejected the write"}")
-        } else {
-            state.copy(notice = "$posted offline write(s) posted to the desktop.", connected = true)
-        }
-    }
 
     private fun api(): ApiClient {
         val session = state.session ?: throw IllegalArgumentException("Pair this phone with a desktop first.")
@@ -532,6 +592,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             catch (error: CancellationException) { throw error }
             catch (error: ApiFailure) {
                 if (error.rePair) {
+                    stopAutoSync()
                     io { store.forgetCredential() }
                     state = state.copy(session = null, pairingToken = "", screen = Screen.PAIR, continuous = false, connected = false)
                 }

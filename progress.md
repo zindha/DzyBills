@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-10 (Post-parity backlog #7, automatic queue sync)
+- The Android queue now retries on app start when the desktop is reachable and
+  when Android reports a newly available network, in addition to the manual
+  sync button. Automatic failures stay silent and keep pending writes.
+- Boundary: no OS background worker when the app is closed, no Bluetooth
+  printing and no TLS terminator.
+- Gates: Android tests pass; debug APK assembled.
+
 ## 2026-12-10 (Post-parity backlog #10, credit and statements)
 - Credit-invoice returns now post a distinct `credit_return` customer-ledger
   entry for the credit-note total, reducing udhaar without appearing as cash or

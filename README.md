@@ -28,7 +28,7 @@ The design goal is practical feature parity with established Tamil Nadu pharmacy
 | Clinical | Prescriber master, prescriptions, Schedule H/H1/X enforcement, doctor referral commission and payouts |
 | Compliance | GSTR-1, GSTR-3B, GSTR-9, GSTR-9C working papers, GSTR-2B/2A reconciliation, e-invoice/IRN, e-way bills, HSN/slab reports |
 | Operations | Day book, expenses, cash reconciliation, offers/schemes, free quantity, loyalty, stock transfers, multi-branch administration |
-| Phone | Android sales, quotes, returns, barcode scan, purchase-bill OCR, offline write queue, LAN pairing/revocation |
+| Phone | Android sales, quotes, returns, barcode scan, purchase-bill OCR, offline write queue with automatic retry on connectivity, LAN pairing/revocation |
 | Resilience | Encrypted scheduled backups, recovery key, retention, off-site folder copy, staged restore and rollback |
 | Sync | Local outbox, authenticated LAN/remote sync, reference cloud service, conflict ledger, audit log |
 
