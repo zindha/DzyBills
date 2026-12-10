@@ -36,6 +36,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
 
 mod backup;
+mod backup_crypto;
 mod printer;
 mod remote_ui;
 mod ui_support;
@@ -8037,6 +8038,22 @@ fn sync_error_message(error: &StorageError) -> String {
     }
 }
 
+fn backup_settings_from_form(window: &MainWindow) -> Result<backup::BackupSettings, String> {
+    let retention = window
+        .get_backup_retention()
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| "Retention must be a whole number from 1 to 365.".to_owned())?;
+    let settings = backup::BackupSettings {
+        schedule: window.get_backup_schedule().to_string(),
+        retention,
+        offsite: window.get_backup_offsite().to_string(),
+        encrypt: window.get_backup_encrypt(),
+    };
+    settings.validate()?;
+    Ok(settings)
+}
+
 fn install_backup(
     window: &MainWindow,
     database: &Arc<Database>,
@@ -8048,6 +8065,9 @@ fn install_backup(
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."))
         .to_path_buf();
+    if let Err(error) = backup::run_scheduled_backup(database, runtime, &data_root) {
+        eprintln!("scheduled backup failed: {error}");
+    }
     let weak = window.as_weak();
     let root = data_root.clone();
     window.on_backup_load(move || {
@@ -8058,6 +8078,11 @@ fn install_backup(
             return;
         }
         window.set_backup_error("".into());
+        let settings = backup::read_settings(&root);
+        window.set_backup_schedule(settings.schedule.into());
+        window.set_backup_retention(settings.retention.to_string().into());
+        window.set_backup_offsite(settings.offsite.into());
+        window.set_backup_encrypt(settings.encrypt);
         let latest = backup::latest_backup(&root);
         if let Some(path) = latest.as_ref() {
             window.set_backup_last_path(path.display().to_string().into());
@@ -8105,7 +8130,14 @@ fn install_backup(
         }
         window.set_backup_error("".into());
         window.set_backup_status("Writing a consistent database snapshot…".into());
-        match backup::create_backup(&db, &rt, &root) {
+        let settings = match backup_settings_from_form(&window) {
+            Ok(settings) => settings,
+            Err(message) => {
+                window.set_backup_error(message.into());
+                return;
+            }
+        };
+        match backup::create_backup_with_settings(&db, &rt, &root, &settings) {
             Ok(folder) => {
                 window.set_backup_last_path(folder.display().to_string().into());
                 window.set_backup_input(folder.display().to_string().into());

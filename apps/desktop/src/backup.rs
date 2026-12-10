@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Local};
 use dzybills_storage::{BackupInspection, Database, inspect_backup};
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Runtime;
@@ -16,6 +17,64 @@ struct BackupManifest {
     invoices: i64,
     customers: i64,
     medicines: i64,
+    #[serde(default)]
+    encrypted: bool,
+}
+
+/// Local backup schedule, retention, encryption and off-site folder settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct BackupSettings {
+    pub(crate) schedule: String,
+    pub(crate) retention: u32,
+    pub(crate) offsite: String,
+    pub(crate) encrypt: bool,
+}
+
+impl Default for BackupSettings {
+    fn default() -> Self {
+        Self {
+            schedule: "manual".to_owned(),
+            retention: 7,
+            offsite: String::new(),
+            encrypt: false,
+        }
+    }
+}
+
+impl BackupSettings {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if !matches!(self.schedule.as_str(), "manual" | "daily" | "weekly") {
+            return Err("Backup schedule must be manual, daily, or weekly.".to_owned());
+        }
+        if !(1..=365).contains(&self.retention) {
+            return Err("Backup retention must be between 1 and 365.".to_owned());
+        }
+        if self.offsite.chars().count() > 1000 || self.offsite.chars().any(char::is_control) {
+            return Err("Off-site folder path is invalid.".to_owned());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn read_settings(data_root: &Path) -> BackupSettings {
+    std::fs::read_to_string(data_root.join("backup-settings.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .filter(|settings: &BackupSettings| settings.validate().is_ok())
+        .unwrap_or_default()
+}
+
+pub(crate) fn save_settings(data_root: &Path, settings: &BackupSettings) -> Result<(), String> {
+    settings.validate()?;
+    if settings.encrypt && !data_root.join("backup-recovery-exported").exists() {
+        return Err("Export the backup recovery key before enabling encrypted backups.".to_owned());
+    }
+    std::fs::create_dir_all(data_root)
+        .map_err(|error| format!("Could not create the data folder: {error}"))?;
+    let json = serde_json::to_string_pretty(settings)
+        .map_err(|error| format!("Could not encode backup settings: {error}"))?;
+    std::fs::write(data_root.join("backup-settings.json"), json)
+        .map_err(|error| format!("Could not save backup settings: {error}"))
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,6 +94,7 @@ fn timestamp() -> String {
 }
 
 /// Writes a consistent snapshot and a manifest into a new timestamped folder.
+#[cfg(test)]
 pub(crate) fn create_backup(
     database: &Database,
     runtime: &Runtime,
@@ -51,27 +111,60 @@ pub(crate) fn create_backup(
     }
     std::fs::create_dir_all(&folder)
         .map_err(|error| format!("Could not create the backup folder: {error}"))?;
-    let target = folder.join("dzybills.sqlite");
+    let snapshot = folder.join("dzybills.sqlite");
     runtime
-        .block_on(database.backup_to(&target))
+        .block_on(database.backup_to(&snapshot))
         .map_err(|error| format!("Could not write the database snapshot: {error}"))?;
     let inspection = runtime
-        .block_on(inspect_backup(&target))
+        .block_on(inspect_backup(&snapshot))
         .map_err(|error| format!("The snapshot did not validate: {error}"))?;
+    if settings.encrypt {
+        let key = load_or_create_key(data_root)?;
+        let encrypted = folder.join("dzybills.sqlite.enc");
+        if let Err(error) = crate::backup_crypto::encrypt_file(&snapshot, &encrypted, &key) {
+            let _ = std::fs::remove_dir_all(&folder);
+            return Err(error);
+        }
+        std::fs::remove_file(&snapshot)
+            .map_err(|error| format!("Could not remove the plaintext snapshot: {error}"))?;
+    }
     let manifest = BackupManifest {
-        format: 1,
-        created_at: chrono::Local::now().to_rfc3339(),
+        format: 2,
+        created_at: Local::now().to_rfc3339(),
         schema_version: inspection.schema_version,
         tenant_name: inspection.tenant_name,
         branch_name: inspection.branch_name,
         invoices: inspection.invoices,
         customers: inspection.customers,
         medicines: inspection.medicines,
+        encrypted: settings.encrypt,
     };
     let json = serde_json::to_string_pretty(&manifest)
         .map_err(|error| format!("Could not write the backup manifest: {error}"))?;
     std::fs::write(folder.join("backup.json"), json)
         .map_err(|error| format!("Could not write the backup manifest: {error}"))?;
+    prune(&backups, settings.retention);
+    let offsite = settings.offsite.trim();
+    if !offsite.is_empty() {
+        let root = PathBuf::from(offsite);
+        std::fs::create_dir_all(&root)
+            .map_err(|error| format!("Could not create the off-site folder: {error}"))?;
+        let name = folder
+            .file_name()
+            .ok_or_else(|| "Backup folder has no name.".to_owned())?;
+        let target = root.join(name);
+        std::fs::create_dir_all(&target)
+            .map_err(|error| format!("Could not create the off-site backup folder: {error}"))?;
+        for file in ["dzybills.sqlite", "dzybills.sqlite.enc", "backup.json"] {
+            let source = folder.join(file);
+            if source.is_file() {
+                std::fs::copy(&source, target.join(file)).map_err(|error| {
+                    format!("Could not copy {file} to the off-site folder: {error}")
+                })?;
+            }
+        }
+        prune(&root, settings.retention);
+    }
     Ok(folder)
 }
 
@@ -87,13 +180,18 @@ pub(crate) fn stage_restore(
         return Err("Choose a backup folder or dzybills.sqlite file.".to_owned());
     }
     let source_db = if input.is_dir() {
-        input.join("dzybills.sqlite")
+        let plain = input.join("dzybills.sqlite");
+        if plain.is_file() {
+            plain
+        } else {
+            input.join("dzybills.sqlite.enc")
+        }
     } else {
         input
     };
     if !source_db.is_file() {
         return Err(format!(
-            "No dzybills.sqlite backup was found at {}.",
+            "No dzybills.sqlite or dzybills.sqlite.enc backup was found at {}.",
             source_db.display()
         ));
     }
@@ -112,15 +210,15 @@ pub(crate) fn stage_restore(
                 sidecar.display()
             ));
         }
-    }
-    let inspection = runtime
-        .block_on(inspect_backup(&source_db))
-        .map_err(|error| format!("This file is not a usable DzyBills backup: {error}"))?;
-    if inspection.schema_version > current_schema {
-        return Err(
-            "This backup was made by a newer DzyBills version; update the app before restoring."
-                .to_owned(),
-        );
+        for suffix in ["-wal", "-shm"] {
+            let sidecar = sidecar(&source_db, suffix);
+            if sidecar.exists() {
+                return Err(format!(
+                    "This backup has an active {} file. Use Back up now so the snapshot includes every committed transaction.",
+                    sidecar.display()
+                ));
+            }
+        }
     }
     let restore_dir = data_root.join("restore");
     if restore_dir.exists() {
@@ -130,8 +228,23 @@ pub(crate) fn stage_restore(
     std::fs::create_dir_all(&restore_dir)
         .map_err(|error| format!("Could not create the restore staging folder: {error}"))?;
     let staged = restore_dir.join("dzybills.sqlite");
-    std::fs::copy(&source_db, &staged)
-        .map_err(|error| format!("Could not stage the backup: {error}"))?;
+    if encrypted {
+        let key = load_or_create_key(data_root)?;
+        crate::backup_crypto::decrypt_file(&source_db, &staged, &key)?;
+    } else {
+        std::fs::copy(&source_db, &staged)
+            .map_err(|error| format!("Could not stage the backup: {error}"))?;
+    }
+    let inspection = runtime
+        .block_on(inspect_backup(&staged))
+        .map_err(|error| format!("This file is not a usable DzyBills backup: {error}"))?;
+    if inspection.schema_version > current_schema {
+        let _ = std::fs::remove_dir_all(&restore_dir);
+        return Err(
+            "This backup was made by a newer DzyBills version; update the app before restoring."
+                .to_owned(),
+        );
+    }
     let marker = marker_from_inspection(&source_db, &inspection);
     write_marker(data_root, &marker)?;
     Ok(marker)
@@ -231,7 +344,10 @@ pub(crate) fn latest_backup(data_root: &Path) -> Option<PathBuf> {
     let mut folders = std::fs::read_dir(data_root.join("backups"))
         .ok()?
         .flatten()
-        .filter(|entry| entry.path().join("dzybills.sqlite").is_file())
+        .filter(|entry| {
+            entry.path().join("dzybills.sqlite").is_file()
+                || entry.path().join("dzybills.sqlite.enc").is_file()
+        })
         .map(|entry| entry.path())
         .collect::<Vec<_>>();
     folders.sort();
@@ -272,7 +388,9 @@ fn write_marker(data_root: &Path, marker: &RestoreMarker) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_staged_restore, cancel_pending_restore, create_backup, pending_restore, stage_restore,
+        BackupSettings, apply_staged_restore, cancel_pending_restore, create_backup,
+        create_backup_with_settings, export_recovery_key, import_recovery_key, pending_restore,
+        run_scheduled_backup, save_settings, stage_restore,
     };
     use dzybills_domain::OnboardingDraft;
     use dzybills_storage::Database;

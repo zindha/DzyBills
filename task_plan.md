@@ -32,7 +32,7 @@ the next starts.
 | 5 | E-invoice IRP submission, acknowledgement and signed QR | **Functional** — GSP/middleware submission stores IRN/ack/signed QR, saves QR SVG and cancels via GSP; direct IRP encryption/signing remains a boundary. |
 | 6 | Physical ESC/POS validation and TSPL/ZPL label languages | **Partial** — TSPL2/ZPL renderers, raw delivery and receipt/label test actions landed; physical printer validation still requires hardware. |
 | 7 | Phone terminal hardening: device validation, returns/cancel, offline queue, Bluetooth, TLS terminator | **Partial** — idempotent phone returns/cancel and a manual offline sale/return queue landed; automatic background retry, Bluetooth printing and TLS terminator remain. |
-| 8 | Backup schedule/encryption/off-site and cloud/PostgreSQL materialization | Pending |
+| 8 | Backup schedule/encryption/off-site and cloud/PostgreSQL materialization | **Partial** — encrypted snapshots, DPAPI key with portable recovery export/import, daily/weekly startup schedule, retention and off-site folder copy landed; PostgreSQL runtime/materialization remains pending. |
 | 9 | Transfer partial receive, barcode copy, valuation/GST/e-way | Pending |
 | 10 | Day book/offers/loyalty residual rules, customer statement paging, remaining native captures | Pending |
 

@@ -1467,6 +1467,11 @@ export component MainWindow inherits Window {
     in-out property <string> loyalty-balance: "—";
     in-out property <string> loyalty-redeem: "";
     in-out property <string> backup-status: "";
+    in-out property <string> backup-schedule: "manual";
+    in-out property <string> backup-retention: "7";
+    in-out property <string> backup-offsite: "";
+    in-out property <bool> backup-encrypt: false;
+    in-out property <string> backup-recovery-path: "";
     in-out property <string> backup-error: "";
     in-out property <string> backup-last-path: "";
     in-out property <string> backup-input: "";
@@ -1895,6 +1900,9 @@ export component MainWindow inherits Window {
     callback resolve-sync-conflict(int, int, string);
     callback backup-load();
     callback backup-now();
+    callback backup-save-settings(string, string, string, bool);
+    callback backup-export-key(string);
+    callback backup-import-key(string);
     callback backup-restore();
     callback backup-cancel-restore();
     callback backup-restart();
@@ -2681,6 +2689,18 @@ export component MainWindow inherits Window {
                         Text { text: "Back up this computer"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
                         Text { text: "Creates a consistent SQLite snapshot while the app is running, plus a manifest with schema and row counts. Backups stay under the local DzyBills data folder."; color: ClinicalPalette.muted; font-size: Type.body; wrap: word-wrap; }
                         Text { text: "Database only. Phone bill evidence images, receipts and exported files are not included; keep those separately if needed."; color: ClinicalPalette.warning; font-size: Type.caption; wrap: word-wrap; }
+                        HorizontalBox { spacing: 8px;
+                            Choice { width: 130px; model: ["Manual", "Daily", "Weekly"]; current-index: backup-schedule == "daily" ? 1 : backup-schedule == "weekly" ? 2 : 0; selected(index) => { backup-schedule = index == 1 ? "daily" : index == 2 ? "weekly" : "manual"; } }
+                            Entry { width: 110px; text <=> backup-retention; placeholder-text: "Keep N"; }
+                            CheckBox { text: "Encrypt"; checked <=> backup-encrypt; }
+                        }
+                        Entry { text <=> backup-offsite; placeholder-text: "Off-site folder (OneDrive / NAS)"; }
+                        HorizontalBox { spacing: 8px;
+                            Entry { horizontal-stretch: 1; text <=> backup-recovery-path; placeholder-text: "Recovery key file"; }
+                            ActionButton { text: "Export key"; clicked => { backup-export-key(backup-recovery-path); } }
+                            ActionButton { text: "Import key"; clicked => { backup-import-key(backup-recovery-path); } }
+                        }
+                        ActionButton { text: "Save schedule"; horizontal-stretch: 1; clicked => { backup-save-settings(backup-schedule, backup-retention, backup-offsite, backup-encrypt); } }
                         ActionButton { text: I18n.tr("Back up now", "இப்போது காப்பு"); primary: true; horizontal-stretch: 1; clicked => { backup-now(); } }
                         if backup-last-path != "": Text { text: "Latest backup · " + backup-last-path; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
                     }

@@ -1,5 +1,16 @@
 # Progress log
 
+## 2026-12-10 (Post-parity backlog #8, encrypted scheduled backups)
+- Backups optionally use chunked AES-256-GCM with no plaintext snapshot left
+  behind. The key is DPAPI-protected locally and can be exported/imported as a
+  portable recovery file; enabling encryption requires an export first.
+- Daily/weekly startup scheduling, retention pruning and off-site folder copy
+  landed. Restore accepts encrypted folders after decrypting with the local or
+  recovered key.
+- Boundary: PostgreSQL runtime/materialization remains unimplemented; off-site
+  is a filesystem copy, not a network protocol.
+- Gates: desktop backup tests pass (4).
+
 ## 2026-12-10 (Post-parity backlog #7, offline queue)
 - Android persists unreachable/server-failed sales and returns in a private
   AtomicFile queue, capped at 50. Payloads retain `client_sale_id` /
