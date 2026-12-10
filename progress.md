@@ -1,5 +1,17 @@
 # Progress log
 
+## 2026-12-10 (Post-parity backlog #9, transfer completion)
+- Transfers support per-line partial receipt with received/remaining progress;
+  omitted lines receive zero and the header remains in transit until complete.
+  Cancellation is refused after any receipt.
+- Destination masters copy source barcodes when absent. Transfer records now
+  expose cost/MRP/GST valuation and an e-way threshold, and export a working
+  stock-transfer/e-way Part-A JSON document.
+- Boundary: no NIC e-way portal submission and no cross-branch in-transit
+  valuation report.
+- Gates: workspace **413 passed** (storage 153, desktop 60); transfer tests 5;
+  fmt/core-clippy clean.
+
 ## 2026-12-10 (Post-parity backlog #8, encrypted scheduled backups)
 - Backups optionally use chunked AES-256-GCM with no plaintext snapshot left
   behind. The key is DPAPI-protected locally and can be exported/imported as a

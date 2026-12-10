@@ -1661,6 +1661,7 @@ export component MainWindow inherits Window {
     in-out property <[TransferCartView]> transfer-cart: [];
     in-out property <[StockTransferItemView]> transfer-items: [];
     in-out property <string> transfer-items-label: "Select a transfer.";
+    in-out property <string> transfer-receive-quantities: "";
     in-out property <[string]> user-choices: [];
     in-out property <[string]> role-choices: [];
     in-out property <string> signed-in-user: "";
@@ -1798,6 +1799,8 @@ export component MainWindow inherits Window {
     callback remove-transfer-line(int);
     callback send-transfer(int, string);
     callback receive-transfer();
+    callback receive-transfer-partial(string);
+    callback export-transfer-document();
     callback cancel-transfer();
     callback return-stock(int, string, string, string);
     callback find-barcode(string);
@@ -2914,6 +2917,16 @@ export component MainWindow inherits Window {
                                 Text { text: row.units; color: ClinicalPalette.ink; font-size: Type.caption; height: 18px; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
                             }
                             HorizontalBox { spacing: 8px;
+                                Entry { horizontal-stretch: 1; text <=> transfer-receive-quantities; placeholder-text: "Receive units in line order (blank = all)"; }
+                                ActionButton {
+                                    text: "Receive entered";
+                                    enabled: transfer-selection >= 0 && transfer-selection < stock-transfers.length
+                                        && stock-transfers[transfer-selection].status-code == "in_transit"
+                                        && stock-transfers[transfer-selection].direction-code == "incoming";
+                                    clicked => { receive-transfer-partial(transfer-receive-quantities); }
+                                }
+                            }
+                            HorizontalBox { spacing: 8px;
                                 ActionButton {
                                     text: I18n.tr("Receive here", "இங்கே பெறு");
                                     horizontal-stretch: 1;
@@ -2921,6 +2934,11 @@ export component MainWindow inherits Window {
                                         && stock-transfers[transfer-selection].status-code == "in_transit"
                                         && stock-transfers[transfer-selection].direction-code == "incoming";
                                     clicked => { receive-transfer(); }
+                                }
+                                ActionButton {
+                                    text: "Export document";
+                                    enabled: transfer-selection >= 0 && transfer-selection < stock-transfers.length;
+                                    clicked => { export-transfer-document(); }
                                 }
                                 ActionButton {
                                     text: "Cancel in transit";

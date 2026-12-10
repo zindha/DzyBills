@@ -29,8 +29,9 @@ use dzybills_storage::{
     Database, EwayPortalConfig, GstReport, Gstr2Reconciliation, Gstr9cInput, InvoiceDetail,
     InvoiceDetailLine, IrpPortalConfig, LedgerDay, MedicineRecord, MobileBillUpload,
     MobileCartAddition, MrpHistoryRecord, PharmacistRecord, PrescriptionRecord,
-    PurchaseOrderRecord, Quote, StockAuditRecord, StockTransferRecord, StorageError,
-    SupplierRecord, UserRecord, audit_entries_csv, gst_report_csv, gstr2_csv, reports_csv,
+    PurchaseOrderRecord, Quote, StockAuditRecord, StockTransferItem, StockTransferRecord,
+    StorageError, SupplierRecord, UserRecord, audit_entries_csv, gst_report_csv, gstr2_csv,
+    reports_csv,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
@@ -120,6 +121,7 @@ fn main() -> Result<()> {
     let stock_transfers: Rc<RefCell<Vec<StockTransferRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let transfer_branches: Rc<RefCell<Vec<BranchRecord>>> = Rc::new(RefCell::new(Vec::new()));
     let transfer_cart: Rc<RefCell<Vec<TransferCartLine>>> = Rc::new(RefCell::new(Vec::new()));
+    let transfer_items: Rc<RefCell<Vec<StockTransferItem>>> = Rc::new(RefCell::new(Vec::new()));
     let billing_customers: Rc<RefCell<Vec<CustomerOutstanding>>> =
         Rc::new(RefCell::new(Vec::new()));
     let sync_conflicts: Rc<RefCell<Vec<SyncConflict>>> = Rc::new(RefCell::new(Vec::new()));
@@ -716,6 +718,7 @@ fn main() -> Result<()> {
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
     let callback_transfers = Rc::clone(&stock_transfers);
+    let callback_transfer_items = Rc::clone(&transfer_items);
     window.on_select_transfer(move |index| {
         let Some(window) = weak_window.upgrade() else {
             return;
@@ -732,23 +735,35 @@ fn main() -> Result<()> {
             .map_or(record.status_code.as_str(), |status| status.label());
         window.set_transfer_items_label(
             format!(
-                "{} · {} → {} · {}",
-                record.transfer_number, record.from_branch_name, record.to_branch_name, status
+                "{} · {} → {} · {} · cost {} · GST {} · {}",
+                record.transfer_number,
+                record.from_branch_name,
+                record.to_branch_name,
+                status,
+                Money::from_paise(record.cost_value_paise),
+                Money::from_paise(record.gst_value_paise),
+                if record.eway_required {
+                    "e-way required"
+                } else {
+                    "below e-way threshold"
+                }
             )
             .into(),
         );
         match callback_runtime.block_on(callback_database.stock_transfer_items(&record.id)) {
             Ok(items) => {
                 let views = items
-                    .into_iter()
+                    .iter()
                     .map(|item| StockTransferItemView {
-                        medicine: item.medicine_name.into(),
-                        batch: item.batch_number.into(),
-                        expiry: item.expiry.into(),
-                        units: item.units.to_string().into(),
+                        medicine: item.medicine_name.clone().into(),
+                        batch: item.batch_number.clone().into(),
+                        expiry: item.expiry.clone().into(),
+                        units: format!("{}/{}", item.received_units, item.units).into(),
                     })
                     .collect::<Vec<_>>();
+                *callback_transfer_items.borrow_mut() = items;
                 window.set_transfer_items(ModelRc::new(VecModel::from(views)));
+                window.set_transfer_receive_quantities("".into());
                 window.set_error_message("".into());
             }
             Err(error) => window.set_error_message(error.to_string().into()),
@@ -900,6 +915,100 @@ fn main() -> Result<()> {
     let callback_runtime = Arc::clone(&runtime);
     let callback_user = Rc::clone(&session_user);
     let callback_transfers = Rc::clone(&stock_transfers);
+    let callback_transfer_items = Rc::clone(&transfer_items);
+    let callback_transfer_branches = Rc::clone(&transfer_branches);
+    let callback_medicines = Rc::clone(&medicines);
+    window.on_receive_transfer_partial(move |text| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(record) = usize::try_from(window.get_transfer_selection())
+            .ok()
+            .and_then(|index| callback_transfers.borrow().get(index).cloned())
+        else {
+            window.set_transfer_notice("Select an incoming transfer first.".into());
+            window.set_transfer_error("1".into());
+            return;
+        };
+        let items = callback_transfer_items.borrow().clone();
+        if items.is_empty() {
+            window.set_transfer_notice("Select the transfer again before receiving.".into());
+            window.set_transfer_error("1".into());
+            return;
+        }
+        let quantities = if text.trim().is_empty() {
+            Vec::new()
+        } else {
+            let values = text
+                .split(',')
+                .map(|value| value.trim().parse::<i64>())
+                .collect::<Result<Vec<_>, _>>();
+            match values {
+                Ok(values) if values.len() == items.len() => items
+                    .iter()
+                    .zip(values)
+                    .filter(|(_, units)| *units > 0)
+                    .map(|(item, units)| (item.id.clone(), units))
+                    .collect(),
+                _ => {
+                    window.set_transfer_notice(
+                        "Enter one whole received quantity per line, separated by commas.".into(),
+                    );
+                    window.set_transfer_error("1".into());
+                    return;
+                }
+            }
+        };
+        if quantities.is_empty() {
+            window.set_transfer_notice("Enter at least one received quantity.".into());
+            window.set_transfer_error("1".into());
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        match callback_runtime.block_on(callback_database.receive_stock_transfer_quantities(
+            &record.id,
+            &quantities,
+            actor.as_deref(),
+        )) {
+            Ok(()) => {
+                window.set_transfer_notice(
+                    format!(
+                        "{} partially received into this branch.",
+                        record.transfer_number
+                    )
+                    .into(),
+                );
+                window.set_transfer_error("".into());
+                if let Err(message) = refresh_inventory(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_medicines,
+                ) {
+                    window.set_error_message(message.into());
+                }
+                if let Err(message) = refresh_stock_transfers(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_transfers,
+                    &callback_transfer_branches,
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => {
+                window.set_transfer_notice(error.to_string().into());
+                window.set_transfer_error("1".into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    let callback_transfers = Rc::clone(&stock_transfers);
     let callback_transfer_branches = Rc::clone(&transfer_branches);
     let callback_medicines = Rc::clone(&medicines);
     window.on_receive_transfer(move || {
@@ -996,6 +1105,45 @@ fn main() -> Result<()> {
                     &callback_transfer_branches,
                 ) {
                     window.set_error_message(message.into());
+                }
+            }
+            Err(error) => {
+                window.set_transfer_notice(error.to_string().into());
+                window.set_transfer_error("1".into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_transfers = Rc::clone(&stock_transfers);
+    window.on_export_transfer_document(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(record) = usize::try_from(window.get_transfer_selection())
+            .ok()
+            .and_then(|index| callback_transfers.borrow().get(index).cloned())
+        else {
+            window.set_transfer_notice("Select a transfer first.".into());
+            window.set_transfer_error("1".into());
+            return;
+        };
+        match callback_runtime.block_on(callback_database.stock_transfer_document(&record.id)) {
+            Ok(json) => {
+                let name = format!("transfer-{}.json", safe_file_name(&record.transfer_number));
+                match write_file("exports", &name, &json) {
+                    Ok(path) => {
+                        window.set_transfer_notice(
+                            format!("Transfer document saved to {}.", path.display()).into(),
+                        );
+                        window.set_transfer_error("".into());
+                    }
+                    Err(message) => {
+                        window.set_transfer_notice(message.into());
+                        window.set_transfer_error("1".into());
+                    }
                 }
             }
             Err(error) => {

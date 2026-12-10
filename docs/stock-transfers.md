@@ -30,15 +30,23 @@ and each batch lot onto the transfer.
    **In transit**.
 2. **Receive** (destination branch, inventory permission): each line finds a
    destination medicine by name, strength, dosage form, HSN, and manufacturer. If none exists,
-   a branch-local master is created from the snapshot (rack/bin copied; barcodes
-   are not). Each lot is topped into the destination batch, an `mrp_history`
+   a branch-local master is created from the snapshot, rack/bin and source
+   barcodes are copied, and existing destination masters receive any missing
+   barcodes. Each lot is topped into the destination batch, an `mrp_history`
    `transfer_in` row is written, and a `transfer_in` movement is posted.
-3. **Cancel** (source branch, before receipt): source lots are restored and
-   `transfer_cancel` movements are posted.
+3. **Partial receive**: the destination can enter received units per line in
+   display order (comma-separated). Omitted lines receive zero; the header stays
+   **In transit** with received/remaining units visible until every line is
+   complete. An empty quantity list receives all remaining units.
+4. **Cancel** (source branch, before any receipt): source lots are restored and
+   `transfer_cancel` movements are posted. Cancellation is refused after any
+   partial receipt.
 
 Transfer numbers are per source branch and fiscal year (`TR/<FY>/<seq>`). The
 Transfers screen lists the 100 newest incoming and outgoing transfers for the
-active branch, with batch-level detail.
+active branch, with batch-level detail, cost/MRP/GST valuation and an e-way
+threshold indicator. **Export document** writes a working stock-transfer/e-way
+Part-A JSON document with GSTINs, lines, unit cost/MRP, GST rates and valuation.
 
 ![Incoming and outgoing transfers](ui/set8-transfers.png)
 
@@ -50,10 +58,8 @@ to one inventory row.
 
 ## Boundaries
 
-- All-or-nothing receive; no partial receiving or short-shipment adjustment.
-- No barcode copy to a destination medicine; barcodes remain branch-local.
-- No transfer valuation/GST document, no e-way bill, and no in-transit stock
-  report across branches.
+- The transfer document is a working JSON draft, not a NIC e-way submission.
+- No cross-branch in-transit stock valuation report yet.
 - Expired lots cannot be sent (FEFO excludes them) and cannot be received if
   they expire while in transit; the source may cancel them back.
 - Reception creates a missing destination master; it does not merge differently

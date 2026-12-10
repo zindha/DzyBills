@@ -37,6 +37,12 @@ pub enum TransferError {
     /// Source and destination are the same branch.
     #[error("the destination must be a different branch")]
     SameBranch,
+    /// A receipt quantity is outside zero..remaining.
+    #[error("received units must be between zero and the remaining transfer units")]
+    InvalidReceivedUnits,
+    /// A partially received transfer cannot be cancelled at the source.
+    #[error("a partially received transfer cannot be cancelled")]
+    PartiallyReceived,
 }
 
 /// One medicine and quantity requested in a transfer.
