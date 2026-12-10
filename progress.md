@@ -9,7 +9,8 @@
 - Boundaries: no ageing report or opening-balance import; offers/loyalty retain
   their documented fixed-rate/scope limits.
 - Native captures for Billing credit, Offers and Ledger landed under
-  `docs/ui/phase10-*.png`. The selected-customer loyalty panel is still pending.
+  `docs/ui/phase10-*.png`. Customers (screen 17) and the selected-customer
+  loyalty panel captures are still pending.
 - Remaining #10 scope: offer thresholds/coupons/categories and loyalty
   expiry/tiering need explicit product rules; they were not invented.
 - All customer returns with a customer now restore redeemed points and reverse
