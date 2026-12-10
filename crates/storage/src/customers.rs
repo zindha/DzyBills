@@ -253,6 +253,19 @@ impl Database {
         &self,
         customer_id: &str,
     ) -> Result<CustomerStatement, StorageError> {
+        self.customer_statement_page(customer_id, 0).await
+    }
+
+    /// Reads one page of a customer's ledger, newest first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::NotConfigured`] before onboarding or a database error.
+    pub async fn customer_statement_page(
+        &self,
+        customer_id: &str,
+        page: u32,
+    ) -> Result<CustomerStatement, StorageError> {
         let context = self.branch_context().await?;
         let Some(customer) = self.customer(customer_id).await? else {
             return Err(StorageError::CustomerNotFound);
@@ -285,11 +298,12 @@ impl Database {
              LEFT JOIN invoices i ON i.id = e.invoice_id
              WHERE e.customer_id = ? AND e.branch_id = ?
              ORDER BY e.created_at DESC, e.id DESC
-             LIMIT ?",
+             LIMIT ? OFFSET ?",
         )
         .bind(customer_id)
         .bind(&context.branch_id)
         .bind(STATEMENT_PAGE)
+        .bind(i64::from(page).saturating_mul(STATEMENT_PAGE))
         .fetch_all(&self.pool)
         .await?;
 
@@ -298,11 +312,19 @@ impl Database {
             .map(map_ledger_entry)
             .collect::<Result<Vec<_>, StorageError>>()?;
 
+        let page_size = u32::try_from(STATEMENT_PAGE).unwrap_or(100);
+        let has_more = i64::from(page)
+            .saturating_add(1)
+            .saturating_mul(STATEMENT_PAGE)
+            < total_entries;
         Ok(CustomerStatement {
             customer,
             outstanding: Money::from_paise(outstanding),
             entries,
             total_entries,
+            page,
+            page_size,
+            has_more,
         })
     }
 
@@ -671,6 +693,36 @@ mod tests {
 
         let all = database.search_customers("", 10).await.unwrap();
         assert_eq!(all.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn statements_page_at_one_hundred_entries() {
+        let (_directory, database, _medicine_id, customer_id) = configured_database().await;
+        for _ in 0..105 {
+            database
+                .record_customer_payment(
+                    &customer_id,
+                    Money::from_paise(100),
+                    Some("page test"),
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+        let first = database
+            .customer_statement_page(&customer_id, 0)
+            .await
+            .unwrap();
+        assert_eq!(first.entries.len(), 100);
+        assert_eq!(first.total_entries, 105);
+        assert!(first.has_more);
+        let second = database
+            .customer_statement_page(&customer_id, 1)
+            .await
+            .unwrap();
+        assert_eq!(second.entries.len(), 5);
+        assert!(!second.has_more);
+        assert_eq!(second.page, 1);
     }
 
     #[tokio::test]

@@ -88,6 +88,7 @@ a stored `outstanding_paise` column — would drift on any missed update.
 | `search_customers(query, limit)` | Name/phone substring, capped at 100. |
 | `record_customer_payment(&str, Money, note, actor)` | Append a payment row. |
 | `customer_statement(&str) -> CustomerStatement` | Balance + newest 100 entries + total count. |
+| `customer_statement_page(&str, u32) -> CustomerStatement` | One 100-entry page with `page`, `page_size` and `has_more`. |
 | `customer_outstandings(include_zero)` | Every customer's balance, newest activity first. |
 
 `InvoiceDraft::for_customer(id)` sets the customer on a bill without adding a
@@ -113,8 +114,10 @@ the guarantee that a cash invoice creates no ledger entry.
 
 ## Known limits
 
-- No partial-return reversal yet: refunding a credit sale does not credit the
-  customer's account. That belongs with the returns slice.
+- Credit returns post a distinct `credit_return` ledger entry for the credit-note
+  total, so udhaar reduces without appearing as an account payment in the day
+  book.
 - No opening-balance import for shops migrating from Localwell or ShopAid.
 - No ageing report (0–30 / 31–60 / 61+ days).
-- Statements are capped at 100 entries with no paging cursor.
+- Statements page in 100-entry blocks in the customer screen; there is no
+  free-text search or date filter inside the statement.

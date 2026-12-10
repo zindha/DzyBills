@@ -4249,6 +4249,15 @@ fn main() -> Result<()> {
                     .into(),
             );
         }
+        if let Err(message) = load_customer_statement(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &record.customer_id,
+            0,
+        ) {
+            window.set_error_message(message.into());
+        }
     });
 
     let weak_window = window.as_weak();
@@ -4404,9 +4413,89 @@ fn main() -> Result<()> {
                 ) {
                     window.set_error_message(message.into());
                 }
+                let _ = load_customer_statement(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &customer.customer_id,
+                    0,
+                );
             }
             Err(error) => window.set_error_message(error.to_string().into()),
         }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    window.on_load_customer_statement(move |page| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(customer) = usize::try_from(window.get_customer_selection())
+            .ok()
+            .and_then(|index| callback_customers.borrow().get(index).cloned())
+        else {
+            return;
+        };
+        if let Err(message) = load_customer_statement(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &customer.customer_id,
+            u32::try_from(page).unwrap_or(0),
+        ) {
+            window.set_error_message(message.into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    window.on_prev_customer_statement(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(customer) = usize::try_from(window.get_customer_selection())
+            .ok()
+            .and_then(|index| callback_customers.borrow().get(index).cloned())
+        else {
+            return;
+        };
+        let page = u32::try_from(window.get_customer_ledger_page().saturating_sub(1)).unwrap_or(0);
+        let _ = load_customer_statement(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &customer.customer_id,
+            page,
+        );
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    window.on_next_customer_statement(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(customer) = usize::try_from(window.get_customer_selection())
+            .ok()
+            .and_then(|index| callback_customers.borrow().get(index).cloned())
+        else {
+            return;
+        };
+        let page = u32::try_from(window.get_customer_ledger_page() + 1).unwrap_or(0);
+        let _ = load_customer_statement(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            &customer.customer_id,
+            page,
+        );
     });
 
     let weak_window = window.as_weak();
@@ -7166,6 +7255,45 @@ fn branch_view(branch: &BranchRecord, active: &ActiveBranch) -> BranchView {
         active: branch.id == active.branch_id,
     }
 }
+fn load_customer_statement(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    customer_id: &str,
+    page: u32,
+) -> Result<(), String> {
+    let statement = runtime
+        .block_on(database.customer_statement_page(customer_id, page))
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .entries
+        .iter()
+        .map(|entry| CustomerLedgerView {
+            kind: entry.kind.to_string().into(),
+            amount: money_text(entry.amount).into(),
+            reference: entry
+                .invoice_number
+                .clone()
+                .or_else(|| entry.note.clone())
+                .unwrap_or_default()
+                .into(),
+            date: transfer_date(entry.created_at).into(),
+        })
+        .collect::<Vec<_>>();
+    window.set_customer_ledger(ModelRc::new(VecModel::from(rows)));
+    window.set_customer_ledger_page(i32::try_from(statement.page).unwrap_or(0));
+    window.set_customer_ledger_has_more(statement.has_more);
+    window.set_customer_ledger_label(
+        format!(
+            "Page {} · {} total entries",
+            statement.page + 1,
+            statement.total_entries
+        )
+        .into(),
+    );
+    Ok(())
+}
+
 fn refresh_customers(
     window: &MainWindow,
     database: &Database,

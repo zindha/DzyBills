@@ -52,6 +52,8 @@ pub enum CustomerLedgerKind {
     CreditPurchase,
     /// A payment received; decreases the outstanding balance.
     Payment,
+    /// A credit-note reversal for returned credit goods.
+    CreditReturn,
 }
 
 impl CustomerLedgerKind {
@@ -61,6 +63,7 @@ impl CustomerLedgerKind {
         match self {
             Self::CreditPurchase => "credit_purchase",
             Self::Payment => "payment",
+            Self::CreditReturn => "credit_return",
         }
     }
 
@@ -69,7 +72,7 @@ impl CustomerLedgerKind {
     pub const fn signed(self, amount_paise: i64) -> i64 {
         match self {
             Self::CreditPurchase => amount_paise,
-            Self::Payment => -amount_paise,
+            Self::Payment | Self::CreditReturn => -amount_paise,
         }
     }
 
@@ -79,6 +82,7 @@ impl CustomerLedgerKind {
         match code.trim() {
             "credit_purchase" => Some(Self::CreditPurchase),
             "payment" => Some(Self::Payment),
+            "credit_return" => Some(Self::CreditReturn),
             _ => None,
         }
     }
@@ -89,6 +93,7 @@ impl Display for CustomerLedgerKind {
         let label = match self {
             Self::CreditPurchase => "Credit sale",
             Self::Payment => "Payment",
+            Self::CreditReturn => "Credit return",
         };
         formatter.write_str(label)
     }
@@ -249,6 +254,12 @@ pub struct CustomerStatement {
     pub entries: Vec<CustomerLedgerEntry>,
     /// The total entries on the account, including any not returned.
     pub total_entries: i64,
+    /// Zero-based page number.
+    pub page: u32,
+    /// Maximum entries returned per page.
+    pub page_size: u32,
+    /// Whether more entries exist after this page.
+    pub has_more: bool,
 }
 
 fn validate_phone(phone: &str) -> Result<(), CustomerError> {
@@ -398,6 +409,10 @@ mod tests {
             CustomerLedgerKind::from_code("payment"),
             Some(CustomerLedgerKind::Payment)
         );
+        assert_eq!(
+            CustomerLedgerKind::from_code("credit_return"),
+            Some(CustomerLedgerKind::CreditReturn)
+        );
         assert_eq!(CustomerLedgerKind::from_code("refund"), None);
     }
 
@@ -405,6 +420,7 @@ mod tests {
     fn ledger_signs_match_the_direction() {
         assert_eq!(CustomerLedgerKind::CreditPurchase.signed(12_345), 12_345);
         assert_eq!(CustomerLedgerKind::Payment.signed(12_345), -12_345);
+        assert_eq!(CustomerLedgerKind::CreditReturn.signed(12_345), -12_345);
     }
 
     #[test]
@@ -414,6 +430,10 @@ mod tests {
             "Credit sale"
         );
         assert_eq!(CustomerLedgerKind::Payment.to_string(), "Payment");
+        assert_eq!(
+            CustomerLedgerKind::CreditReturn.to_string(),
+            "Credit return"
+        );
     }
 
     #[test]

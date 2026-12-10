@@ -555,6 +555,13 @@ export struct UserView {
     status: string,
 }
 
+export struct CustomerLedgerView {
+    kind: string,
+    amount: string,
+    reference: string,
+    date: string,
+}
+
 export struct CustomerView {
     id: string,
     name: string,
@@ -1621,6 +1628,10 @@ export component MainWindow inherits Window {
     in-out property <string> active-branch-name: "";
     in-out property <[UserView]> users: [];
     in-out property <[CustomerView]> customers: [];
+    in-out property <[CustomerLedgerView]> customer-ledger: [];
+    in-out property <string> customer-ledger-label: "Select an account.";
+    in-out property <int> customer-ledger-page: 0;
+    in-out property <bool> customer-ledger-has-more: false;
     in-out property <int> customer-selection: -1;
     in-out property <string> customer-name-input: "";
     in-out property <string> customer-phone-input: "";
@@ -1899,6 +1910,9 @@ export component MainWindow inherits Window {
     callback add-terminal(int, string, string);
     callback load-customers();
     callback select-customer(int);
+    callback load-customer-statement(int);
+    callback prev-customer-statement();
+    callback next-customer-statement();
     callback save-customer(string, string, string, string, int, string, string, string);
     callback recalculate-bill();
     callback record-customer-payment(string, string);
@@ -4968,12 +4982,35 @@ export component MainWindow inherits Window {
                     vertical-stretch: 0;
                     spacing: 12px;
                     alignment: start;
-                    height: max(160px, 116px + customers.length * 28px);
                     CustomerTableCard {
                         rows: customers;
                         selected-index: customer-selection;
                         vertical-stretch: 0;
                         activated(index) => { root.select-customer(index); }
+                    }
+                    Card {
+                        vertical-stretch: 0;
+                        VerticalLayout { padding: 0px; spacing: 0px;
+                            ReportCardHeader { title: "Account statement"; meta: customer-ledger-label; }
+                            GridHeader { HorizontalLayout { spacing: 0px;
+                                GridCell { text: "Kind"; strong: true; width: 100px; }
+                                GridCell { text: "Amount"; strong: true; align-right: true; width: 100px; }
+                                GridCell { text: "Reference"; strong: true; horizontal-stretch: 1; }
+                                GridCell { text: "Date"; strong: true; numeric: true; width: 84px; }
+                            } }
+                            if customer-ledger.length == 0: ReportEmpty { text: "Select an account to load its credit ledger."; }
+                            for row in customer-ledger: HorizontalLayout { height: 28px; spacing: 0px;
+                                GridCell { text: row.kind; width: 100px; }
+                                GridCell { text: row.amount; numeric: true; align-right: true; width: 100px; }
+                                GridCell { text: row.reference; horizontal-stretch: 1; }
+                                GridCell { text: row.date; numeric: true; width: 84px; }
+                            }
+                            HorizontalBox { spacing: 8px;
+                                Rectangle { horizontal-stretch: 1; background: transparent; }
+                                ActionButton { text: "Previous"; enabled: customer-ledger-page > 0; clicked => { prev-customer-statement(); } }
+                                ActionButton { text: "Next"; enabled: customer-ledger-has-more; clicked => { next-customer-statement(); } }
+                            }
+                        }
                     }
                 }
 

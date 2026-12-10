@@ -1,5 +1,16 @@
 # Progress log
 
+## 2026-12-10 (Post-parity backlog #10, credit and statements)
+- Credit-invoice returns now post a distinct `credit_return` customer-ledger
+  entry for the credit-note total, reducing udhaar without appearing as cash or
+  an account payment.
+- Customer statements page in 100-entry blocks with `page`, `page_size` and
+  `has_more`; the Customers screen shows the ledger with Previous/Next.
+- Boundaries: no ageing report or opening-balance import; offers/loyalty retain
+  their documented fixed-rate/scope limits.
+- Remaining #10 scope: native captures for Customers/Billing credit, Offers/loyalty and Ledger; offer scope/thresholds and loyalty expiry/tiering are not implemented.
+- Gates: workspace **418 passed** (storage 155, desktop 60); fmt/clippy clean.
+
 ## 2026-12-10 (Print media and UI cleanup)
 - Removed the live native-RAM badge and its background working-set sampler.
 - Print settings now choose Thermal, Dot matrix, A4 or A3. Thermal uses

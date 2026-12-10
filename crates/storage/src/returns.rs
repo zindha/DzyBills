@@ -210,6 +210,7 @@ impl Database {
             "SELECT l.invoice_id, l.medicine_id, l.batch_id, l.medicine_name, l.units,
                     l.free_units, l.unit_price_paise, l.gst_rate, i.invoice_number, l.discount_bp,
                     l.line_total_paise, l.igst_paise, i.discount_paise AS invoice_discount_paise,
+                    i.customer_id, i.payment_mode,
                     COALESCE((SELECT SUM(sr.total_paise) FROM sales_returns sr
                               WHERE sr.invoice_id = i.id), 0) AS refunded_paise,
                     COALESCE((SELECT SUM(rl.line_total_paise) FROM sales_return_lines rl
@@ -346,6 +347,30 @@ impl Database {
         .bind(now)
         .execute(&mut *transaction)
         .await?;
+
+        let customer_id: Option<String> = row.try_get("customer_id")?;
+        let payment_mode: String = row.try_get("payment_mode")?;
+        if payment_mode == "credit"
+            && totals.grand_total.paise() > 0
+            && let Some(customer_id) = customer_id
+        {
+            sqlx::query(
+                "INSERT INTO customer_ledger_entries
+                    (id, tenant_id, branch_id, customer_id, kind, amount_paise,
+                     invoice_id, note, created_by_user_id, created_at)
+                 VALUES (?, ?, ?, ?, 'credit_return', ?, NULL, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&context.tenant_id)
+            .bind(&context.branch_id)
+            .bind(&customer_id)
+            .bind(totals.grand_total.paise())
+            .bind(format!("Credit note {credit_note_number}"))
+            .bind(actor_user_id)
+            .bind(now)
+            .execute(&mut *transaction)
+            .await?;
+        }
 
         sqlx::query(
             "INSERT INTO sales_return_lines
@@ -520,8 +545,8 @@ fn discounted_return_totals(
 #[cfg(test)]
 mod tests {
     use dzybills_domain::{
-        BillingError, BusinessDate, DrugSchedule, InvoiceDraft, MedicineDraft, Money,
-        PackConfiguration, PaymentMode, SaleLineDraft, StockReceipt,
+        BillingError, BusinessDate, CustomerDraft, CustomerKind, DrugSchedule, InvoiceDraft,
+        MedicineDraft, Money, PackConfiguration, PaymentMode, SaleLineDraft, StockReceipt,
     };
 
     use super::{Database, StorageError};
@@ -735,6 +760,70 @@ mod tests {
         ));
         let medicines = database.medicines().await.unwrap();
         assert_eq!(medicines[0].units_on_hand, 37);
+    }
+
+    #[tokio::test]
+    async fn a_credit_invoice_return_reduces_the_customer_balance() {
+        let (_directory, database, medicine_id) = billed_database().await;
+        let customer_id = database
+            .create_customer(&CustomerDraft {
+                name: "Credit Customer".to_owned(),
+                phone: String::new(),
+                address: None,
+                gstin: None,
+                kind: CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let mut draft = bill(&medicine_id, 3);
+        draft.customer_id = Some(customer_id.clone());
+        draft.payment_mode = PaymentMode::Credit;
+        let invoice = database.create_invoice(&draft, None).await.unwrap();
+        let before = database.customer_statement(&customer_id).await.unwrap();
+        let line = database
+            .invoice_by_number(&invoice.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap()
+            .lines
+            .remove(0);
+        let returned = database
+            .create_sales_return(
+                &invoice.invoice.invoice_number,
+                &line.id,
+                1,
+                Some("Credit return"),
+                None,
+            )
+            .await
+            .unwrap();
+        let after = database.customer_statement(&customer_id).await.unwrap();
+        assert_eq!(
+            before.outstanding.paise() - after.outstanding.paise(),
+            returned.total.paise()
+        );
+        let reversal = after
+            .entries
+            .iter()
+            .find(|entry| entry.kind.code() == "credit_return")
+            .expect("credit return reversal");
+        assert!(
+            reversal
+                .note
+                .as_deref()
+                .unwrap_or_default()
+                .contains(&returned.credit_note_number)
+        );
+        let date = database.business_date().await.unwrap();
+        let day_book = database.day_book(date, None).await.unwrap();
+        assert!(!day_book.iter().any(|entry| {
+            entry.reference == "Account payment"
+                && entry.party.as_deref() == Some("Credit Customer")
+        }));
     }
 
     #[tokio::test]
