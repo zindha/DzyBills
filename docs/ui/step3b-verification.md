@@ -63,13 +63,17 @@ Environment for every Cargo command:
 
 | Gate | Command | Exit | Seconds |
 |---|---|---|---|
-| fmt | `cargo fmt --all -- --check` | 0 | 2.04 |
-| check | `cargo check --workspace --offline -j1` | 0 | 92.60 |
-| test | `cargo test --workspace --offline -j1` | 0 | 198.39 |
-| clippy domain+storage | `cargo clippy -p dzybills-domain -p dzybills-storage --all-targets --offline -j1 -- -D warnings` | 0 | 2.04 |
+| fmt | `cargo fmt --all -- --check` | 0 | 3.09 |
+| check | `cargo check --workspace --offline -j1` | 0 | 134.01 |
+| test | `cargo test --workspace --offline -j1` | 0 | 3914.17 |
+| clippy domain+storage | `cargo clippy -p dzybills-domain -p dzybills-storage --all-targets --offline -j1 -- -D warnings` | 0 | 4.04 |
 | clippy cloud | `cargo clippy -p dzybills-cloud --all-targets --offline -j1 -- -D warnings` | 0 | 1.03 |
-| clippy bridge | `cargo clippy -p dzybills-bridge --all-targets --offline -j1 -- -D warnings` | 0 | 1.04 |
-| build desktop | `cargo build -p dzybills-desktop --offline -j1` | 0 | 1.03 |
+| clippy bridge | `cargo clippy -p dzybills-bridge --all-targets --offline -j1 -- -D warnings` | 0 | 2.05 |
+| build desktop | `cargo build -p dzybills-desktop --offline -j1` | 0 | 1709.65 |
+
+The test and desktop-build durations include a host pause during that run; the
+command exits and test counts below are the values in
+`docs/ui/step3b-gates/results.json`.
 
 Test result: **310 passed, 0 failed, 0 ignored**:
 3 + 25 + 3 + 5 + 9 + 51 + 96 + 113 + 5. The desktop suite grew from 48 to 51
@@ -82,7 +86,7 @@ isolated fixture `D:\DzyBills-temp\step3b-fixture`, signs in as the synthetic
 `ui-check` user, and captures the verified DzyBills client with `PrintWindow`
 (process name, DzyBills window title and PID checked for every shot). The proof
 is `docs/ui/step3b-capture-proof.json`; stderr is empty (CRLF only). Binary
-SHA-256: `B8C67033389D6331B4C694472C71EFB111630A3D18653B6D576C4D941693937B`.
+SHA-256: `79E7E5F290D5BD8E22F5A867DAB0B7CA26EE0A80C2FA9B0572CE539CFCF22E47`.
 
 Eighteen screenshots at the two supported client sizes:
 

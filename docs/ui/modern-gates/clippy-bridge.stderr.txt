@@ -1,0 +1,4 @@
+    Blocking waiting for file lock on package cache
+    Checking dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+    Checking dzybills-bridge v0.1.0 (D:\Projects\DzyBills\crates\bridge)
+    Finished `dev` profile [unoptimized] target(s) in 9.41s

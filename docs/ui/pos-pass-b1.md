@@ -20,8 +20,8 @@ Prescriptions, Ledger, Returns, GST and Reports. Slint remains pinned to 1.9.2.
 - The catalogue status check runs once after login/onboarding, then automatically
   seeds an unseeded local catalogue through the existing worker. Screen changes do
   not cancel or restart it; manual Load remains available for retry. The
-  supplier/order panel keeps its bounded PO-lines scroll but no longer nests it
-  inside a second ScrollView.
+  supplier/order panel now uses the shell's single content scroll owner, with
+  natural-height PO lines and no nested ScrollView.
 - Prescriptions, Returns and GST have blue-gray table headers, aligned amounts,
   compact filters and the original load/print/export/post callbacks. The ledger
   is a 28px summary grid alongside the existing pharmacist/signature controls.
@@ -65,8 +65,8 @@ The final build, seven-gate exits, exact test totals and native verification
 screenshots are recorded here after the current functional follow-up completes.
 The isolated capture checks login-triggered first-load without opening Purchasing
 or pressing Load, then switches screens during the worker; it also opens
-Purchase orders & suppliers, adds multiple lines, checks the retained line-list
-scroll and reachable form/footer at both target sizes, and captures Inventory,
+Purchase orders & suppliers, adds multiple lines, checks the single page scroll
+and reachable form actions at both target sizes, and captures Inventory,
 Purchasing and Reports from the DzyBills HWND.
 
 ## Scope limits

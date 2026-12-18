@@ -1,0 +1,5 @@
+﻿{
+    "command":  "cargo build -p dzybills-desktop --offline -j1",
+    "exit":  101,
+    "seconds":  2.07
+}

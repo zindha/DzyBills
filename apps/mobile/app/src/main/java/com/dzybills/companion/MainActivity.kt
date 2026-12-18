@@ -24,7 +24,11 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val model: CompanionViewModel by viewModels()
     private var scanMode = "sale"
+    private var packPurpose = "stock"
     private var scannerOpen = false
+    private val packPhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { model.readPackPhoto(it, packPurpose) }
+    }
     private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { model.cameraReturned(it) }
     private val photos = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { model.addPage(it) } }
     private val barcodePhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -49,11 +53,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scanMode = savedInstanceState?.getString("photo_scan_mode") ?: "sale"
+        packPurpose = savedInstanceState?.getString("pack_purpose") ?: "stock"
         setContent {
             CompanionTheme {
                 CompanionApp(model, onScan = ::scan, onBarcodePhoto = { mode ->
                     scanMode = mode
                     try { barcodePhoto.launch("image/*") } catch (_: Exception) { model.scannerError() }
+                }, onPackPhoto = { purpose ->
+                    packPurpose = purpose
+                    try { packPhoto.launch("image/*") } catch (_: Exception) { model.scannerError() }
                 }, onCamera = {
                     try { camera.launch(model.createCapture()) } catch (_: Exception) { model.captureFailed() }
                 }, onPhoto = {
@@ -65,6 +73,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("photo_scan_mode", scanMode)
+        outState.putString("pack_purpose", packPurpose)
         super.onSaveInstanceState(outState)
     }
 

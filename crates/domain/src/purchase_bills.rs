@@ -31,6 +31,9 @@ pub enum PurchaseBillError {
     /// The purchase GST slab is unsupported.
     #[error("purchase GST rate must be 0, 5, 12, or 18 percent")]
     InvalidGstRate,
+    /// Scheme free units are negative or exceed the received quantity.
+    #[error("free units must be zero or more and no greater than the received quantity")]
+    InvalidFreeUnits,
     /// A receipt violates the same stock rules as a standalone receipt.
     #[error(transparent)]
     Inventory(#[from] InventoryError),
@@ -56,8 +59,10 @@ pub struct PurchaseBillDraft {
 pub struct PurchaseBillLineDraft {
     /// An active medicine in the branch's medicine master.
     pub medicine_id: String,
-    /// Quantity in dispensing units, not packs.
+    /// Total quantity received in dispensing units, including scheme free units.
     pub units: i64,
+    /// Units supplied free of charge, never included in the payable total.
+    pub free_units: i64,
     /// Landed cost of one dispensing unit in integer paise.
     pub unit_cost: Money,
     /// Printed maximum retail price of one dispensing unit.
@@ -85,12 +90,26 @@ impl From<&PurchaseBillLineDraft> for StockReceipt {
 }
 
 impl PurchaseBillLineDraft {
+    /// Units actually charged on the supplier invoice.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PurchaseBillError::InvalidFreeUnits`] when free units are
+    /// negative or exceed the received quantity.
+    pub fn paid_units(&self) -> Result<i64, PurchaseBillError> {
+        if self.free_units < 0 || self.free_units > self.units {
+            return Err(PurchaseBillError::InvalidFreeUnits);
+        }
+        Ok(self.units - self.free_units)
+    }
+
     /// Validates the line and calculates its extended landed cost.
     ///
     /// # Errors
     ///
-    /// Returns [`PurchaseBillError`] for invalid medicine, quantity, cost, MRP,
-    /// or batch fields, or [`PurchaseBillError::TotalOverflow`] on overflow.
+    /// Returns [`PurchaseBillError`] for invalid medicine, quantity, free units,
+    /// cost, MRP, or batch fields, or [`PurchaseBillError::TotalOverflow`] on
+    /// overflow.
     pub fn line_total(&self) -> Result<Money, PurchaseBillError> {
         validate_text("medicine", &self.medicine_id, true)?;
         if self.mrp.paise() <= 0 {
@@ -100,7 +119,7 @@ impl PurchaseBillLineDraft {
         if !matches!(self.gst_rate_percent, 0 | 5 | 12 | 18) {
             return Err(PurchaseBillError::InvalidGstRate);
         }
-        self.units
+        self.paid_units()?
             .checked_mul(self.unit_cost.paise())
             .map(Money::from_paise)
             .ok_or(PurchaseBillError::TotalOverflow)
@@ -268,6 +287,7 @@ mod tests {
             lines: vec![PurchaseBillLineDraft {
                 medicine_id: "medicine-1".to_owned(),
                 units: 3,
+                free_units: 0,
                 unit_cost: Money::from_paise(125),
                 mrp: Money::from_paise(200),
                 batch_number: "LOT-1".to_owned(),
@@ -283,6 +303,7 @@ mod tests {
         let mut draft = bill();
         draft.lines.push(PurchaseBillLineDraft {
             units: 2,
+            free_units: 0,
             unit_cost: Money::from_paise(210),
             batch_number: "LOT-2".to_owned(),
             ..draft.lines[0].clone()
@@ -299,6 +320,7 @@ mod tests {
         let mut line = PurchaseBillLineDraft {
             medicine_id: "medicine-1".to_owned(),
             units: 1,
+            free_units: 0,
             unit_cost: Money::from_paise(10_000),
             mrp: Money::from_paise(20_000),
             batch_number: "LOT-1".to_owned(),
@@ -316,6 +338,37 @@ mod tests {
         assert_eq!(cgst, Money::ZERO);
         assert_eq!(sgst, Money::ZERO);
         assert_eq!(igst, Money::from_paise(1_200));
+    }
+
+    #[test]
+    fn purchase_scheme_free_units_receive_stock_but_are_not_payable() {
+        let mut draft = bill();
+        draft.lines[0].units = 13;
+        draft.lines[0].free_units = 3;
+        draft.lines[0].unit_cost = Money::from_paise(100);
+        assert_eq!(draft.lines[0].paid_units(), Ok(10));
+        assert_eq!(
+            draft.lines[0].line_total().unwrap(),
+            Money::from_paise(1_000)
+        );
+        // All 13 units are received in the batch; only 10 are charged.
+        assert_eq!(
+            StockReceipt::from(&draft.lines[0]).units,
+            13,
+            "free units must still be received"
+        );
+        assert_eq!(draft.total().unwrap(), Money::from_paise(1_000));
+
+        for free in [-1, 14] {
+            draft.lines[0].free_units = free;
+            assert_eq!(
+                draft.lines[0].line_total(),
+                Err(PurchaseBillError::InvalidFreeUnits)
+            );
+        }
+        draft.lines[0].free_units = 13;
+        assert_eq!(draft.lines[0].line_total().unwrap(), Money::ZERO);
+        assert_eq!(draft.total().unwrap(), Money::ZERO);
     }
 
     #[test]

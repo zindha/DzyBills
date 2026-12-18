@@ -2,7 +2,7 @@
 
 use dzybills_domain::{
     InvoiceDraft, Money, PaymentMode, Permission, PrintSettings, Receipt, ReceiptLine,
-    SaleLineDraft, render_receipt_with_options,
+    ReceiptTender, SaleLineDraft, TenderDraft, render_receipt_with_options,
 };
 use dzybills_storage::{CompletedInvoice, StorageError};
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,15 @@ pub(crate) struct SaleRequest {
     prescription_number: Option<String>,
     #[serde(default)]
     lines: Vec<SaleLineRequest>,
+    #[serde(default)]
+    tenders: Vec<TenderRequest>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TenderRequest {
+    mode: String,
+    amount_paise: i64,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -65,7 +74,25 @@ impl SaleRequest {
         if self.lines.is_empty() || self.lines.len() > 100 {
             return Err(invalid("lines must contain 1 to 100 medicines"));
         }
+        let mut tenders = Vec::with_capacity(self.tenders.len());
+        for tender in &self.tenders {
+            let mode = PaymentMode::from_code(&tender.mode)
+                .filter(|parsed| parsed.code() == tender.mode)
+                .ok_or_else(|| invalid("tender mode"))?;
+            tenders.push(TenderDraft {
+                mode,
+                amount: Money::from_paise(tender.amount_paise),
+            });
+        }
+        if tenders
+            .iter()
+            .any(|tender| tender.mode == PaymentMode::Credit)
+            && customer_id.is_none()
+        {
+            return Err(invalid("a credit payment needs customer_id"));
+        }
         let draft = InvoiceDraft {
+            tenders,
             customer_id: customer_id.map(str::to_owned),
             customer_name: optional(self.customer_name.as_deref()).map(str::to_owned),
             customer_phone: optional(self.customer_phone.as_deref()).map(str::to_owned),
@@ -282,6 +309,17 @@ async fn completed_json(
         .ok_or_else(|| BridgeError::Validation("pharmacy setup is missing".to_owned()))?;
     let date = state.database.business_date().await.map_err(map_storage)?;
     let receipt = Receipt {
+        tenders: completed
+            .invoice
+            .tenders
+            .iter()
+            .map(|tender| ReceiptTender {
+                label: PaymentMode::from_code(&tender.mode_code)
+                    .map_or("Cash", PaymentMode::label)
+                    .to_owned(),
+                amount: tender.amount,
+            })
+            .collect(),
         pharmacy_name: installation.pharmacy_name,
         address: installation.address,
         gstin: installation.gstin,
@@ -490,6 +528,11 @@ pub(crate) fn map_sale_storage(error: StorageError) -> BridgeError {
         StorageError::MedicineNotFound => invalid("medicine is no longer active in this branch"),
         StorageError::DoctorNotFound => invalid("doctor not found or inactive in this branch"),
         StorageError::CreditLimitExceeded { .. } => invalid("customer credit limit exceeded"),
+        StorageError::TenderMismatch { expected, actual } => invalid(&format!(
+            "payment amounts total ₹{} but the bill payable is ₹{}",
+            Money::from_paise(actual),
+            Money::from_paise(expected)
+        )),
         StorageError::MinimumOrderNotMet { .. } => invalid("wholesale minimum order is not met"),
         other => map_storage(other),
     }

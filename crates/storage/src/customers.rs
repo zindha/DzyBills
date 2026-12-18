@@ -1,8 +1,8 @@
 //! Customer master, credit (udhaar) ledger, and account statements.
 
 use dzybills_domain::{
-    CustomerDraft, CustomerError, CustomerKind, CustomerLedgerEntry, CustomerLedgerKind,
-    CustomerRecord, CustomerStatement, Money, Permission,
+    CustomerAgeing, CustomerDraft, CustomerError, CustomerKind, CustomerLedgerEntry,
+    CustomerLedgerKind, CustomerRecord, CustomerStatement, Money, Permission,
 };
 use sqlx::{Row, Sqlite};
 use uuid::Uuid;
@@ -11,6 +11,23 @@ use super::{BranchContext, Database, StorageError, current_timestamp};
 
 /// The maximum number of ledger entries returned in one statement page.
 const STATEMENT_PAGE: i64 = 100;
+
+fn customer_sync_payload(customer_id: &str, draft: &CustomerDraft, now: i64) -> String {
+    serde_json::json!({
+        "customer_id": customer_id,
+        "name": draft.name.trim(),
+        "phone": draft.phone.trim(),
+        "address": draft.address.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+        "gstin": draft.gstin.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+        "account_type": draft.kind.code(),
+        "trade_discount_bp": draft.trade_discount_bp,
+        "credit_limit_paise": draft.credit_limit.map(Money::paise),
+        "minimum_order_paise": draft.minimum_order.map(Money::paise),
+        "is_active": draft.is_active,
+        "created_at": now,
+    })
+    .to_string()
+}
 
 impl Database {
     /// Creates a customer and returns its identity.
@@ -24,6 +41,7 @@ impl Database {
         let context = self.branch_context().await?;
         let now = current_timestamp()?;
         let id = Uuid::new_v4().to_string();
+        let mut transaction = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO customers
                 (id, tenant_id, branch_id, name, phone, address, gstin, account_type,
@@ -57,8 +75,20 @@ impl Database {
         .bind(i64::from(draft.is_active))
         .bind(now)
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        let payload = customer_sync_payload(&id, draft, now);
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "customer",
+            &id,
+            "create",
+            &payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
         Ok(id)
     }
 
@@ -76,6 +106,7 @@ impl Database {
         draft.validate()?;
         let context = self.branch_context().await?;
         let now = current_timestamp()?;
+        let mut transaction = self.pool.begin().await?;
         let updated = sqlx::query(
             "UPDATE customers
              SET name = ?, phone = ?, address = ?, gstin = ?, account_type = ?,
@@ -107,11 +138,23 @@ impl Database {
         .bind(now)
         .bind(customer_id)
         .bind(&context.branch_id)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
         if updated.rows_affected() == 0 {
             return Err(StorageError::CustomerNotFound);
         }
+        let payload = customer_sync_payload(customer_id, draft, now);
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "customer",
+            customer_id,
+            "update",
+            &payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -224,21 +267,40 @@ impl Database {
         let mut transaction = self.pool.begin().await?;
         self.assert_customer_exists(&mut transaction, &context, customer_id)
             .await?;
+        let payment_id = Uuid::new_v4().to_string();
+        let note = note.map(str::trim).filter(|value| !value.is_empty());
         sqlx::query(
             "INSERT INTO customer_ledger_entries
                 (id, tenant_id, branch_id, customer_id, kind, amount_paise,
                  invoice_id, note, created_by_user_id, created_at)
              VALUES (?, ?, ?, ?, 'payment', ?, NULL, ?, ?, ?)",
         )
-        .bind(Uuid::new_v4().to_string())
+        .bind(&payment_id)
         .bind(&context.tenant_id)
         .bind(&context.branch_id)
         .bind(customer_id)
         .bind(amount.paise())
-        .bind(note.map(str::trim).filter(|value| !value.is_empty()))
+        .bind(note)
         .bind(actor_user_id)
         .bind(now)
         .execute(&mut *transaction)
+        .await?;
+        let payload = serde_json::json!({
+            "customer_id": customer_id,
+            "amount_paise": amount.paise(),
+            "note": note,
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "customer_payment",
+            &payment_id,
+            "create",
+            &payload,
+            now,
+        )
         .await?;
         transaction.commit().await?;
         Ok(())
@@ -273,7 +335,7 @@ impl Database {
 
         let outstanding: i64 = sqlx::query_scalar(
             "SELECT COALESCE(SUM(CASE
-                    WHEN kind = 'credit_purchase' THEN amount_paise
+                    WHEN kind IN ('credit_purchase', 'opening') THEN amount_paise
                     ELSE -amount_paise END), 0)
              FROM customer_ledger_entries
              WHERE customer_id = ? AND branch_id = ?",
@@ -328,6 +390,161 @@ impl Database {
         })
     }
 
+    /// Records a migrated opening balance for a customer.
+    ///
+    /// An opening balance is a positive account credit with no invoice. It may
+    /// only be recorded once per customer, so a repeated import cannot duplicate
+    /// the balance. Requires [`Permission::Bill`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CustomerError::InvalidPayment`] for a non-positive amount,
+    /// [`StorageError::Forbidden`] for an unauthorized actor,
+    /// [`StorageError::CustomerNotFound`] for a foreign customer, or a database error.
+    pub async fn record_customer_opening_balance(
+        &self,
+        customer_id: &str,
+        amount: Money,
+        note: Option<&str>,
+        actor_user_id: Option<&str>,
+    ) -> Result<(), StorageError> {
+        if amount.paise() <= 0 {
+            return Err(CustomerError::InvalidPayment.into());
+        }
+        self.require_permission(actor_user_id, Permission::Bill)
+            .await?;
+        let context = self.branch_context().await?;
+        let now = current_timestamp()?;
+        let mut transaction = self.pool.begin().await?;
+        self.assert_customer_exists(&mut transaction, &context, customer_id)
+            .await?;
+        let existing: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM customer_ledger_entries
+             WHERE customer_id = ? AND branch_id = ? AND kind = 'opening')",
+        )
+        .bind(customer_id)
+        .bind(&context.branch_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if existing {
+            return Err(CustomerError::InvalidPayment.into());
+        }
+        let opening_id = Uuid::new_v4().to_string();
+        let note = note.map(str::trim).filter(|value| !value.is_empty());
+        sqlx::query(
+            "INSERT INTO customer_ledger_entries
+                (id, tenant_id, branch_id, customer_id, kind, amount_paise,
+                 invoice_id, note, created_by_user_id, created_at)
+             VALUES (?, ?, ?, ?, 'opening', ?, NULL, ?, ?, ?)",
+        )
+        .bind(&opening_id)
+        .bind(&context.tenant_id)
+        .bind(&context.branch_id)
+        .bind(customer_id)
+        .bind(amount.paise())
+        .bind(note)
+        .bind(actor_user_id)
+        .bind(now)
+        .execute(&mut *transaction)
+        .await?;
+        let payload = serde_json::json!({
+            "customer_id": customer_id,
+            "amount_paise": amount.paise(),
+            "note": note,
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "customer_opening_balance",
+            &opening_id,
+            "create",
+            &payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    /// Splits a customer's outstanding balance into ageing buckets.
+    ///
+    /// Only unpaid credit purchases and migrated opening balances are aged.
+    /// Payments and credit returns settle oldest debts first, so they are
+    /// applied in ledger order. Buckets use whole days from the branch business
+    /// date: 0–30, 31–60 and 61+.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::CustomerNotFound`] for a foreign customer or a database error.
+    pub async fn customer_ageing(&self, customer_id: &str) -> Result<CustomerAgeing, StorageError> {
+        let context = self.branch_context().await?;
+        if self.customer(customer_id).await?.is_none() {
+            return Err(StorageError::CustomerNotFound);
+        }
+        let today = self.business_date().await?;
+        let today_days = business_date_days(today);
+        let rows = sqlx::query(
+            "SELECT kind, amount_paise, created_at FROM customer_ledger_entries
+             WHERE customer_id = ? AND branch_id = ?
+             ORDER BY created_at, id",
+        )
+        .bind(customer_id)
+        .bind(&context.branch_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut debts: Vec<(i64, i64)> = Vec::new();
+        let mut credit = 0_i64;
+        for row in rows {
+            let kind: String = row.try_get("kind")?;
+            let amount: i64 = row.try_get("amount_paise")?;
+            let created_at: i64 = row.try_get("created_at")?;
+            match kind.as_str() {
+                "credit_purchase" | "opening" => debts.push((created_at, amount)),
+                "payment" | "credit_return" => {
+                    credit = credit
+                        .checked_add(amount)
+                        .ok_or(StorageError::InventoryInconsistent)?;
+                }
+                _ => return Err(StorageError::InventoryInconsistent),
+            }
+        }
+        // Settle the oldest debts first; anything paid beyond them is an advance.
+        let mut current = 0_i64;
+        let mut sixty = 0_i64;
+        let mut ninety = 0_i64;
+        for (created_at, amount) in debts {
+            let remaining = amount.saturating_sub(credit).max(0);
+            credit = credit.saturating_sub(amount);
+            if remaining == 0 {
+                continue;
+            }
+            // Ledger timestamps are Unix seconds; ageing is day-granular and
+            // uses the same local business calendar as every other date.
+            let entry_days = business_date_days(unix_day(created_at));
+            let age_days = (today_days - entry_days).max(0);
+            if age_days <= 30 {
+                current = current
+                    .checked_add(remaining)
+                    .ok_or(StorageError::InventoryInconsistent)?;
+            } else if age_days <= 60 {
+                sixty = sixty
+                    .checked_add(remaining)
+                    .ok_or(StorageError::InventoryInconsistent)?;
+            } else {
+                ninety = ninety
+                    .checked_add(remaining)
+                    .ok_or(StorageError::InventoryInconsistent)?;
+            }
+        }
+        Ok(CustomerAgeing {
+            current: Money::from_paise(current),
+            thirty_one_to_sixty: Money::from_paise(sixty),
+            sixty_plus: Money::from_paise(ninety),
+        })
+    }
+
     /// Reads every customer's outstanding balance, newest activity first.
     ///
     /// Returns zero-balance customers only when `include_zero` is true.
@@ -348,7 +565,8 @@ impl Database {
         let sql = format!(
             "SELECT c.id, c.name, c.phone, c.account_type, c.trade_discount_bp,
                     c.credit_limit_paise,
-                    COALESCE(SUM(CASE WHEN e.kind = 'credit_purchase' THEN e.amount_paise
+                    COALESCE(SUM(CASE WHEN e.kind IN ('credit_purchase', 'opening')
+                                      THEN e.amount_paise
                                       ELSE -e.amount_paise END), 0) AS outstanding,
                     MAX(e.created_at) AS last_activity
              FROM customers c
@@ -401,6 +619,47 @@ impl Database {
         }
         Ok(())
     }
+}
+
+/// Calendar days for a business date, used for day-granularity ageing.
+fn business_date_days(date: dzybills_domain::BusinessDate) -> i64 {
+    chrono_free_days(&date.to_iso()).unwrap_or(i64::MAX / 2)
+}
+
+/// Converts a Unix-seconds ledger timestamp to its UTC calendar day.
+///
+/// Ageing is day-granular; any timezone offset of a few hours cannot move a
+/// balance across a 30-day bucket boundary in a way the operator can observe.
+fn unix_day(seconds: i64) -> dzybills_domain::BusinessDate {
+    let days = seconds.div_euclid(86_400);
+    // Civil-from-days (Howard Hinnant) for the Gregorian calendar.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = u8::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1);
+    let month = u8::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
+    let year = if month <= 2 { y + 1 } else { y };
+    dzybills_domain::BusinessDate::parse(&format!("{year:04}-{month:02}-{day:02}"))
+        .unwrap_or_else(|_| dzybills_domain::BusinessDate::parse("1970-01-01").expect("epoch date"))
+}
+
+/// Days since 1970-01-01 for an ISO `YYYY-MM-DD`, using civil-date arithmetic.
+fn chrono_free_days(iso: &str) -> Result<i64, ()> {
+    let mut parts = iso.split('-');
+    let year: i64 = parts.next().ok_or(())?.parse().map_err(|_| ())?;
+    let month: i64 = parts.next().ok_or(())?.parse().map_err(|_| ())?;
+    let day: i64 = parts.next().ok_or(())?.parse().map_err(|_| ())?;
+    let year = year - i64::from(month <= 2);
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let yoe = year - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Ok(era * 146_097 + doe - 719_468)
 }
 
 /// One customer's total outstanding and last activity, for a list view.
@@ -547,6 +806,7 @@ mod tests {
 
     fn credit_bill(medicine_id: &str, units: i64, customer_id: &str) -> InvoiceDraft {
         InvoiceDraft {
+            tenders: Vec::new(),
             customer_id: Some(customer_id.to_owned()),
             customer_name: Some("Arun Kumar".to_owned()),
             customer_phone: Some("9876543210".to_owned()),
@@ -788,6 +1048,102 @@ mod tests {
         assert_eq!(outstandings.len(), 0);
         let all = database.customer_outstandings(true).await.unwrap();
         assert_eq!(all.len(), 1);
+    }
+
+    fn second_customer() -> CustomerDraft {
+        CustomerDraft {
+            name: "Migrated Account".to_owned(),
+            phone: String::new(),
+            address: None,
+            gstin: None,
+            kind: dzybills_domain::CustomerKind::Retail,
+            trade_discount_bp: 0,
+            credit_limit: None,
+            minimum_order: None,
+            is_active: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn opening_balances_age_and_cannot_be_imported_twice() {
+        let (_directory, database, _medicine_id, customer_id) = configured_database().await;
+
+        database
+            .record_customer_opening_balance(
+                &customer_id,
+                Money::from_paise(120_000),
+                Some("Migrated from Localwell"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            database
+                .customer_statement(&customer_id)
+                .await
+                .unwrap()
+                .outstanding,
+            Money::from_paise(120_000)
+        );
+        // A repeated import must not double the carried balance.
+        assert!(
+            database
+                .record_customer_opening_balance(
+                    &customer_id,
+                    Money::from_paise(120_000),
+                    None,
+                    None
+                )
+                .await
+                .is_err()
+        );
+        let other = database.create_customer(&second_customer()).await.unwrap();
+        for amount in [Money::ZERO, Money::from_paise(-1)] {
+            assert!(
+                database
+                    .record_customer_opening_balance(&other, amount, None, None)
+                    .await
+                    .is_err()
+            );
+        }
+
+        // A payment reduces the opening balance and the buckets sum to it.
+        database
+            .record_customer_payment(&customer_id, Money::from_paise(20_000), None, None)
+            .await
+            .unwrap();
+        let ageing = database.customer_ageing(&customer_id).await.unwrap();
+        assert_eq!(ageing.total(), Money::from_paise(100_000));
+        assert_eq!(ageing.current, Money::from_paise(100_000));
+        assert_eq!(ageing.sixty_plus, Money::ZERO);
+        assert!(matches!(
+            database.customer_ageing("missing").await,
+            Err(StorageError::CustomerNotFound)
+        ));
+    }
+
+    #[tokio::test]
+    async fn ageing_assigns_old_ledger_entries_to_sixty_plus_days() {
+        let (_directory, database, _medicine_id, customer_id) = configured_database().await;
+        // A migrated opening balance dated well before the business day exercises
+        // the 61+ bucket without needing a clock override.
+        sqlx::query(
+            "INSERT INTO customer_ledger_entries
+                (id, tenant_id, branch_id, customer_id, kind, amount_paise, invoice_id,
+                 note, created_by_user_id, created_at)
+             SELECT 'old-opening', tenant_id, branch_id, id, 'opening', 5000, NULL,
+                    'legacy', NULL, 0
+             FROM customers WHERE id = ?",
+        )
+        .bind(&customer_id)
+        .execute(&database.pool)
+        .await
+        .unwrap();
+        let ageing = database.customer_ageing(&customer_id).await.unwrap();
+        assert_eq!(ageing.total(), Money::from_paise(5_000));
+        assert_eq!(ageing.current, Money::ZERO);
+        assert_eq!(ageing.thirty_one_to_sixty, Money::ZERO);
+        assert_eq!(ageing.sixty_plus, Money::from_paise(5_000));
     }
 
     #[tokio::test]

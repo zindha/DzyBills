@@ -21,8 +21,10 @@ pub struct PurchaseBillLineRecord {
     pub medicine_id: String,
     /// The current medicine master name.
     pub medicine_name: String,
-    /// Quantity received in dispensing units.
+    /// Total quantity received in dispensing units, including scheme free units.
     pub units: i64,
+    /// Scheme free units received but not charged on the invoice.
+    pub free_units: i64,
     /// Landed cost of one dispensing unit at posting.
     pub unit_cost: Money,
     /// Printed maximum retail price at posting.
@@ -294,6 +296,7 @@ impl Database {
                 medicine_id: line.medicine_id.trim().to_owned(),
                 medicine_name,
                 units: line.units,
+                free_units: line.free_units,
                 unit_cost: line.unit_cost,
                 mrp: line.mrp,
                 batch_number: received.batch_number,
@@ -309,15 +312,16 @@ impl Database {
             };
             sqlx::query(
                 "INSERT INTO purchase_bill_lines
-                    (id, purchase_bill_id, medicine_id, units, unit_cost_paise, mrp_paise,
+                    (id, purchase_bill_id, medicine_id, units, free_units, unit_cost_paise, mrp_paise,
                      batch_number, expiry_date, line_total_paise, gst_rate, inter_state,
                      taxable_paise, cgst_paise, sgst_paise, igst_paise, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&record.id)
             .bind(&bill_id)
             .bind(&record.medicine_id)
             .bind(record.units)
+            .bind(record.free_units)
             .bind(record.unit_cost.paise())
             .bind(record.mrp.paise())
             .bind(&record.batch_number)
@@ -336,7 +340,8 @@ impl Database {
                 "id": record.id, "medicine_id": record.medicine_id,
                 "medicine_name": record.medicine_name, "batch_id": received.batch_id,
                 "batch_number": record.batch_number, "expiry": record.expiry,
-                "units": record.units, "units_on_hand": received.units_on_hand,
+                "units": record.units, "free_units": record.free_units,
+                "units_on_hand": received.units_on_hand,
                 "unit_cost_paise": record.unit_cost.paise(), "mrp_paise": record.mrp.paise(),
                 "line_total_paise": record.line_total.paise(),
                 "gst_rate": record.gst_rate_percent,
@@ -446,6 +451,7 @@ impl Database {
                         medicine_id: line.try_get("medicine_id")?,
                         medicine_name: line.try_get("medicine_name")?,
                         units: line.try_get("units")?,
+                        free_units: line.try_get("free_units")?,
                         unit_cost: Money::from_paise(line.try_get("unit_cost_paise")?),
                         mrp: Money::from_paise(line.try_get("mrp_paise")?),
                         batch_number: line.try_get("batch_number")?,
@@ -494,6 +500,7 @@ impl Database {
         let context = self.branch_context().await?;
         let now = current_timestamp()?;
         let supplier_id = Uuid::new_v4().to_string();
+        let mut transaction = self.pool.begin().await?;
 
         sqlx::query(
             "INSERT INTO suppliers
@@ -508,8 +515,28 @@ impl Database {
         .bind(optional_trimmed(draft.gstin.as_deref()))
         .bind(now)
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+
+        let payload = serde_json::json!({
+            "supplier_id": supplier_id,
+            "name": draft.name.trim(),
+            "phone": optional_trimmed(draft.phone.as_deref()),
+            "gstin": optional_trimmed(draft.gstin.as_deref()),
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "supplier",
+            &supplier_id,
+            "create",
+            &payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
 
         record_audit(
             &self.pool,
@@ -854,30 +881,7 @@ impl Database {
         };
         let supplier_name: String = supplier.try_get("name")?;
 
-        let po_number = match draft
-            .purchase_order_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-        {
-            Some(purchase_order_id) => {
-                let row = sqlx::query(
-                    "SELECT po_number FROM purchase_orders
-                     WHERE id = ? AND branch_id = ? AND supplier_id = ?
-                     LIMIT 1",
-                )
-                .bind(purchase_order_id)
-                .bind(&context.branch_id)
-                .bind(draft.supplier_id.trim())
-                .fetch_optional(&mut *transaction)
-                .await?;
-                let Some(row) = row else {
-                    return Err(StorageError::PurchaseOrderNotFound);
-                };
-                Some(row.try_get::<String, _>("po_number")?)
-            }
-            None => None,
-        };
+        let po_number = supplier_payment_po_number(&mut transaction, &context, draft).await?;
 
         let payment_id = Uuid::new_v4().to_string();
         sqlx::query(
@@ -919,6 +923,15 @@ impl Database {
                 draft.mode.code()
             ),
             actor_user_id,
+            now,
+        )
+        .await?;
+        enqueue_supplier_payment(
+            &mut transaction,
+            &context,
+            draft,
+            &payment_id,
+            po_number.as_deref(),
             now,
         )
         .await?;
@@ -1014,6 +1027,67 @@ impl Database {
             })
             .collect()
     }
+}
+
+async fn supplier_payment_po_number(
+    transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    context: &BranchContext,
+    draft: &SupplierPaymentDraft,
+) -> Result<Option<String>, StorageError> {
+    let Some(purchase_order_id) = draft
+        .purchase_order_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    else {
+        return Ok(None);
+    };
+    let row = sqlx::query(
+        "SELECT po_number FROM purchase_orders
+         WHERE id = ? AND branch_id = ? AND supplier_id = ?
+         LIMIT 1",
+    )
+    .bind(purchase_order_id)
+    .bind(&context.branch_id)
+    .bind(draft.supplier_id.trim())
+    .fetch_optional(&mut **transaction)
+    .await?;
+    let Some(row) = row else {
+        return Err(StorageError::PurchaseOrderNotFound);
+    };
+    Ok(Some(row.try_get::<String, _>("po_number")?))
+}
+
+async fn enqueue_supplier_payment(
+    transaction: &mut sqlx::Transaction<'_, Sqlite>,
+    context: &BranchContext,
+    draft: &SupplierPaymentDraft,
+    payment_id: &str,
+    po_number: Option<&str>,
+    now: i64,
+) -> Result<(), StorageError> {
+    let payload = serde_json::json!({
+        "supplier_id": draft.supplier_id.trim(),
+        "purchase_order_id": draft.purchase_order_id.as_deref().map(str::trim).filter(|value| !value.is_empty()),
+        "po_number": po_number,
+        "amount_paise": draft.amount.paise(),
+        "mode": draft.mode.code(),
+        "reference": optional_trimmed(draft.reference.as_deref()),
+        "paid_on": draft.paid_on.to_iso(),
+        "notes": optional_trimmed(draft.notes.as_deref()),
+        "created_at": now,
+    })
+    .to_string();
+    enqueue_sync_event(
+        transaction,
+        context,
+        "supplier_payment",
+        payment_id,
+        "create",
+        &payload,
+        now,
+    )
+    .await
 }
 
 fn optional_trimmed(value: Option<&str>) -> Option<String> {

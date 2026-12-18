@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun BillScreen(state: CompanionState, model: CompanionViewModel, camera: () -> Unit, photo: () -> Unit) {
     val enabled = state.busy == null
-    Text("Turn pages into a draft", style = MaterialTheme.typography.headlineMedium)
+    Heading("Turn pages into a draft")
     Text("Photograph the whole page in good light. Text is read on this phone; the desktop prepares a purchase draft for review.", style = MaterialTheme.typography.bodyLarge)
     PrimaryAction("Take bill photo", enabled && state.pages.size < 5 && state.acceptedBillId == null, camera)
     SecondaryAction("Choose bill photo", enabled && state.pages.size < 5 && state.acceptedBillId == null, photo)

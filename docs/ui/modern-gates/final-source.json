@@ -1,0 +1,19 @@
+﻿{
+    "finished":  "2026-12-11T09:57:45.6948146+05:30",
+    "head":  "567705d556fcf98ba9d057e0e6e2f1d0c9edf478",
+    "sourceHashes":  [
+                         {
+                             "Path":  "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\theme.slint",
+                             "Hash":  "0B1BD5E1763875BD345347C9C36CBC581B0978C78D6A46E605EE142D458E5FF6"
+                         },
+                         {
+                             "Path":  "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint",
+                             "Hash":  "7A73D9B77D861DDE8F18E2304F6658244E0575C508ED8D729BFA9B515444C866"
+                         },
+                         {
+                             "Path":  "D:\\Projects\\DzyBills\\apps\\desktop\\src\\main.rs",
+                             "Hash":  "025845FAB0E35D4BED2B1514575668B7D746C22511372610444D6EF95CB7DD4B"
+                         }
+                     ],
+    "limitation":  "Source changed during verification; modern captures blocked by competing theme/shell rewrite"
+}

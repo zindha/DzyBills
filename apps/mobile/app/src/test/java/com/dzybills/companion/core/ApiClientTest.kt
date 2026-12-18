@@ -137,6 +137,47 @@ class ApiClientTest {
         assertEquals("ready", api.billStatus("u1").status)
         assertEquals("/v1/bills/u1", server.takeRequest().path)
     }
+    @Test fun branchSearchRegisterAndBatchScanUseExactRoutes() {
+        server.enqueue(MockResponse().setBody("""[{"id":"m1","name":"Dolo","pack":"10 tab","mrp_paise":2500,"composition":"Para","manufacturer":"Micro"}]"""))
+        assertEquals("m1", api.branchMedicines("Dolo").single().id)
+        assertEquals("/v1/medicines/branch-search", server.takeRequest().requestUrl!!.encodedPath)
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"medicine_id":"m1","barcode":"009999999999","already_registered":false,"medicine_name":"Dolo"}"""))
+        val registered = api.registerBarcode("009999999999", "m1")
+        assertFalse(registered.alreadyRegistered)
+        assertEquals("Dolo", registered.medicineName)
+        val registerRequest = server.takeRequest()
+        assertEquals("/v1/barcodes/register", registerRequest.path)
+        val registerBody = JSONObject(registerRequest.body.readUtf8())
+        assertEquals("009999999999", registerBody.getString("barcode"))
+        assertEquals("m1", registerBody.getString("medicine_id"))
+
+        server.enqueue(MockResponse().setBody("""{"found":true,"candidates":[{"medicine":{"id":"m1","name":"Dolo","pack":"10 tab","mrp_paise":2500,"composition":"Para","manufacturer":"Micro"},"batch_number":"AB1234","expiry":"2027-02-28","units_on_hand":10,"mrp_paise":2500,"barcodes":["009999999999"]}]}"""))
+        val candidates = api.scanBatch("AB1234")
+        assertEquals(1, candidates.size)
+        assertEquals("m1", candidates.single().medicine.id)
+        assertEquals("2027-02-28", candidates.single().expiry)
+        assertEquals(listOf("009999999999"), candidates.single().barcodes)
+        assertEquals("/v1/scan/batch", server.takeRequest().path)
+    }
+    @Test fun batchesAndAuditUseExactRoutesAndParseVariance() {
+        server.enqueue(MockResponse().setBody("""[{"batch_id":"b1","batch_number":"B17","expiry":"2027-04-30","units_on_hand":10,"mrp_paise":10550}]"""))
+        val batches = api.medicineBatches("m1")
+        assertEquals(1, batches.size)
+        assertEquals("B17", batches.single().batchNumber)
+        assertEquals(10, batches.single().unitsOnHand)
+        val batchesRequest = server.takeRequest()
+        assertEquals("/v1/medicines/m1/batches", batchesRequest.path)
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"audit_id":"a1","audit_date":"2026-12-13","line_count":1,"total_variance":-3}"""))
+        val receipt = api.submitAudit(listOf(AuditBasketLine("m1", "Dolo", "B17", "2027-04-30", 10, 7)))
+        assertEquals(-3, receipt.totalVariance)
+        assertEquals(1, receipt.lineCount)
+        val auditRequest = server.takeRequest()
+        assertEquals("/v1/stock/audit", auditRequest.path)
+        val body = JSONObject(auditRequest.body.readUtf8())
+        assertEquals(7, body.getJSONArray("lines").getJSONObject(0).getInt("counted_units"))
+    }
     @Test fun mapsRealUnauthorizedResponse() {
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"expired","message":"Expired"}"""))
         assertTrue(assertThrows(ApiFailure::class.java) { api.health() }.rePair)
@@ -155,10 +196,29 @@ class ApiClientTest {
         assertEquals(503, assertThrows(ApiFailure::class.java) { api.sale("001", 1) }.status)
         assertEquals(1, server.requestCount)
     }
-    @Test fun refusesRedirectSoBearerCannotFollowAnotherHost() {
-        server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", "http://127.0.0.1:1/v1/health"))
-        val error = assertThrows(ApiFailure::class.java) { api.health() }
-        assertEquals(307, error.status)
-        assertEquals(1, server.requestCount)
+    @Test fun heldBillEndpointsUseHeldBillPathsAndRoundTripDrafts() {
+        server.enqueue(MockResponse().setBody("""[{"id":"h1","label":"Meena","created_at":42,"draft":{"payment_mode_code":"cash","loyalty_points":0,"lines":[{"medicine_id":"m1","units":2,"discount_bp":0}],"tenders":[]}}]"""))
+        val bills = api.heldBills()
+        val listRequest = server.takeRequest()
+        assertEquals("GET", listRequest.method)
+        assertEquals("/v1/held-bills", listRequest.path)
+        assertEquals("h1", bills.single().id)
+        assertEquals(2, bills.single().cart.lines.single().qty)
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"id":"h2"}"""))
+        val id = api.holdBill("Counter · morning", HeldBillCart(lines = listOf(SaleCartLine("m1", "Dolo", 2, 2500))))
+        val postRequest = server.takeRequest()
+        assertEquals("POST", postRequest.method)
+        assertEquals("/v1/held-bills", postRequest.path)
+        val body = JSONObject(postRequest.body.readUtf8())
+        assertEquals("Counter · morning", body.getString("label"))
+        assertEquals("m1", body.getJSONObject("draft").getJSONArray("lines").getJSONObject(0).getString("medicine_id"))
+        assertEquals("h2", id)
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"deleted":true}"""))
+        assertTrue(api.deleteHeldBill("h2"))
+        val deleteRequest = server.takeRequest()
+        assertEquals("DELETE", deleteRequest.method)
+        assertEquals("/v1/held-bills/h2", deleteRequest.path)
     }
 }

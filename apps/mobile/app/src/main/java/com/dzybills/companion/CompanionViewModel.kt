@@ -19,12 +19,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.Base64
 import java.util.UUID
 
-enum class Screen { PAIR, HOME, SALE, STOCK, BILL, RETURNS, SETTINGS }
+enum class Screen { PAIR, HOME, SALE, STOCK, BILL, RETURNS, SETTINGS, AUDIT }
 
 data class CompanionState(
     val screen: Screen = Screen.PAIR,
@@ -59,6 +60,19 @@ data class CompanionState(
     val returnLines: List<ReturnLine> = emptyList(),
     val returnReceipt: ReturnReceipt? = null,
     val pendingWrites: List<PendingWrite> = emptyList(),
+    val branchMedicines: List<Medicine> = emptyList(),
+    val batchCandidates: List<BatchCandidate> = emptyList(),
+    val packBatch: BatchScanResult? = null,
+    val auditBatches: List<AuditBatch> = emptyList(),
+    val auditBasket: List<AuditBasketLine> = emptyList(),
+    val printers: List<BondedPrinter> = emptyList(),
+    val printerPickerOpen: Boolean = false,
+    val printerPermissionNeeded: Boolean = false,
+    val heldBills: List<HeldBill> = emptyList(),
+    val holdOpen: Boolean = false,
+    val splitPayment: Boolean = false,
+    val tenderAmounts: Map<String, String> = emptyMap(),
+    val lastBill: HeldBillCart? = null,
 )
 
 class CompanionViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
@@ -66,6 +80,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
     private val images = ImageProcessor(application, store.pagesDir)
     private var saveJob: Job? = null
     private var pendingReturnId: String? = null
+    private var pendingReceiptText: String? = null
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
     private var networkCallbackRegistered = false
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -88,9 +103,12 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         }
         val uploads = runCatching { store.readUploads() }.getOrDefault(emptyList())
         val pendingWrites = runCatching { store.readPendingWrites() }.getOrDefault(emptyList())
-        state = state.copy(session = session, pages = pages, uploads = uploads, pendingWrites = pendingWrites, acceptedBillId = runCatching { store.acceptedBillId(pages) }.getOrNull(),
+        val lastBill = runCatching { store.lastBill?.let { HeldBills.parseLocal(JSONObject(it)) } }.getOrNull()
+        state = state.copy(session = session, pages = pages, uploads = uploads, pendingWrites = pendingWrites, acceptedBillId = runCatching { store.acceptedBillId(pages) }.getOrNull(), lastBill = lastBill,
             screen = if (session == null) Screen.PAIR else Screen.HOME)
         if (session != null) {
+            PendingWriteSync.schedule(getApplication<Application>())
+            if (pendingWrites.isNotEmpty()) PendingWriteSync.requestNow(getApplication<Application>())
             checkConnection()
             startAutoSync()
         }
@@ -131,9 +149,13 @@ class CompanionViewModel(application: Application, private val saved: SavedState
 
     fun navigate(screen: Screen) {
         if (state.busy != null) return
-        val resetScan = screen in setOf(Screen.SALE, Screen.STOCK) && state.screen != screen
+        val resetScan = screen in setOf(Screen.SALE, Screen.STOCK, Screen.AUDIT) && state.screen != screen
         state = state.copy(screen = if (state.session == null) Screen.PAIR else screen, error = null, notice = null, continuous = false,
-            selection = if (resetScan) ScanSelection() else state.selection, lookup = if (resetScan) null else state.lookup)
+            selection = if (resetScan) ScanSelection() else state.selection, lookup = if (resetScan) null else state.lookup,
+            branchMedicines = if (resetScan) emptyList() else state.branchMedicines,
+            batchCandidates = if (resetScan) emptyList() else state.batchCandidates,
+            auditBatches = if (resetScan) emptyList() else state.auditBatches,
+            packBatch = if (resetScan) null else state.packBatch)
     }
 
     fun setPairUrl(value: String) { state = state.copy(baseUrl = value) }
@@ -143,6 +165,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         state = state.copy(supplierHint = supplier.take(200), invoiceHint = invoice.take(100))
     }
     fun clearMessage() { state = state.copy(error = null, notice = null) }
+    fun shareFailed() { state = state.copy(error = "No WhatsApp or SMS app on this phone could handle sharing. Install WhatsApp or use the desktop to print the bill.") }
     fun scannerError() { state = state.copy(busy = null, continuous = false, error = "Scanner unavailable. Check Google Play services and its scanner download, or type a barcode / import a barcode photo.") }
     fun scannerCancelled() { state = state.copy(continuous = false) }
     fun barcodePhotoError(empty: Boolean) {
@@ -168,17 +191,19 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         if (store.lastBaseUrl.isNotBlank() && (store.lastBaseUrl != candidate.baseUrl || store.lastTenantName != paired.tenantName || store.lastBranchName != paired.branchName)) {
             saveJob?.cancel()
             io { store.clearAllBillData(); store.clearPendingWrites(); store.saveUploads(emptyList()) }
-            state = state.copy(pages = emptyList(), uploads = emptyList(), pendingWrites = emptyList(), acceptedBillId = null)
+            state = state.copy(pages = emptyList(), uploads = emptyList(), pendingWrites = emptyList(), acceptedBillId = null, lastBill = null, heldBills = emptyList())
         }
         io { store.saveSession(session) }
         state = state.copy(session = session, baseUrl = session.baseUrl, pairingToken = "", screen = Screen.HOME,
             connected = null, notice = "Paired with ${session.tenantName} · ${session.branchName}.")
+        PendingWriteSync.schedule(getApplication<Application>())
         startAutoSync()
         // Pairing success is not a health response; the home screen can check it separately.
     }
 
     fun unpair() = operation("Removing pairing…") {
         stopAutoSync()
+        PendingWriteSync.cancel(getApplication<Application>())
         saveJob?.cancel()
         io { store.forgetCredential(); store.clearAllBillData(); store.clearPendingWrites(); store.saveUploads(emptyList()) }
         state = CompanionState(baseUrl = store.lastBaseUrl, deviceName = store.deviceName, notice = "Phone unpaired. Revoke this device on the desktop if needed.")
@@ -206,6 +231,57 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         })
         if (mode == "sale" && found.found && !found.needsBatch) afterLookup?.invoke()
         else state = state.copy(continuous = false)
+    }
+
+    fun searchBranchMedicines(query: String) = operation("Searching branch medicines…") {
+        val found = io { api().branchMedicines(query) }
+        state = state.copy(branchMedicines = found, connected = true)
+    }
+
+    fun registerScannedBarcode(medicineId: String, mode: String) = operation("Registering barcode…", write = true) {
+        require(mode in setOf("sale", "stock"))
+        val barcode = state.selection.barcode
+        require(barcode.isNotBlank()) { "Scan a barcode first." }
+        io { api().registerBarcode(barcode, medicineId) }
+        val found = io { api().scan(barcode, mode) }
+        state = state.copy(branchMedicines = emptyList(), lookup = found, connected = true,
+            notice = if (found.found) "Barcode registered to ${found.medicine?.name}. You can continue."
+            else "Barcode registered, but the desktop still cannot match it. Search by name on the desktop.")
+    }
+
+    fun readPackPhoto(uri: Uri, purpose: String) = operation("Reading pack photo…") {
+        require(purpose in setOf("stock", "sale"))
+        val parsed = BatchScan.parse(images.recognizeUri(uri))
+        if (purpose == "stock") {
+            require(parsed.batchNo != null || parsed.expiryIso != null) {
+                "No labelled batch or expiry was read from this pack photo. Type the printed details."
+            }
+            val summary = listOfNotNull(parsed.batchNo?.let { "Batch $it" }, parsed.expiryIso?.let { "Expiry $it" })
+                .joinToString(" · ")
+            state = state.copy(packBatch = parsed, connected = true, notice = "$summary — check it before sending stock.")
+        } else {
+            val batch = parsed.batchNo
+                ?: throw IllegalArgumentException("No labelled batch number was read from this pack photo.")
+            val candidates = io { api().scanBatch(batch) }
+            when (candidates.size) {
+                0 -> state = state.copy(batchCandidates = emptyList(), connected = true,
+                    error = "No in-stock medicine on the desktop uses batch $batch.")
+                1 -> acceptBatchCandidate(candidates.single())
+                else -> state = state.copy(batchCandidates = candidates, connected = true,
+                    notice = "${candidates.size} medicines use batch $batch. Choose the right one.")
+            }
+        }
+    }
+
+    fun acceptBatchCandidate(candidate: BatchCandidate) {
+        if (state.busy != null) return
+        invalidateSaleAttempt()
+        state = state.copy(
+            selection = ScanSelection(candidate.barcodes.firstOrNull() ?: "", 1),
+            lookup = ScanLookup(true, candidate.medicine, candidate.unitsOnHand == 0L),
+            batchCandidates = emptyList(), packBatch = null, connected = true,
+            notice = "${candidate.medicine.name} · batch ${candidate.batchNumber} · exp ${candidate.expiry}",
+        )
     }
 
     fun changeQty(delta: Int) { state = state.copy(selection = state.selection.copy(qty = (state.selection.qty + delta).coerceIn(1, 9999))) }
@@ -250,6 +326,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         state = state.copy(saleLines = emptyList(), saleQuote = null, saleReceipt = null,
             saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
             saleDoctor = null, loyaltyPoints = "", paymentMode = "cash",
+            splitPayment = false, tenderAmounts = emptyMap(),
             selection = ScanSelection(), lookup = null)
     }
 
@@ -258,6 +335,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         invalidateSaleAttempt()
         state = state.copy(saleLines = emptyList(), saleQuote = null, saleReceipt = null,
             saleCustomers = emptyList(), saleCustomer = null, loyaltyPoints = "", paymentMode = "cash",
+            splitPayment = false, tenderAmounts = emptyMap(), holdOpen = false,
             selection = ScanSelection(), lookup = null, notice = null, error = null)
     }
 
@@ -276,6 +354,118 @@ class CompanionViewModel(application: Application, private val saved: SavedState
     fun applyLoyaltyPoints() = operation("Applying loyalty points…") {
         invalidateSaleAttempt()
         quoteSaleNow()
+    }
+
+    fun setSplitPayment(enabled: Boolean) {
+        if (state.busy != null) return
+        invalidateSaleAttempt()
+        state = state.copy(splitPayment = enabled,
+            tenderAmounts = if (enabled) state.tenderAmounts else emptyMap())
+    }
+
+    fun setTenderAmount(mode: String, value: String) {
+        if (state.busy != null) return
+        require(mode in SplitPayment.MODES) { "Choose a payment mode." }
+        invalidateSaleAttempt()
+        val text = value.filter { it.isDigit() || it == '.' }.take(11)
+        state = state.copy(tenderAmounts = state.tenderAmounts + (mode to text))
+    }
+
+    private fun tenderPaise(): Map<String, Long> =
+        state.tenderAmounts.mapValues { (_, text) -> runCatching { Money.paise(text) }.getOrDefault(0L) }
+
+    private fun currentCart(): HeldBillCart {
+        val customer = state.saleCustomer
+        val paise = tenderPaise()
+        return HeldBillCart(
+            lines = state.saleLines,
+            customerId = customer?.id,
+            customerName = customer?.name ?: "",
+            customerPhone = customer?.phone ?: "",
+            paymentMode = if (state.splitPayment) SplitPayment.primaryMode(paise) else state.paymentMode,
+            loyaltyPoints = state.loyaltyPoints.toLongOrNull() ?: 0L,
+            tenders = if (state.splitPayment) SplitPayment.tenders(paise) else emptyList(),
+        )
+    }
+
+    fun setHoldOpen(open: Boolean) {
+        if (state.busy != null) return
+        state = state.copy(holdOpen = open)
+    }
+
+    fun loadHeldBills() = operation("Loading held bills…") {
+        val bills = io { api().heldBills() }
+        state = state.copy(heldBills = bills, connected = true)
+    }
+
+    fun holdBill(label: String) = operation("Holding this bill…", write = true) {
+        val cart = currentCart()
+        require(cart.lines.isNotEmpty()) { "Add at least one medicine before holding this bill." }
+        val id = io { api().holdBill(label, cart) }
+        val held = HeldBill(id, label.trim().ifBlank { "Held bill" }, 0, cart)
+        invalidateSaleAttempt()
+        state = state.copy(heldBills = state.heldBills + held, holdOpen = false,
+            saleLines = emptyList(), saleQuote = null, saleReceipt = null, saleCustomer = null,
+            saleCustomers = emptyList(), saleDoctors = emptyList(), saleDoctor = null,
+            loyaltyPoints = "", splitPayment = false, tenderAmounts = emptyMap(),
+            selection = ScanSelection(), lookup = null, connected = true,
+            notice = "Bill held on the desktop. Resume it here or at the counter.")
+    }
+
+    fun resumeHeldBill(bill: HeldBill) = operation("Resuming held bill…") {
+        val customer = resolveCustomer(bill.cart)
+        val paise = bill.cart.tenders.associate { it.mode to it.amountPaise }
+        val tenders = bill.cart.tenders
+        val mode = if (tenders.isEmpty()) bill.cart.paymentMode else SplitPayment.primaryMode(paise)
+        // Quote before removing the held bill, so a failed quote (offline, price
+        // or stock problem) never loses the parked cart.
+        val quote = io { api().quoteSale(Requests.saleQuote(
+            mode, bill.cart.lines, customer?.id, bill.cart.loyaltyPoints, tenders,
+        )) }
+        io { api().deleteHeldBill(bill.id) }
+        invalidateSaleAttempt()
+        state = state.copy(
+            saleLines = HeldBills.applyQuote(bill.cart, quote).lines, saleQuote = quote,
+            saleReceipt = null,
+            saleCustomer = customer, saleCustomers = emptyList(),
+            loyaltyPoints = if (bill.cart.loyaltyPoints > 0) bill.cart.loyaltyPoints.toString() else "",
+            paymentMode = mode,
+            splitPayment = tenders.isNotEmpty(),
+            tenderAmounts = tenders.associate { it.mode to Money.text(it.amountPaise) },
+            heldBills = state.heldBills.filterNot { it.id == bill.id },
+            selection = ScanSelection(), lookup = null, connected = true,
+            notice = "Held bill resumed: ${bill.label}. Prices and stock are re-quoted.",
+        )
+    }
+
+    fun deleteHeldBill(id: String) = operation("Removing held bill…", write = true) {
+        io { api().deleteHeldBill(id) }
+        state = state.copy(heldBills = state.heldBills.filterNot { it.id == id },
+            notice = "Held bill removed from this branch.")
+    }
+
+    fun repeatLastBill() = operation("Loading the last bill…") {
+        val cart = state.lastBill ?: return@operation
+        val customer = resolveCustomer(cart)
+        invalidateSaleAttempt()
+        state = state.copy(
+            saleLines = cart.lines, saleQuote = null, saleReceipt = null, saleCustomer = customer,
+            saleCustomers = emptyList(),
+            loyaltyPoints = if (cart.loyaltyPoints > 0) cart.loyaltyPoints.toString() else "",
+            paymentMode = cart.paymentMode,
+            splitPayment = false, tenderAmounts = emptyMap(), selection = ScanSelection(),
+            lookup = null, connected = true,
+            notice = "Last bill loaded at today's prices. Check payment before completing.",
+        )
+        quoteSaleNow()
+    }
+
+    private suspend fun resolveCustomer(cart: HeldBillCart): SaleCustomer? {
+        val id = cart.customerId ?: return null
+        val needle = cart.customerPhone.ifBlank { cart.customerName }
+        val found = runCatching { api().customers(needle) }.getOrDefault(emptyList())
+        return found.firstOrNull { it.id == id }
+            ?: SaleCustomer(id, cart.customerName, cart.customerPhone, 0, 0)
     }
 
     fun searchSaleCustomers(query: String) = operation("Searching customers…") {
@@ -303,18 +493,28 @@ class CompanionViewModel(application: Application, private val saved: SavedState
     fun submitSale(patientName: String, patientPhone: String, address: String, doctor: String, registration: String, prescription: String) =
         operation("Posting the sale…", write = true, saleWrite = true) {
             require(state.saleLines.isNotEmpty()) { "Add at least one medicine to the phone bill." }
-            require(state.saleQuote != null) { "Wait for the desktop quote before posting this sale." }
+            val quote = state.saleQuote
+            require(quote != null) { "Wait for the desktop quote before posting this sale." }
             val customer = state.saleCustomer
-            if (state.paymentMode == "credit" && customer == null) {
+            val split = state.splitPayment
+            val paise = tenderPaise()
+            if (split) {
+                val problem = SplitPayment.error(quote.payablePaise, paise, customer != null)
+                require(problem == null) { problem ?: "Check the split payment amounts." }
+            } else if (state.paymentMode == "credit" && customer == null) {
                 throw IllegalArgumentException("Search and select a credit customer before posting this sale.")
             }
+            val mode = if (split) SplitPayment.primaryMode(paise) else state.paymentMode
+            val tenders = if (split) SplitPayment.tenders(paise) else emptyList()
+            val cart = currentCart()
             val clientSaleId = store.saleAttemptId ?: UUID.randomUUID().toString().also { store.saveSaleAttemptId(it) }
             val loyalty = state.loyaltyPoints.toLongOrNull() ?: 0L
             val name = patientName.ifBlank { customer?.name ?: "" }
             val phone = patientPhone.ifBlank { customer?.phone ?: "" }
             val request = Requests.createSale(
-                clientSaleId, state.paymentMode, state.saleLines, customer?.id, loyalty,
+                clientSaleId, mode, state.saleLines, customer?.id, loyalty,
                 name, phone, address, doctor, registration, prescription, state.saleDoctor?.id,
+                tenders,
             )
             val receipt = try {
                 io { api().createSale(request) }
@@ -323,9 +523,11 @@ class CompanionViewModel(application: Application, private val saved: SavedState
                     "Sale · ${state.saleLines.size} item(s) · ₹${Money.display(state.saleQuote?.payablePaise ?: 0L)}",
                     System.currentTimeMillis()))
                 store.clearSaleAttemptId()
+                rememberLastBill(cart)
                 state = state.copy(saleLines = emptyList(), saleQuote = null,
                     saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
-                    saleDoctor = null, loyaltyPoints = "", paymentMode = "cash", connected = false,
+                    saleDoctor = null, loyaltyPoints = "", paymentMode = "cash", lastBill = cart,
+                    splitPayment = false, tenderAmounts = emptyMap(), connected = false,
                     notice = "Sale saved offline. It will post with the same client identity when you sync.")
                 return@operation
             } catch (error: ApiFailure) {
@@ -334,19 +536,27 @@ class CompanionViewModel(application: Application, private val saved: SavedState
                     "Sale · ${state.saleLines.size} item(s) · ₹${Money.display(state.saleQuote?.payablePaise ?: 0L)}",
                     System.currentTimeMillis()))
                 store.clearSaleAttemptId()
+                rememberLastBill(cart)
                 state = state.copy(saleLines = emptyList(), saleQuote = null,
                     saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
-                    saleDoctor = null, loyaltyPoints = "", paymentMode = "cash",
+                    saleDoctor = null, loyaltyPoints = "", paymentMode = "cash", lastBill = cart,
+                    splitPayment = false, tenderAmounts = emptyMap(),
                     notice = "Desktop did not confirm the sale. It is queued and will retry with the same client identity.")
                 return@operation
             }
             store.clearSaleAttemptId()
+            rememberLastBill(cart)
             state = state.copy(saleReceipt = receipt, saleLines = emptyList(), saleQuote = null,
                 saleCustomers = emptyList(), saleCustomer = null, saleDoctors = emptyList(),
-                saleDoctor = null, loyaltyPoints = "", paymentMode = "cash",
+                saleDoctor = null, loyaltyPoints = "", paymentMode = "cash", lastBill = cart,
+                splitPayment = false, tenderAmounts = emptyMap(),
                 connected = true, notice = "Invoice ${receipt.invoiceNumber} posted · ${Money.display(receipt.totalPaise)}",
                 selection = ScanSelection(), lookup = null)
         }
+
+    private fun rememberLastBill(cart: HeldBillCart) {
+        runCatching { store.lastBill = HeldBills.localJson(cart).toString() }
+    }
 
     private fun invalidateSaleAttempt() { store.clearSaleAttemptId() }
 
@@ -356,14 +566,23 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             state = state.copy(saleQuote = null)
             return
         }
-        if (state.paymentMode == "credit" && state.saleCustomer == null) {
+        val paise = tenderPaise()
+        val mode = if (state.splitPayment) SplitPayment.primaryMode(paise) else state.paymentMode
+        val needsCustomer = if (state.splitPayment) {
+            SplitPayment.tenders(paise).any { it.mode == "credit" }
+        } else {
+            mode == "credit"
+        }
+        if (needsCustomer && state.saleCustomer == null) {
             state = state.copy(saleQuote = null)
             return
         }
+        val tenders = if (state.splitPayment) SplitPayment.tenders(paise) else emptyList()
         val quote = io { api().quoteSale(Requests.saleQuote(
-            state.paymentMode, lines, state.saleCustomer?.id, state.loyaltyPoints.toLongOrNull() ?: 0L,
+            mode, lines, state.saleCustomer?.id, state.loyaltyPoints.toLongOrNull() ?: 0L, tenders,
         )) }
-        state = state.copy(saleQuote = quote, connected = true)
+        val named = HeldBills.applyQuote(HeldBillCart(lines = lines), quote).lines
+        state = state.copy(saleQuote = quote, saleLines = named, connected = true)
     }
 
     fun sendStock(qty: String, batch: String, expiry: String, mrp: String, cost: String) = operation("Sending stock…", write = true) {
@@ -373,6 +592,100 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         if (!result.ok) throw ApiFailure(422, "stock_rejected", result.message.ifBlank { "Desktop did not add this stock." })
         state = state.copy(selection = ScanSelection(), lookup = null, connected = true,
             notice = "${result.medicineName}: ${result.message.ifBlank { "Stock accepted by desktop" }}")
+    }
+
+    fun loadAuditBatches(medicineId: String) = operation("Loading batches…") {
+        val batches = io { api().medicineBatches(medicineId) }
+        state = state.copy(auditBatches = batches, connected = true)
+    }
+
+    fun addAuditCount(batch: AuditBatch, medicineId: String, medicineName: String, countedText: String) {
+        if (state.busy != null) return
+        val counted = countedText.trim().toIntOrNull()
+        if (counted == null || counted < 0) {
+            state = state.copy(error = "Counted units must be zero or more.")
+            return
+        }
+        val line = AuditBasketLine(medicineId, medicineName, batch.batchNumber, batch.expiry, batch.unitsOnHand, counted)
+        val updated = state.auditBasket.filterNot {
+            it.medicineId == line.medicineId && it.batchNumber == line.batchNumber && it.expiry == line.expiry
+        } + line
+        state = state.copy(auditBasket = updated, auditBatches = emptyList(),
+            selection = ScanSelection(), lookup = null, error = null,
+            notice = "Counted $medicineName batch ${line.batchNumber}: $counted (system ${line.systemUnits}). Scan the next medicine.")
+    }
+
+    fun removeAuditLine(index: Int) {
+        if (state.busy != null || index !in state.auditBasket.indices) return
+        state = state.copy(auditBasket = state.auditBasket.filterIndexed { i, _ -> i != index })
+    }
+
+    fun requestBluetoothPrint(text: String) {
+        if (state.busy != null) return
+        pendingReceiptText = text
+        if (!BluetoothPrint.hasConnectPermission(getApplication())) {
+            state = state.copy(printerPermissionNeeded = true)
+            return
+        }
+        loadPrinters()
+    }
+
+    fun bluetoothPermissionResult(granted: Boolean) {
+        state = state.copy(printerPermissionNeeded = false)
+        if (granted) {
+            loadPrinters()
+        } else {
+            pendingReceiptText = null
+            state = state.copy(error = "Bluetooth permission is needed to print. Allow it, or print from the desktop.")
+        }
+    }
+
+    private fun loadPrinters() = operation("Finding printers…") {
+        val printers = io { BluetoothPrint.bondedPrinters(getApplication()) }
+        state = state.copy(printers = printers, connected = true)
+        if (printers.isEmpty()) {
+            pendingReceiptText = null
+            state = state.copy(error = "No bonded Bluetooth printer found. Pair the printer in Android Settings > Bluetooth first.")
+        } else {
+            val remembered = printers.firstOrNull { it.address == store.lastPrinterAddress }
+            val target = remembered ?: printers.singleOrNull()
+            if (target != null) {
+                printTo(target)
+            } else {
+                state = state.copy(printerPickerOpen = true)
+            }
+        }
+    }
+
+    fun choosePrinter(address: String) {
+        val printer = state.printers.firstOrNull { it.address == address } ?: return
+        store.lastPrinterAddress = address
+        state = state.copy(printerPickerOpen = false)
+        printTo(printer)
+    }
+
+    fun dismissPrinterPicker() {
+        pendingReceiptText = null
+        state = state.copy(printerPickerOpen = false)
+    }
+
+    private fun printTo(printer: BondedPrinter) = operation("Printing…") {
+        val text = pendingReceiptText ?: return@operation
+        pendingReceiptText = null
+        try {
+            io { BluetoothPrint.print(getApplication(), printer.address, EscPos.receipt(text)) }
+            state = state.copy(notice = "Bill sent to ${printer.name}.")
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            state = state.copy(error = "Bluetooth printing failed (${error.message ?: "printer unreachable"}). Is the printer on and in range?")
+        }
+    }
+
+    fun submitAudit() = operation("Posting stock audit…", write = true) {
+        require(state.auditBasket.isNotEmpty()) { "Count at least one batch before submitting." }
+        val receipt = io { api().submitAudit(state.auditBasket) }
+        state = state.copy(auditBasket = emptyList(), auditBatches = emptyList(), connected = true,
+            notice = "Stock audit posted · ${receipt.lineCount} batch(es) · variance ${receipt.totalVariance}.")
     }
 
     fun createCapture(): Uri {
@@ -397,6 +710,8 @@ class CompanionViewModel(application: Application, private val saved: SavedState
     fun addPage(uri: Uri, deleteSource: File? = null) = operation("Preparing bill page…") {
         require(state.pages.size < 5) { "Use at most five pages per upload." }
         val page = try { images.import(uri) } finally { deleteSource?.delete() }
+        // A new page belongs to a new upload attempt.
+        store.clearBillAttemptId()
         state = state.copy(pages = state.pages + page)
         io { store.savePages(state.pages) }
         recognizePage(page)
@@ -434,7 +749,8 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         val removed = state.pages.firstOrNull { it.id == id } ?: return@operation
         val remaining = state.pages.filterNot { it.id == id }
         state = state.copy(pages = remaining, acceptedBillId = if (remaining.isEmpty()) null else state.acceptedBillId)
-        io { store.savePages(state.pages); removed.file.delete() }
+        // The page set changed, so the next upload is a new bill attempt.
+        io { store.savePages(state.pages); removed.file.delete(); store.clearBillAttemptId() }
     }
 
     fun uploadBill() = operation("Uploading bill to desktop…", write = true) {
@@ -443,10 +759,12 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         require(state.acceptedBillId == null) { "This bill was already accepted by the desktop. Remove its local pages before starting another bill." }
         require(pages.isNotEmpty() && pages.all { it.ocrDone }) { "Add pages and finish OCR before uploading." }
         io { store.savePages(pages) }
+        val clientUploadId = store.billAttemptId
+            ?: UUID.randomUUID().toString().also { store.saveBillAttemptId(it) }
         val payload = io {
             Requests.bill(pages.map { page ->
                 BillPayload(Base64.getEncoder().encodeToString(page.file.readBytes()), page.ocrText, page.blocks)
-            }, state.supplierHint, state.invoiceHint)
+            }, state.supplierHint, state.invoiceHint, clientUploadId)
         }
         val api = api()
         val receipt = io {
@@ -459,7 +777,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
         state = state.copy(uploads = uploads, connected = true, acceptedBillId = receipt.uploadId,
             notice = "Desktop accepted upload ${receipt.uploadId}. Status: ${receipt.status}. Review the draft on desktop.")
         try {
-            io { store.markBillAccepted(receipt, pages); store.saveUploads(uploads); store.clearPages(pages) }
+            io { store.markBillAccepted(receipt, pages); store.saveUploads(uploads); store.clearPages(pages); store.clearBillAttemptId() }
             state = state.copy(pages = emptyList(), supplierHint = "", invoiceHint = "", acceptedBillId = null)
         } catch (_: Exception) {
             state = state.copy(error = "Desktop accepted upload ${receipt.uploadId}, but this phone could not save its receipt or clear the local draft. Do not upload it again. Free phone storage and remove the local pages.")
@@ -529,6 +847,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             throw it
         }
         state = state.copy(pendingWrites = io { store.readPendingWrites() }, error = null)
+        PendingWriteSync.requestNow(getApplication<Application>())
     }
 
     fun syncPendingWrites() = syncPendingWritesInternal(automatic = false)
@@ -593,6 +912,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             catch (error: ApiFailure) {
                 if (error.rePair) {
                     stopAutoSync()
+                    PendingWriteSync.cancel(getApplication<Application>())
                     io { store.forgetCredential() }
                     state = state.copy(session = null, pairingToken = "", screen = Screen.PAIR, continuous = false, connected = false)
                 }

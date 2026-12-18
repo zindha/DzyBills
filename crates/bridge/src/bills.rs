@@ -17,6 +17,8 @@ use crate::{BridgeError, MAX_PAGE_BYTES, State, invalid, now, parser, routes::ma
 pub(crate) struct BillRequest {
     supplier_hint: Option<String>,
     invoice_no_hint: Option<String>,
+    /// Stable phone-generated identity so a retried upload is not duplicated.
+    client_upload_id: Option<String>,
     pages: Vec<Page>,
 }
 #[derive(Deserialize)]
@@ -53,6 +55,18 @@ impl State {
         // Validate all pages before writing any files or queue records.
         let supplier = hint(request.supplier_hint)?;
         let invoice = hint(request.invoice_no_hint)?;
+        let client_upload_id = client_id(request.client_upload_id)?;
+        if let Some(client_id) = client_upload_id.as_deref() {
+            if let Some(existing) = self
+                .database
+                .mobile_bill_upload_by_client_id(device, client_id, &self.actor)
+                .await
+                .map_err(map_storage)?
+            {
+                // A retry returns the original evidence; never store a duplicate.
+                return Ok(json!({"upload_id":existing.id,"status":existing.status}));
+            }
+        }
         let pages = tokio::task::spawn_blocking(move || validate_pages(request.pages)).await??;
         let texts: Vec<_> = pages.iter().map(|p| p.text.as_str()).collect();
         let lines = parser::parse_lines(self, &texts).await?;
@@ -69,6 +83,7 @@ impl State {
                 &lines,
                 supplier.as_deref(),
                 invoice.as_deref(),
+                client_upload_id.as_deref(),
             )
             .await;
         if let Err(error) = saved {
@@ -93,6 +108,7 @@ impl State {
         lines: &[dzybills_storage::MobileBillDraftLine],
         supplier: Option<&str>,
         invoice: Option<&str>,
+        client_upload_id: Option<&str>,
     ) -> Result<(), BridgeError> {
         for (index, page) in pages.iter().enumerate() {
             let path = directory.join(format!("page-{}.jpg", index + 1));
@@ -107,8 +123,8 @@ impl State {
         let c = &self.scope;
         let time = now()?;
         let mut tx = self.database.pool().begin().await?;
-        sqlx::query("INSERT INTO mobile_bill_uploads(id,tenant_id,branch_id,terminal_id,device_id,supplier_hint,invoice_hint,message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
-            .bind(id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).bind(device).bind(supplier).bind(invoice).bind("Review supplier, invoice, medicine mapping, units, prices, batches, expiry and tax on the desktop").bind(time).bind(time).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO mobile_bill_uploads(id,tenant_id,branch_id,terminal_id,device_id,supplier_hint,invoice_hint,client_upload_id,message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).bind(device).bind(supplier).bind(invoice).bind(client_upload_id).bind("Review supplier, invoice, medicine mapping, units, prices, batches, expiry and tax on the desktop").bind(time).bind(time).execute(&mut *tx).await?;
         for (index, page) in pages.iter().enumerate() {
             let number =
                 i64::try_from(index + 1).map_err(|_| BridgeError::TooLarge("too many pages"))?;
@@ -116,8 +132,8 @@ impl State {
                 .bind(id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).bind(number).bind(directory.join(format!("page-{number}.jpg")).to_string_lossy().as_ref()).bind(&page.text).bind(&page.blocks).execute(&mut *tx).await?;
         }
         for line in lines {
-            sqlx::query("INSERT INTO mobile_bill_draft_lines(id,tenant_id,branch_id,terminal_id,upload_id,line_no,raw_text,medicine_id,name,qty,unit_cost_paise,mrp_paise,batch_number,expiry_date,confidence,needs_review) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-                .bind(&line.id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).bind(id).bind(line.line_no).bind(&line.raw_text).bind(&line.medicine_id).bind(&line.name).bind(line.qty).bind(line.unit_cost_paise).bind(line.mrp_paise).bind(&line.batch_number).bind(&line.expiry_date).bind(line.confidence).bind(line.needs_review).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO mobile_bill_draft_lines(id,tenant_id,branch_id,terminal_id,upload_id,line_no,raw_text,medicine_id,name,qty,free_units,discount_bp,pack_units,qty_basis,gst_rate_percent,tax_basis,unit_cost_paise,mrp_paise,batch_number,expiry_date,confidence,needs_review) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+                .bind(&line.id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).bind(id).bind(line.line_no).bind(&line.raw_text).bind(&line.medicine_id).bind(&line.name).bind(line.qty).bind(line.free_units).bind(line.discount_bp).bind(line.pack_units).bind(&line.qty_basis).bind(line.gst_rate_percent).bind(&line.tax_basis).bind(line.unit_cost_paise).bind(line.mrp_paise).bind(&line.batch_number).bind(&line.expiry_date).bind(line.confidence).bind(line.needs_review).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -136,6 +152,24 @@ impl State {
         Ok(
             json!({"upload_id":bill.id,"status":bill.status,"message":bill.message,"draft_lines":bill.draft_lines}),
         )
+    }
+}
+
+fn client_id(value: Option<String>) -> Result<Option<String>, BridgeError> {
+    match value {
+        Some(text)
+            if text.len() > 128
+                || !text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) =>
+        {
+            Err(invalid(
+                "client upload ID must be 1-128 ASCII letters, digits, hyphens or underscores",
+            ))
+        }
+        Some(text) if text.is_empty() => Err(invalid("client upload ID must not be empty")),
+        Some(text) => Ok(Some(text)),
+        None => Ok(None),
     }
 }
 

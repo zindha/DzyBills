@@ -1,0 +1,24 @@
+﻿{
+    "started":  "2026-12-11T09:54:44.0498993+05:30",
+    "head":  "567705d556fcf98ba9d057e0e6e2f1d0c9edf478",
+    "target":  "D:\\DzyBills-catalog-target",
+    "incremental":  "0",
+    "devDebug":  "0",
+    "testDebug":  "0",
+    "temp":  "D:\\DzyBills-temp",
+    "sourceHashes":  [
+                         {
+                             "Path":  "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\theme.slint",
+                             "Hash":  "0B1BD5E1763875BD345347C9C36CBC581B0978C78D6A46E605EE142D458E5FF6"
+                         },
+                         {
+                             "Path":  "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint",
+                             "Hash":  "FECD94AE5355A8213E68712208DA5E89FBF8BB7D254EA4F9588A40DF7A888236"
+                         },
+                         {
+                             "Path":  "D:\\Projects\\DzyBills\\apps\\desktop\\src\\main.rs",
+                             "Hash":  "025845FAB0E35D4BED2B1514575668B7D746C22511372610444D6EF95CB7DD4B"
+                         }
+                     ],
+    "scope":  "Current source after server restart; later user work retained"
+}

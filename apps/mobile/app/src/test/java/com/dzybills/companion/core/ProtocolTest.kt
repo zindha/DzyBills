@@ -29,6 +29,18 @@ class ProtocolTest {
         assertEquals(10550, body.getInt("mrp_paise"))
         assertEquals(8025, body.getInt("cost_paise"))
     }
+    @Test fun auditBodyUsesMedicineBatchAndCountedUnits() {
+        val body = Requests.audit(listOf(
+            AuditBasketLine("m1", "Dolo", "B17", "2027-04-30", 10, 7),
+            AuditBasketLine("m2", "Crocin", "B2", "2027-01-31", 5, 5),
+        ))
+        val lines = body.getJSONArray("lines")
+        assertEquals(2, lines.length())
+        assertEquals("m1", lines.getJSONObject(0).getString("medicine_id"))
+        assertEquals("B17", lines.getJSONObject(0).getString("batch_number"))
+        assertEquals(7, lines.getJSONObject(0).getInt("counted_units"))
+        assertThrows(IllegalArgumentException::class.java) { Requests.audit(emptyList()) }
+    }
     @Test fun billsEncodeImageAndBlockCoordinates() {
         val body = Requests.bill(listOf(BillPayload("YWJj", "Invoice 1", listOf(OcrBlock("Invoice", 2, 3, 40, 10)))), "Supplier", "I-1")
         val page = body.getJSONArray("pages").getJSONObject(0)

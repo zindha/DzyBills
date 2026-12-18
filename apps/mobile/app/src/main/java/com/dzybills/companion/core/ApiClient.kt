@@ -31,6 +31,17 @@ class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
         val json = JSONArray(call("GET", url("medicines", "search").newBuilder().addQueryParameter("q", query).build()))
         return (0 until json.length()).map { Medicine.parse(json.getJSONObject(it)) }
     }
+    fun branchMedicines(query: String): List<Medicine> {
+        val json = JSONArray(call("GET", url("medicines", "branch-search").newBuilder().addQueryParameter("q", query).build()))
+        return (0 until json.length()).map { Medicine.parse(json.getJSONObject(it)) }
+    }
+    fun registerBarcode(barcode: String, medicineId: String): BarcodeRegistration =
+        BarcodeRegistration.parse(JSONObject(call("POST", url("barcodes", "register"), Requests.registerBarcode(barcode, medicineId))))
+    fun scanBatch(batchNumber: String): List<BatchCandidate> {
+        val json = JSONObject(call("POST", url("scan", "batch"), Requests.scanBatch(batchNumber)))
+        val candidates = json.optJSONArray("candidates") ?: JSONArray()
+        return (0 until candidates.length()).map { BatchCandidate.parse(candidates.getJSONObject(it)) }
+    }
     fun scan(barcode: String, mode: String): ScanLookup {
         val json = JSONObject(call("POST", url("scan"), Requests.scan(barcode, mode)))
         return ScanLookup(json.getBoolean("found"), json.optJSONObject("medicine")?.let { Medicine.parse(it) }, json.getBoolean("needs_batch"))
@@ -67,6 +78,13 @@ class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
         return (0 until json.length()).map { SaleCustomer.parse(json.getJSONObject(it)) }
     }
 
+    fun medicineBatches(medicineId: String): List<AuditBatch> {
+        require(medicineId.isNotBlank() && !medicineId.contains('/')) { "Choose a medicine first." }
+        val json = JSONArray(call("GET", url("medicines", medicineId, "batches")))
+        return (0 until json.length()).map { AuditBatch.parse(json.getJSONObject(it)) }
+    }
+    fun submitAudit(lines: List<AuditBasketLine>): AuditReceipt =
+        AuditReceipt.parse(JSONObject(call("POST", url("stock", "audit"), Requests.audit(lines))))
     fun stock(barcode: String, input: StockInput): StockResult {
         val json = JSONObject(call("POST", url("stock", "scan"), Requests.stock(barcode, input)))
         return StockResult(json.getBoolean("ok"), json.optString("medicine_name"), json.optString("message"))
@@ -77,6 +95,24 @@ class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
     fun billStatus(uploadId: String): UploadReceipt {
         require(uploadId.isNotBlank() && uploadId.length <= 256) { "Invalid upload ID." }
         return UploadReceipt.parse(JSONObject(call("GET", url("bills", uploadId))))
+    }
+
+    fun heldBills(): List<HeldBill> {
+        val json = JSONArray(call("GET", url("held-bills")))
+        return (0 until json.length()).map { HeldBills.parse(json.getJSONObject(it)) }
+    }
+
+    fun holdBill(label: String, cart: HeldBillCart): String {
+        val json = JSONObject(call("POST", url("held-bills"), Requests.holdBill(label, cart)))
+        require(json.optBoolean("ok")) { "Desktop did not confirm the held bill." }
+        val id = json.optString("id")
+        require(id.isNotBlank()) { "Desktop returned an invalid held bill." }
+        return id
+    }
+
+    fun deleteHeldBill(id: String): Boolean {
+        require(id.isNotBlank() && id.length <= 64 && !id.contains('/')) { "Invalid held bill." }
+        return JSONObject(call("DELETE", url("held-bills", id))).optBoolean("deleted")
     }
 
     private fun url(vararg path: String): HttpUrl = base.newBuilder().addPathSegment("v1").apply { path.forEach { addPathSegment(it) } }.build()

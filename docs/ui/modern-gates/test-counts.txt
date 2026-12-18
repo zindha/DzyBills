@@ -1,0 +1,4 @@
+Tests executed: 0
+Workspace test command exit: 101
+The desktop Slint custom build failed before any libtest suite started.
+No passed/failed test-case totals can be inferred from this compilation failure.

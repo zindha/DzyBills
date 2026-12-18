@@ -5,6 +5,8 @@ use std::collections::HashSet;
 
 use thiserror::Error;
 
+use crate::Money;
+
 /// The maximum length accepted for a customer text field.
 const MAX_TEXT_LENGTH: usize = 200;
 
@@ -54,6 +56,8 @@ pub enum CustomerLedgerKind {
     Payment,
     /// A credit-note reversal for returned credit goods.
     CreditReturn,
+    /// A migrated opening balance carried in from a previous billing system.
+    Opening,
 }
 
 impl CustomerLedgerKind {
@@ -64,6 +68,7 @@ impl CustomerLedgerKind {
             Self::CreditPurchase => "credit_purchase",
             Self::Payment => "payment",
             Self::CreditReturn => "credit_return",
+            Self::Opening => "opening",
         }
     }
 
@@ -71,7 +76,7 @@ impl CustomerLedgerKind {
     #[must_use]
     pub const fn signed(self, amount_paise: i64) -> i64 {
         match self {
-            Self::CreditPurchase => amount_paise,
+            Self::CreditPurchase | Self::Opening => amount_paise,
             Self::Payment | Self::CreditReturn => -amount_paise,
         }
     }
@@ -83,6 +88,7 @@ impl CustomerLedgerKind {
             "credit_purchase" => Some(Self::CreditPurchase),
             "payment" => Some(Self::Payment),
             "credit_return" => Some(Self::CreditReturn),
+            "opening" => Some(Self::Opening),
             _ => None,
         }
     }
@@ -94,8 +100,30 @@ impl Display for CustomerLedgerKind {
             Self::CreditPurchase => "Credit sale",
             Self::Payment => "Payment",
             Self::CreditReturn => "Credit return",
+            Self::Opening => "Opening balance",
         };
         formatter.write_str(label)
+    }
+}
+
+/// Outstanding split by how long the unpaid entry has been open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CustomerAgeing {
+    /// Not yet 31 days old.
+    pub current: Money,
+    /// 31 to 60 days old.
+    pub thirty_one_to_sixty: Money,
+    /// 61 days old or more.
+    pub sixty_plus: Money,
+}
+
+impl CustomerAgeing {
+    /// The full outstanding balance across all buckets.
+    #[must_use]
+    pub const fn total(self) -> Money {
+        Money::from_paise(
+            self.current.paise() + self.thirty_one_to_sixty.paise() + self.sixty_plus.paise(),
+        )
     }
 }
 

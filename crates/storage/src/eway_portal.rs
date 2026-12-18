@@ -12,7 +12,8 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 use sqlx::Row;
 
-use super::{Database, StorageError, current_timestamp};
+use super::portal_retry::PortalRetryKind;
+use super::{BranchContext, Database, StorageError, current_timestamp};
 
 /// One branch's e-way portal adapter configuration.
 #[derive(Clone)]
@@ -156,10 +157,6 @@ impl Database {
     /// [`StorageError::EwayPortalNotConfigured`],
     /// [`StorageError::EwayTransportRequired`],
     /// [`StorageError::InvoiceNotFound`], or a database/validation error.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one submission performs config, transport, HTTP, response and persistence steps"
-    )]
     pub async fn submit_eway_bill(
         &self,
         invoice_number: &str,
@@ -204,47 +201,12 @@ impl Database {
             "eway": payload,
         })
         .to_string();
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(20))
-            .build()
-            .map_err(|error| StorageError::EwayPortal(error.to_string()))?;
-        let response = client
-            .post(config.endpoint.trim())
-            .header(AUTHORIZATION, format!("Bearer {}", config.token.trim()))
-            .header(CONTENT_TYPE, "application/json")
-            .header("Gstin", &data.seller_gstin)
-            .body(request_json.clone())
-            .send()
-            .await;
         let now = current_timestamp()?;
+        let post = post_eway_request(&config, &request_json, Some(&data.seller_gstin)).await?;
         let (status, eway_bill_no, eway_bill_date, valid_upto, message, response_json) =
-            match response {
-                Ok(response) => {
-                    let http_status = response.status();
-                    let body = response.text().await.unwrap_or_default();
-                    if body.len() > 512 * 1024 {
-                        (
-                            "failed".to_owned(),
-                            None,
-                            None,
-                            None,
-                            Some("portal response was too large".to_owned()),
-                            None,
-                        )
-                    } else {
-                        parse_response(http_status.is_success(), &body)
-                    }
-                }
-                Err(error) => (
-                    "failed".to_owned(),
-                    None,
-                    None,
-                    None,
-                    Some(format!("portal request failed: {error}")),
-                    None,
-                ),
+            match (post.body, post.failure) {
+                (Some(body), _) => parse_response(post.http_success, &body),
+                (_, failure) => ("failed".to_owned(), None, None, None, failure, None),
             };
         sqlx::query(
             "INSERT INTO eway_submissions
@@ -258,7 +220,7 @@ impl Database {
                 error = excluded.error, updated_at = excluded.updated_at",
         )
         .bind(&context.branch_id)
-        .bind(invoice_id)
+        .bind(&invoice_id)
         .bind(&status)
         .bind(&eway_bill_no)
         .bind(&eway_bill_date)
@@ -270,6 +232,25 @@ impl Database {
         .bind(now)
         .execute(&self.pool)
         .await?;
+        if status == "submitted" {
+            self.mark_portal_retry_submitted(
+                &context,
+                &invoice_id,
+                PortalRetryKind::EwaySubmit,
+                now,
+            )
+            .await?;
+        } else {
+            self.enqueue_portal_retry(
+                &context,
+                &invoice_id,
+                PortalRetryKind::EwaySubmit,
+                &request_json,
+                message.as_deref(),
+                now,
+            )
+            .await?;
+        }
         Ok(EwaySubmission {
             status,
             eway_bill_no,
@@ -400,38 +381,11 @@ impl Database {
         request_json: &str,
     ) -> Result<EwayAction, StorageError> {
         let context = self.branch_context().await?;
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(20))
-            .build()
-            .map_err(|error| StorageError::EwayPortal(error.to_string()))?;
-        let response = client
-            .post(config.endpoint.trim())
-            .header(AUTHORIZATION, format!("Bearer {}", config.token.trim()))
-            .header(CONTENT_TYPE, "application/json")
-            .body(request_json.to_owned())
-            .send()
-            .await;
-        let (status, message, response_json) = match response {
-            Ok(response) => {
-                let http_ok = response.status().is_success();
-                let body = response.text().await.unwrap_or_default();
-                if body.len() > 512 * 1024 {
-                    (
-                        "failed".to_owned(),
-                        Some("portal response was too large".to_owned()),
-                        None,
-                    )
-                } else {
-                    parse_action_response(http_ok, &body)
-                }
-            }
-            Err(error) => (
-                "failed".to_owned(),
-                Some(format!("portal request failed: {error}")),
-                None,
-            ),
+        let post = post_eway_request(config, request_json, None).await?;
+        let now = current_timestamp()?;
+        let (status, message, response_json) = match (post.body, post.failure) {
+            (Some(body), _) => parse_action_response(post.http_success, &body),
+            (_, failure) => ("failed".to_owned(), failure, None),
         };
         sqlx::query(
             "INSERT INTO eway_actions
@@ -446,14 +400,221 @@ impl Database {
         .bind(request_json)
         .bind(&response_json)
         .bind(&message)
-        .bind(current_timestamp()?)
+        .bind(now)
         .execute(&self.pool)
         .await?;
+        let kind = if action == "cancel" {
+            PortalRetryKind::EwayCancel
+        } else {
+            PortalRetryKind::EwayUpdatePartb
+        };
+        if status == "submitted" {
+            self.mark_portal_retry_submitted(&context, invoice_id, kind, now)
+                .await?;
+        } else {
+            self.enqueue_portal_retry(
+                &context,
+                invoice_id,
+                kind,
+                request_json,
+                message.as_deref(),
+                now,
+            )
+            .await?;
+        }
         Ok(EwayAction {
             action: action.to_owned(),
             status,
             message,
         })
+    }
+}
+
+struct EwayPost {
+    http_success: bool,
+    body: Option<String>,
+    failure: Option<String>,
+}
+
+async fn post_eway_request(
+    config: &EwayPortalConfig,
+    request_json: &str,
+    gstin: Option<&str>,
+) -> Result<EwayPost, StorageError> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|error| StorageError::EwayPortal(error.to_string()))?;
+    let mut request = client
+        .post(config.endpoint.trim())
+        .header(AUTHORIZATION, format!("Bearer {}", config.token.trim()))
+        .header(CONTENT_TYPE, "application/json")
+        .body(request_json.to_owned());
+    if let Some(gstin) = gstin {
+        request = request.header("Gstin", gstin);
+    }
+    match request.send().await {
+        Ok(response) => {
+            let http_success = response.status().is_success();
+            let body = response.text().await.unwrap_or_default();
+            if body.len() > 512 * 1024 {
+                Ok(EwayPost {
+                    http_success: false,
+                    body: None,
+                    failure: Some("portal response was too large".to_owned()),
+                })
+            } else {
+                Ok(EwayPost {
+                    http_success,
+                    body: Some(body),
+                    failure: None,
+                })
+            }
+        }
+        Err(error) => Ok(EwayPost {
+            http_success: false,
+            body: None,
+            failure: Some(format!("portal request failed: {error}")),
+        }),
+    }
+}
+
+fn request_gstin(request_json: &str) -> Option<String> {
+    serde_json::from_str::<Value>(request_json)
+        .ok()
+        .and_then(|value| value.get("gstin")?.as_str().map(str::to_owned))
+}
+
+impl Database {
+    /// Retries one queued e-way operation and records its portal result.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "retry loads the config, verifies the invoice, posts and records the portal outcome"
+    )]
+    pub(crate) async fn retry_eway_queued(
+        &self,
+        context: &BranchContext,
+        invoice_id: &str,
+        kind: PortalRetryKind,
+        request_json: &str,
+    ) -> Result<Result<(), String>, StorageError> {
+        let Some(config) = self.eway_portal_config_internal().await? else {
+            return Ok(Err(
+                "configure the e-way portal endpoint and token first".to_owned()
+            ));
+        };
+        if let Err(error) = config.validate() {
+            return Ok(Err(error.to_string()));
+        }
+        let invoice: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM invoices
+             WHERE id = ? AND branch_id = ? AND status = 'completed'",
+        )
+        .bind(invoice_id)
+        .bind(&context.branch_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        if invoice.is_none() {
+            return Ok(Err(
+                "the invoice for this portal retry no longer exists".to_owned()
+            ));
+        }
+        let now = current_timestamp()?;
+        match kind {
+            PortalRetryKind::EwaySubmit => {
+                let post = post_eway_request(
+                    &config,
+                    request_json,
+                    request_gstin(request_json).as_deref(),
+                )
+                .await?;
+                let (status, eway_bill_no, eway_bill_date, valid_upto, message, response_json) =
+                    match (post.body, post.failure) {
+                        (Some(body), _) => parse_response(post.http_success, &body),
+                        (_, failure) => ("failed".to_owned(), None, None, None, failure, None),
+                    };
+                sqlx::query(
+                    "INSERT INTO eway_submissions
+                        (branch_id, invoice_id, status, eway_bill_no, eway_bill_date, valid_upto,
+                         request_json, response_json, error, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT(branch_id, invoice_id) DO UPDATE SET
+                        status = excluded.status, eway_bill_no = excluded.eway_bill_no,
+                        eway_bill_date = excluded.eway_bill_date, valid_upto = excluded.valid_upto,
+                        request_json = excluded.request_json, response_json = excluded.response_json,
+                        error = excluded.error, updated_at = excluded.updated_at",
+                )
+                .bind(&context.branch_id)
+                .bind(invoice_id)
+                .bind(&status)
+                .bind(&eway_bill_no)
+                .bind(&eway_bill_date)
+                .bind(&valid_upto)
+                .bind(request_json)
+                .bind(&response_json)
+                .bind(&message)
+                .bind(now)
+                .bind(now)
+                .execute(&self.pool)
+                .await?;
+                if status == "submitted" {
+                    Ok(Ok(()))
+                } else {
+                    Ok(Err(message.unwrap_or_else(|| {
+                        "portal rejected the e-way submission".to_owned()
+                    })))
+                }
+            }
+            PortalRetryKind::EwayCancel | PortalRetryKind::EwayUpdatePartb => {
+                let submitted: Option<String> = sqlx::query_scalar(
+                    "SELECT eway_bill_no FROM eway_submissions
+                     WHERE branch_id = ? AND invoice_id = ? AND status = 'submitted'",
+                )
+                .bind(&context.branch_id)
+                .bind(invoice_id)
+                .fetch_optional(&self.pool)
+                .await?;
+                if submitted.is_none() {
+                    return Ok(Err("the e-way bill is not submitted locally".to_owned()));
+                }
+                let action = if kind == PortalRetryKind::EwayCancel {
+                    "cancel"
+                } else {
+                    "update_partb"
+                };
+                let post = post_eway_request(&config, request_json, None).await?;
+                let (status, message, response_json) = match (post.body, post.failure) {
+                    (Some(body), _) => parse_action_response(post.http_success, &body),
+                    (_, failure) => ("failed".to_owned(), failure, None),
+                };
+                sqlx::query(
+                    "INSERT INTO eway_actions
+                        (id, branch_id, invoice_id, action, status, request_json, response_json, error, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(uuid::Uuid::new_v4().to_string())
+                .bind(&context.branch_id)
+                .bind(invoice_id)
+                .bind(action)
+                .bind(&status)
+                .bind(request_json)
+                .bind(&response_json)
+                .bind(&message)
+                .bind(now)
+                .execute(&self.pool)
+                .await?;
+                if status == "submitted" {
+                    Ok(Ok(()))
+                } else {
+                    Ok(Err(message.unwrap_or_else(|| {
+                        "portal rejected the e-way action".to_owned()
+                    })))
+                }
+            }
+            _ => Ok(Err("unsupported e-way retry".to_owned())),
+        }
     }
 }
 

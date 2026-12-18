@@ -119,6 +119,7 @@ pub(super) fn parse_print_settings(
 /// An explicitly labelled synthetic receipt; no stored customer data enters preview.
 pub(super) fn sample_receipt() -> dzybills_domain::Receipt {
     dzybills_domain::Receipt {
+        tenders: Vec::new(),
         pharmacy_name: "Sample pharmacy".into(),
         address: "Sample address · receipt demonstration".into(),
         gstin: Some("SAMPLE GSTIN".into()),
@@ -964,6 +965,12 @@ mod mobile_review_tests {
             medicine_id: None,
             name: "Uncertain product".into(),
             qty: None,
+            free_units: None,
+            discount_bp: None,
+            pack_units: None,
+            qty_basis: None,
+            gst_rate_percent: None,
+            tax_basis: None,
             unit_cost_paise: Some(0),
             mrp_paise: None,
             batch_number: None,
@@ -1297,8 +1304,9 @@ use std::{
 };
 
 use dzybills_domain::{
-    BusinessDate, CashBalance, DrugSchedule, MedicineDraft, Money, PackConfiguration,
-    PurchaseBillDraft, PurchaseBillLineDraft, UiLanguage, cash_balance,
+    BusinessDate, CashBalance, DrugSchedule, ImportedPurchaseLine, MedicineDraft, Money,
+    PackConfiguration, PurchaseBillDraft, PurchaseBillLineDraft, PurchaseImport, UiLanguage,
+    cash_balance, parse_purchase_records, parse_purchase_text,
 };
 use dzybills_storage::{
     CatalogMedicine, CatalogStatus, Database, MedicineRecord, PurchaseBillRecord, SeedReport,
@@ -1411,6 +1419,7 @@ fn purchase_line(
     let line = PurchaseBillLineDraft {
         medicine_id: medicine_id.to_owned(),
         units: crate::parse_count(units, "Quantity")?,
+        free_units: 0,
         batch_number: batch.trim().to_owned(),
         expiry: parse_expiry_input(expiry)?,
         unit_cost: Money::parse_rupees(cost.trim()).map_err(|error| error.to_string())?,
@@ -1499,6 +1508,7 @@ enum PurchaseJob {
     Post,
     History,
     Inventory,
+    Import,
 }
 
 enum PurchaseReply {
@@ -1509,6 +1519,7 @@ enum PurchaseReply {
     Created(String, String),
     Posted(PurchaseBillRecord),
     History(Vec<PurchaseBillRecord>),
+    Imported(PurchaseImportOutcome),
 }
 
 struct PurchaseMessage {
@@ -1776,6 +1787,16 @@ pub(super) fn install_purchasing(
     });
     let callback = ui.clone();
     window.on_post_purchase_bill(move || callback.post());
+    let callback = ui.clone();
+    window.on_import_purchase_file(move || {
+        let Some(window) = callback.window.upgrade() else {
+            return;
+        };
+        if callback.actor(&window).is_none() || window.get_purchase_busy() {
+            return;
+        }
+        callback.import_file(&window);
+    });
     let callback = ui.clone();
     window.on_clear_purchase_bill(move || {
         let Some(window) = callback.window.upgrade() else {
@@ -2171,6 +2192,7 @@ impl PurchasingUi {
         window.set_purchase_invoice("".into());
         window.set_purchase_date("".into());
         window.set_purchase_notes("".into());
+        window.set_purchase_import_report("".into());
         window.set_purchase_success("".into());
         window.set_catalog_query("".into());
         window.set_catalog_results(ModelRc::default());
@@ -2239,6 +2261,60 @@ impl PurchasingUi {
         });
     }
 
+    fn import_file(&self, window: &MainWindow) {
+        let mut path = window.get_purchase_import_path().trim().to_owned();
+        if path.is_empty() {
+            let template = match purchase_import_template_path() {
+                Ok(path) => path,
+                Err(message) => {
+                    window.set_purchase_error(message.into());
+                    return;
+                }
+            };
+            if !template.exists() {
+                const TEMPLATE: &str = "name,qty,rate,mrp,batch,expiry,gst_rate,free_qty,qty_basis,manufacturer,barcode\nDolo 650,100,15.50,25.00,AB1234,02/27,12,10,strips,Micro Labs,8901234567890\n";
+                if let Some(parent) = template.parent() {
+                    if let Err(error) = std::fs::create_dir_all(parent) {
+                        window.set_purchase_error(
+                            format!("Could not create the import folder: {error}").into(),
+                        );
+                        return;
+                    }
+                }
+                if let Err(error) = std::fs::write(&template, TEMPLATE) {
+                    window.set_purchase_error(
+                        format!("Could not write the template: {error}").into(),
+                    );
+                    return;
+                }
+                window.set_purchase_import_path(template.display().to_string().into());
+                window.set_purchase_import_report(
+                    format!(
+                        "Template created at {}. Fill in your supplier's bill, then choose Import bill file again.",
+                        template.display()
+                    )
+                    .into(),
+                );
+                return;
+            }
+            path = template.display().to_string();
+            window.set_purchase_import_path(path.clone().into());
+        }
+        window.set_purchase_busy(true);
+        window.set_purchase_error("".into());
+        window.set_purchase_import_report("".into());
+        window.set_purchase_success("".into());
+        self.spawn(PurchaseJob::Import, move |db, rt, _| {
+            let import = load_purchase_import_file(&path)?;
+            let medicines = rt
+                .block_on(db.medicines())
+                .map_err(|error| error.to_string())?;
+            Ok(PurchaseReply::Imported(build_import_outcome(
+                &import, &medicines,
+            )))
+        });
+    }
+
     fn handle(&self, window: &MainWindow, message: PurchaseMessage) {
         let global = matches!(message.job, PurchaseJob::Status | PurchaseJob::Seed);
         if !global && message.epoch != self.state.borrow().epoch {
@@ -2264,9 +2340,10 @@ impl PurchasingUi {
             PurchaseJob::Seed if !matches!(&message.result, Ok(PurchaseReply::Progress(_))) => {
                 window.set_catalog_seeding(false)
             }
-            PurchaseJob::Resolve | PurchaseJob::Create | PurchaseJob::Post => {
-                window.set_purchase_busy(false)
-            }
+            PurchaseJob::Resolve
+            | PurchaseJob::Create
+            | PurchaseJob::Post
+            | PurchaseJob::Import => window.set_purchase_busy(false),
             PurchaseJob::History => window.set_purchase_history_loading(false),
             _ => {}
         }
@@ -2419,6 +2496,52 @@ impl PurchasingUi {
                 self.refresh_inventory();
                 window.invoke_refresh_home();
             }
+            PurchaseReply::Imported(outcome) => {
+                let added = outcome.added.len();
+                let mut candidate = self.state.borrow().lines.clone();
+                candidate.extend(outcome.added.iter().cloned());
+                let drafts: Vec<_> = candidate.iter().map(|line| line.draft.clone()).collect();
+                if candidate.len() > 1000 {
+                    window.set_purchase_error(
+                        "Import would exceed the 1000-line bill limit. Remove lines first.".into(),
+                    );
+                } else {
+                    match purchase_total(&drafts) {
+                        Ok(_) => {
+                            self.state.borrow_mut().lines = candidate;
+                            self.apply_lines(window);
+                        }
+                        Err(message) => window.set_purchase_error(message.into()),
+                    }
+                }
+                let mut report = format!(
+                    "{added} imported line(s) added to this bill. Review them, then Post purchase bill."
+                );
+                if !outcome.unmatched.is_empty() {
+                    let shown: Vec<&str> = outcome
+                        .unmatched
+                        .iter()
+                        .take(8)
+                        .map(String::as_str)
+                        .collect();
+                    report.push_str(&format!(
+                        " Not matched (enter manually): {}.",
+                        shown.join(", ")
+                    ));
+                    if outcome.unmatched.len() > 8 {
+                        report.push_str(&format!(" and {} more.", outcome.unmatched.len() - 8));
+                    }
+                }
+                if !outcome.errors.is_empty() {
+                    let shown: Vec<&str> =
+                        outcome.errors.iter().take(8).map(String::as_str).collect();
+                    report.push_str(&format!(" Row errors: {}.", shown.join("; ")));
+                    if outcome.errors.len() > 8 {
+                        report.push_str(&format!(" and {} more.", outcome.errors.len() - 8));
+                    }
+                }
+                window.set_purchase_import_report(report.into());
+            }
             PurchaseReply::History(bills) => {
                 let views = bills.iter().map(purchase_bill_view).collect::<Vec<_>>();
                 window.set_purchase_bills(ModelRc::new(VecModel::from(views)));
@@ -2430,6 +2553,195 @@ impl PurchasingUi {
             window.invoke_refresh_purchase_history();
         }
     }
+}
+
+/// Lines matched from an imported purchase file, ready for operator review.
+struct PurchaseImportOutcome {
+    added: Vec<PurchaseLineState>,
+    unmatched: Vec<String>,
+    errors: Vec<String>,
+}
+
+fn purchase_import_template_path() -> Result<std::path::PathBuf, String> {
+    let root = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .ok_or_else(|| "Could not find a local application data directory.".to_owned())?;
+    Ok(root
+        .join("DzyBills")
+        .join("import")
+        .join("purchase-bill.csv"))
+}
+
+/// Loads a distributor purchase file (CSV/TSV text or XLSX/XLS/ODS workbook).
+pub(super) fn load_purchase_import_file(path: &str) -> Result<PurchaseImport, String> {
+    let path = std::path::Path::new(path);
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    match extension.as_str() {
+        "csv" | "tsv" | "txt" => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+            parse_purchase_text(&text).map_err(|error| error.to_string())
+        }
+        "xlsx" | "xls" | "ods" => {
+            let records = spreadsheet_records(path)?;
+            parse_purchase_records(&records).map_err(|error| error.to_string())
+        }
+        _ => Err(format!(
+            "File type '{extension}' is not supported. Use a CSV, TSV, XLSX or ODS purchase file."
+        )),
+    }
+}
+
+fn spreadsheet_records(path: &std::path::Path) -> Result<Vec<Vec<String>>, String> {
+    use calamine::{Data, Reader, open_workbook_auto};
+
+    fn cell_text(cell: &Data) -> String {
+        match cell {
+            Data::Empty => String::new(),
+            Data::String(value) => value.trim().to_owned(),
+            Data::Int(value) => value.to_string(),
+            Data::Float(value) => {
+                if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+                    (*value as i64).to_string()
+                } else {
+                    value.to_string()
+                }
+            }
+            Data::Bool(value) => value.to_string(),
+            Data::DateTime(value) => value.as_datetime().map_or_else(
+                || value.as_f64().to_string(),
+                |datetime| datetime.date().to_string(),
+            ),
+            Data::DateTimeIso(value) => value.split('T').next().unwrap_or_default().to_owned(),
+            Data::DurationIso(value) => value.clone(),
+            Data::Error(error) => format!("{error}"),
+        }
+    }
+
+    let mut workbook = open_workbook_auto(path)
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+    let sheet_name = workbook
+        .sheet_names()
+        .first()
+        .cloned()
+        .ok_or_else(|| "The spreadsheet has no sheets.".to_owned())?;
+    let range = workbook
+        .worksheet_range(&sheet_name)
+        .map_err(|error| format!("Could not read sheet {sheet_name}: {error}"))?;
+    Ok(range
+        .rows()
+        .map(|row| row.iter().map(cell_text).collect())
+        .collect())
+}
+
+/// Finds the one branch medicine an imported line belongs to, if unambiguous.
+fn match_imported_line<'a>(
+    line: &ImportedPurchaseLine,
+    medicines: &'a [MedicineRecord],
+) -> Option<&'a MedicineRecord> {
+    if let Some(barcode) = line
+        .barcode
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        if let Some(medicine) = medicines
+            .iter()
+            .find(|medicine| medicine.barcodes.iter().any(|code| code.trim() == barcode))
+        {
+            return Some(medicine);
+        }
+    }
+    let mut matches = medicines.iter().filter(|medicine| {
+        medicine.name.trim().eq_ignore_ascii_case(line.name.trim())
+            && line.manufacturer.as_deref().is_none_or(|maker| {
+                maker.trim().is_empty()
+                    || medicine
+                        .manufacturer
+                        .as_deref()
+                        .is_some_and(|known| known.trim().eq_ignore_ascii_case(maker.trim()))
+            })
+    });
+    let first = matches.next()?;
+    if matches.next().is_some() {
+        None
+    } else {
+        Some(first)
+    }
+}
+
+fn imported_line_draft(
+    line: &ImportedPurchaseLine,
+    medicine: &MedicineRecord,
+) -> Result<PurchaseBillLineDraft, String> {
+    let units = line
+        .basis
+        .to_dispensing_units(
+            line.quantity,
+            medicine.units_per_strip,
+            medicine.strips_per_box,
+        )
+        .ok_or_else(|| {
+            "Imported quantity is too large to convert with the medicine pack.".to_owned()
+        })?;
+    let free_units = line
+        .basis
+        .to_dispensing_units(
+            line.free_units,
+            medicine.units_per_strip,
+            medicine.strips_per_box,
+        )
+        .ok_or_else(|| {
+            "Imported free quantity is too large to convert with the medicine pack.".to_owned()
+        })?;
+    let draft = PurchaseBillLineDraft {
+        medicine_id: medicine.id.clone(),
+        units,
+        free_units,
+        unit_cost: line.unit_cost,
+        mrp: line.mrp,
+        batch_number: line.batch_number.clone(),
+        expiry: line.expiry,
+        gst_rate_percent: line
+            .gst_rate_percent
+            .unwrap_or_else(|| u8::try_from(medicine.gst_rate_percent).unwrap_or(12)),
+        inter_state: line.inter_state.unwrap_or(false),
+    };
+    draft.line_total().map_err(|error| error.to_string())?;
+    Ok(draft)
+}
+
+fn build_import_outcome(
+    import: &PurchaseImport,
+    medicines: &[MedicineRecord],
+) -> PurchaseImportOutcome {
+    let mut outcome = PurchaseImportOutcome {
+        added: Vec::new(),
+        unmatched: Vec::new(),
+        errors: import
+            .errors
+            .iter()
+            .map(|error| format!("row {}: {}", error.row, error.message))
+            .collect(),
+    };
+    for line in &import.lines {
+        match match_imported_line(line, medicines) {
+            Some(medicine) => match imported_line_draft(line, medicine) {
+                Ok(draft) => outcome.added.push(PurchaseLineState {
+                    name: medicine.name.clone(),
+                    draft,
+                }),
+                Err(message) => outcome.errors.push(format!("{}: {message}", line.name)),
+            },
+            None => outcome.unmatched.push(line.name.clone()),
+        }
+    }
+    outcome
 }
 
 fn unique_catalog_match<'a>(
@@ -2701,6 +3013,7 @@ mod purchase_tests {
                 medicine_id: "med".to_owned(),
                 medicine_name: name.to_owned(),
                 units: 1,
+                free_units: 0,
                 unit_cost: Money::from_paise(total),
                 mrp: Money::from_paise(1000),
                 batch_number: batch.to_owned(),
@@ -2750,6 +3063,122 @@ mod purchase_tests {
                 .contains("expiry 12/27")
         );
         assert_eq!(bill.lines[0].expiry, "2027-12-31");
+    }
+
+    fn imported(name: &str) -> dzybills_domain::ImportedPurchaseLine {
+        dzybills_domain::ImportedPurchaseLine {
+            name: name.to_owned(),
+            manufacturer: Some("Example Labs".to_owned()),
+            barcode: None,
+            quantity: 10,
+            basis: dzybills_domain::QtyBasis::Strips,
+            free_units: 1,
+            unit_cost: Money::from_paise(150),
+            mrp: Money::from_paise(210),
+            batch_number: "IMP1".to_owned(),
+            expiry: BusinessDate::parse("2027-02-28").unwrap(),
+            gst_rate_percent: None,
+            inter_state: None,
+        }
+    }
+
+    #[test]
+    fn imported_barcode_match_beats_ambiguous_name() {
+        let mut with_barcode = master();
+        with_barcode.barcodes = vec!["8901234567890".to_owned()];
+        let mut second = master();
+        second.id = "second-master".to_owned();
+        let masters = [with_barcode, second];
+        let mut line = imported("Example 500 Tablet");
+        assert!(
+            match_imported_line(&line, &masters).is_none(),
+            "ambiguous name without a barcode must not match"
+        );
+        line.barcode = Some("8901234567890".to_owned());
+        assert_eq!(
+            match_imported_line(&line, &masters).unwrap().id,
+            "existing-master"
+        );
+    }
+
+    #[test]
+    fn imported_unique_name_and_manufacturer_matches_case_insensitively() {
+        let masters = [master()];
+        let matched = match_imported_line(&imported("EXAMPLE 500 TABLET"), &masters).unwrap();
+        assert_eq!(matched.id, "existing-master");
+        let mut wrong_maker = imported("Example 500 Tablet");
+        wrong_maker.manufacturer = Some("Other Labs".to_owned());
+        assert!(match_imported_line(&wrong_maker, &masters).is_none());
+    }
+
+    #[test]
+    fn imported_draft_converts_strips_and_falls_back_to_master_gst() {
+        let existing = master();
+        let draft = imported_line_draft(&imported("Example 500 Tablet"), &existing).unwrap();
+        assert_eq!(draft.medicine_id, "existing-master");
+        assert_eq!(draft.units, 100);
+        assert_eq!(draft.free_units, 10);
+        assert_eq!(draft.gst_rate_percent, 12);
+        assert!(!draft.inter_state);
+        assert_eq!(draft.batch_number, "IMP1");
+
+        let mut boxed_master = master();
+        boxed_master.strips_per_box = 5;
+        let mut boxed = imported("Example 500 Tablet");
+        boxed.basis = dzybills_domain::QtyBasis::Boxes;
+        boxed.quantity = 2;
+        boxed.free_units = 0;
+        assert_eq!(
+            imported_line_draft(&boxed, &boxed_master).unwrap().units,
+            100
+        );
+    }
+
+    #[test]
+    fn import_outcome_separates_added_unmatched_and_row_errors() {
+        let mut import = dzybills_domain::PurchaseImport::default();
+        import.lines.push(imported("Example 500 Tablet"));
+        import.lines.push(imported("Unknown Product"));
+        import.errors.push(dzybills_domain::PurchaseImportRowError {
+            row: 4,
+            message: "mrp must be greater than zero".to_owned(),
+        });
+        let outcome = build_import_outcome(&import, &[master()]);
+        assert_eq!(outcome.added.len(), 1);
+        assert_eq!(outcome.added[0].name, "example 500 tablet");
+        assert_eq!(outcome.unmatched, ["Unknown Product"]);
+        assert_eq!(outcome.errors.len(), 1);
+        assert!(outcome.errors[0].contains("row 4"));
+    }
+
+    #[test]
+    fn purchase_import_loader_reads_csv_and_xlsx_fixtures() {
+        let directory = tempfile::tempdir().unwrap();
+        let csv_path = directory.path().join("bill.csv");
+        std::fs::write(
+            &csv_path,
+            "name,qty,rate,mrp,batch,expiry\nDolo 650,10,15.50,25.00,AB1,02/27\n",
+        )
+        .unwrap();
+        let csv = load_purchase_import_file(csv_path.to_str().unwrap()).unwrap();
+        assert_eq!(csv.lines.len(), 1);
+        assert_eq!(csv.lines[0].name, "Dolo 650");
+
+        let xlsx_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/purchase-bill.xlsx"
+        );
+        let xlsx = load_purchase_import_file(xlsx_path).unwrap();
+        assert_eq!(xlsx.lines.len(), 1, "{:?}", xlsx.errors);
+        assert_eq!(xlsx.lines[0].name, "Dolo 650");
+        assert_eq!(xlsx.lines[0].quantity, 100);
+        assert_eq!(xlsx.lines[0].unit_cost, Money::from_paise(1550));
+        assert_eq!(xlsx.lines[0].gst_rate_percent, Some(12));
+
+        let bad_path = directory.path().join("bill.pdf");
+        std::fs::write(&bad_path, "not a pdf").unwrap();
+        let error = load_purchase_import_file(bad_path.to_str().unwrap()).unwrap_err();
+        assert!(error.contains("not supported"), "{error}");
     }
 }
 

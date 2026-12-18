@@ -1,8 +1,13 @@
 //! Desktop access to local mobile queues. Reads and acknowledgements never post business documents.
 
+use std::path::Path;
+
 use dzybills_domain::{Permission, permits_any};
 use serde::{Deserialize, Serialize};
-use sqlx::{Row, sqlite::SqliteRow};
+use sqlx::{
+    Connection as _, Row, SqliteConnection,
+    sqlite::{SqliteConnectOptions, SqliteRow},
+};
 
 use crate::{BranchContext, Database, StorageError, current_timestamp};
 
@@ -42,6 +47,18 @@ pub struct MobileBillDraftLine {
     pub name: String,
     /// Suggested dispensing units, otherwise null.
     pub qty: Option<i64>,
+    /// Suggested scheme free units, otherwise null. Free units are never payable.
+    pub free_units: Option<i64>,
+    /// Suggested supplier discount in basis points; 25 means 0.25%.
+    pub discount_bp: Option<i64>,
+    /// Printed units per strip/box when the invoice bills packs, else null.
+    pub pack_units: Option<i64>,
+    /// Whether `qty` was printed as `unit`, `strip` or `box`.
+    pub qty_basis: Option<String>,
+    /// Printed GST slab, otherwise null.
+    pub gst_rate_percent: Option<i64>,
+    /// Printed tax notation: `intra` for CGST+SGST, `inter` for IGST.
+    pub tax_basis: Option<String>,
     /// Suggested landed unit cost, integer paise.
     pub unit_cost_paise: Option<i64>,
     /// Suggested unit MRP, integer paise.
@@ -78,6 +95,8 @@ pub struct MobileBillUpload {
     pub id: String,
     /// Originating phone.
     pub device_id: String,
+    /// Stable phone-generated identity for upload retries, when supplied.
+    pub client_upload_id: Option<String>,
     /// Tenant owner.
     pub tenant_id: String,
     /// Branch owner.
@@ -96,6 +115,10 @@ pub struct MobileBillUpload {
     pub created_at: i64,
     /// Last status change Unix seconds.
     pub updated_at: i64,
+    /// Confirmed posted purchase bill identity, durable across restarts.
+    pub posted_bill_id: Option<String>,
+    /// Confirmed supplier invoice number for the posted purchase.
+    pub posted_invoice_number: Option<String>,
     /// Parsed suggestions; no inventory effects.
     pub draft_lines: Vec<MobileBillDraftLine>,
     /// Original image and OCR evidence.
@@ -209,6 +232,7 @@ impl Database {
         Ok(Some(MobileBillUpload {
             id: r.try_get("id")?,
             device_id: r.try_get("device_id")?,
+            client_upload_id: r.try_get("client_upload_id")?,
             tenant_id: r.try_get("tenant_id")?,
             branch_id: r.try_get("branch_id")?,
             terminal_id: r.try_get("terminal_id")?,
@@ -218,6 +242,8 @@ impl Database {
             message: r.try_get("message")?,
             created_at: r.try_get("created_at")?,
             updated_at: r.try_get("updated_at")?,
+            posted_bill_id: r.try_get("posted_bill_id")?,
+            posted_invoice_number: r.try_get("posted_invoice_number")?,
             draft_lines: lines.iter().map(draft_line).collect::<Result<_, _>>()?,
             pages: pages
                 .iter()
@@ -257,9 +283,223 @@ impl Database {
         {
             return Err(StorageError::Forbidden);
         }
-        Ok(sqlx::query("UPDATE mobile_bill_uploads SET status = ?, message = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND branch_id = ? AND terminal_id = ? AND status != 'posted'")
-            .bind(status).bind(message).bind(current_timestamp()?).bind(id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).execute(&self.pool).await?.rows_affected() == 1)
+        let mut transaction = self.pool.begin().await?;
+        let changed = sqlx::query("UPDATE mobile_bill_uploads SET status = ?, message = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND branch_id = ? AND terminal_id = ? AND status != 'posted'")
+            .bind(status).bind(message).bind(current_timestamp()?).bind(id).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).execute(&mut *transaction).await?.rows_affected() == 1;
+        if changed {
+            // Review corrections are working state for an open upload only.
+            sqlx::query("DELETE FROM mobile_bill_reviews WHERE upload_id = ? AND tenant_id = ? AND branch_id = ? AND terminal_id = ?")
+                .bind(id)
+                .bind(&c.tenant_id)
+                .bind(&c.branch_id)
+                .bind(&c.terminal_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(changed)
     }
+
+    /// Records the confirmed purchase identity in the same update that marks the
+    /// upload posted.
+    ///
+    /// This is the durable acknowledgement point: after a desktop restart the
+    /// operator can retry the phone-visible status without ever posting the
+    /// purchase again. Returns false for an absent or foreign upload.
+    ///
+    /// # Errors
+    /// Returns `Forbidden` for an unauthorized actor or invalid text, or a database error.
+    pub async fn mark_mobile_bill_posted(
+        &self,
+        id: &str,
+        bill_id: &str,
+        invoice_number: &str,
+        actor_user_id: &str,
+    ) -> Result<bool, StorageError> {
+        let c = self
+            .mobile_context(actor_user_id, Permission::Purchase)
+            .await?;
+        if bill_id.trim().is_empty()
+            || invoice_number.trim().is_empty()
+            || bill_id.chars().count() > 200
+            || invoice_number.chars().count() > 200
+        {
+            return Err(StorageError::Forbidden);
+        }
+        let mut transaction = self.pool.begin().await?;
+        let changed = sqlx::query("UPDATE mobile_bill_uploads SET status = 'posted', message = ?, posted_bill_id = ?, posted_invoice_number = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND branch_id = ? AND terminal_id = ? AND status != 'posted'")
+            .bind(format!("Posted purchase bill {}; verify supplier invoice in Purchasing history.", bill_id.trim()))
+            .bind(bill_id.trim())
+            .bind(invoice_number.trim())
+            .bind(current_timestamp()?)
+            .bind(id)
+            .bind(&c.tenant_id)
+            .bind(&c.branch_id)
+            .bind(&c.terminal_id)
+            .execute(&mut *transaction)
+            .await?.rows_affected() == 1;
+        if changed {
+            sqlx::query("DELETE FROM mobile_bill_reviews WHERE upload_id = ? AND tenant_id = ? AND branch_id = ? AND terminal_id = ?")
+                .bind(id)
+                .bind(&c.tenant_id)
+                .bind(&c.branch_id)
+                .bind(&c.terminal_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(changed)
+    }
+
+    /// Finds the upload a phone created for a stable client identity.
+    ///
+    /// This makes bill upload retries idempotent: a repeated request returns the
+    /// original upload instead of storing duplicate evidence. The lookup is
+    /// scoped to the originating device and terminal.
+    ///
+    /// # Errors
+    /// Returns `Forbidden` for an unauthorized actor or a database error.
+    pub async fn mobile_bill_upload_by_client_id(
+        &self,
+        device_id: &str,
+        client_upload_id: &str,
+        actor_user_id: &str,
+    ) -> Result<Option<MobileBillUpload>, StorageError> {
+        let c = self
+            .mobile_context(actor_user_id, Permission::Purchase)
+            .await?;
+        let id: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM mobile_bill_uploads
+             WHERE tenant_id = ? AND branch_id = ? AND terminal_id = ?
+               AND device_id = ? AND client_upload_id = ?",
+        )
+        .bind(&c.tenant_id)
+        .bind(&c.branch_id)
+        .bind(&c.terminal_id)
+        .bind(device_id)
+        .bind(client_upload_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        match id {
+            Some(id) => self.mobile_bill_upload(&id, actor_user_id).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Saves the operator's in-progress corrections for one upload.
+    ///
+    /// Review rows are working state used to reopen an upload after navigation
+    /// or restart. They never post stock, and posting/discarding clears them.
+    /// The JSON payloads are opaque desktop documents bounded to 256 KiB each.
+    ///
+    /// # Errors
+    /// Returns `Forbidden` for an unauthorized actor, oversized/invalid input or a
+    /// missing upload in this terminal, or a database error.
+    pub async fn save_mobile_bill_review(
+        &self,
+        upload_id: &str,
+        header_json: &str,
+        lines_json: &str,
+        actor_user_id: &str,
+    ) -> Result<bool, StorageError> {
+        let c = self
+            .mobile_context(actor_user_id, Permission::Purchase)
+            .await?;
+        if header_json.len() > 256 * 1024
+            || lines_json.len() > 512 * 1024
+            || !header_json.trim_start().starts_with('{')
+            || !lines_json.trim_start().starts_with('[')
+        {
+            return Err(StorageError::Forbidden);
+        }
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM mobile_bill_uploads
+             WHERE id = ? AND tenant_id = ? AND branch_id = ? AND terminal_id = ?
+               AND status = 'needs_review')",
+        )
+        .bind(upload_id)
+        .bind(&c.tenant_id)
+        .bind(&c.branch_id)
+        .bind(&c.terminal_id)
+        .fetch_one(&self.pool)
+        .await?;
+        if !exists {
+            return Ok(false);
+        }
+        let now = current_timestamp()?;
+        sqlx::query(
+            "INSERT INTO mobile_bill_reviews
+                (upload_id, tenant_id, branch_id, terminal_id, header_json, lines_json, reviewed_by, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(upload_id) DO UPDATE SET
+                header_json = excluded.header_json,
+                lines_json = excluded.lines_json,
+                reviewed_by = excluded.reviewed_by,
+                updated_at = excluded.updated_at",
+        )
+        .bind(upload_id)
+        .bind(&c.tenant_id)
+        .bind(&c.branch_id)
+        .bind(&c.terminal_id)
+        .bind(header_json)
+        .bind(lines_json)
+        .bind(actor_user_id)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(true)
+    }
+
+    /// Loads saved review corrections for an upload still awaiting review.
+    ///
+    /// # Errors
+    /// Returns `Forbidden` for an unauthorized actor or a database error.
+    pub async fn mobile_bill_review(
+        &self,
+        upload_id: &str,
+        actor_user_id: &str,
+    ) -> Result<Option<MobileBillReview>, StorageError> {
+        let c = self
+            .mobile_context(actor_user_id, Permission::Purchase)
+            .await?;
+        let row = sqlx::query(
+            "SELECT r.header_json, r.lines_json, r.reviewed_by, r.updated_at
+             FROM mobile_bill_reviews r
+             JOIN mobile_bill_uploads u ON u.id = r.upload_id
+                 AND u.tenant_id = r.tenant_id AND u.branch_id = r.branch_id
+                 AND u.terminal_id = r.terminal_id
+             WHERE r.upload_id = ? AND r.tenant_id = ? AND r.branch_id = ?
+               AND r.terminal_id = ? AND u.status = 'needs_review'",
+        )
+        .bind(upload_id)
+        .bind(&c.tenant_id)
+        .bind(&c.branch_id)
+        .bind(&c.terminal_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(row) => Ok(Some(MobileBillReview {
+                header_json: row.try_get("header_json")?,
+                lines_json: row.try_get("lines_json")?,
+                reviewed_by: row.try_get("reviewed_by")?,
+                updated_at: row.try_get("updated_at")?,
+            })),
+            None => Ok(None),
+        }
+    }
+}
+
+/// Durable operator corrections for one pending upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MobileBillReview {
+    /// Desktop header document: supplier, invoice number/date and confirmation.
+    pub header_json: String,
+    /// Desktop line corrections, one object per draft line in display order.
+    pub lines_json: String,
+    /// Last operator who saved the review.
+    pub reviewed_by: Option<String>,
+    /// Last save in Unix seconds.
+    pub updated_at: i64,
 }
 
 fn draft_line(r: &SqliteRow) -> Result<MobileBillDraftLine, sqlx::Error> {
@@ -270,6 +510,12 @@ fn draft_line(r: &SqliteRow) -> Result<MobileBillDraftLine, sqlx::Error> {
         medicine_id: r.try_get("medicine_id")?,
         name: r.try_get("name")?,
         qty: r.try_get("qty")?,
+        free_units: r.try_get("free_units")?,
+        discount_bp: r.try_get("discount_bp")?,
+        pack_units: r.try_get("pack_units")?,
+        qty_basis: r.try_get("qty_basis")?,
+        gst_rate_percent: r.try_get("gst_rate_percent")?,
+        tax_basis: r.try_get("tax_basis")?,
         unit_cost_paise: r.try_get("unit_cost_paise")?,
         mrp_paise: r.try_get("mrp_paise")?,
         batch_number: r.try_get("batch_number")?,
@@ -277,4 +523,127 @@ fn draft_line(r: &SqliteRow) -> Result<MobileBillDraftLine, sqlx::Error> {
         confidence: r.try_get("confidence")?,
         needs_review: r.try_get("needs_review")?,
     })
+}
+
+/// Rewrites stored mobile evidence paths to this machine's evidence root.
+///
+/// Called after a backup database is staged for restore: page rows keep their
+/// upload id and page number while the absolute evidence folder moves.
+/// Returns the number of rewritten page rows (zero for older backups that
+/// have no mobile-evidence table).
+///
+/// # Errors
+///
+/// Returns a database error when the staged file cannot be opened or updated.
+pub async fn retarget_mobile_evidence_paths(
+    database_path: &Path,
+    evidence_root: &Path,
+) -> Result<u64, StorageError> {
+    let options = SqliteConnectOptions::new()
+        .filename(database_path)
+        .create_if_missing(false);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    let has_pages: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'mobile_bill_pages'",
+    )
+    .fetch_one(&mut connection)
+    .await?;
+    if has_pages == 0 {
+        connection.close().await?;
+        return Ok(0);
+    }
+    let rows = sqlx::query("SELECT upload_id, page_no FROM mobile_bill_pages")
+        .fetch_all(&mut connection)
+        .await?;
+    let mut updated = 0_u64;
+    for row in &rows {
+        let upload_id: String = row.try_get("upload_id")?;
+        let page_no: i64 = row.try_get("page_no")?;
+        let path = evidence_root
+            .join(&upload_id)
+            .join(format!("page-{page_no}.jpg"));
+        sqlx::query(
+            "UPDATE mobile_bill_pages SET image_path = ? WHERE upload_id = ? AND page_no = ?",
+        )
+        .bind(path.to_string_lossy().as_ref())
+        .bind(&upload_id)
+        .bind(page_no)
+        .execute(&mut connection)
+        .await?;
+        updated += 1;
+    }
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .fetch_all(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(updated)
+}
+
+#[cfg(test)]
+mod evidence_path_tests {
+    use super::retarget_mobile_evidence_paths;
+    use sqlx::{Connection as _, SqliteConnection, sqlite::SqliteConnectOptions};
+    use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn retarget_rewrites_paths_and_tolerates_old_schema() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("staged.sqlite");
+        {
+            let options = SqliteConnectOptions::new()
+                .filename(&db_path)
+                .create_if_missing(true);
+            let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+            sqlx::query(
+                "CREATE TABLE mobile_bill_pages (upload_id TEXT NOT NULL, page_no INTEGER NOT NULL, image_path TEXT NOT NULL, PRIMARY KEY (upload_id, page_no))",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO mobile_bill_pages VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 1, 'C:/old/mobile/bills/page-1.jpg')",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            connection.close().await.unwrap();
+        }
+        let root = directory.path().join("live").join("mobile").join("bills");
+        let updated = retarget_mobile_evidence_paths(&db_path, &root)
+            .await
+            .unwrap();
+        assert_eq!(updated, 1);
+        assert!(!PathBuf::from(format!("{}-wal", db_path.display())).exists());
+        let options = SqliteConnectOptions::new().filename(&db_path);
+        let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+        let stored: String = sqlx::query_scalar("SELECT image_path FROM mobile_bill_pages LIMIT 1")
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(
+            PathBuf::from(stored),
+            root.join("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+                .join("page-1.jpg")
+        );
+        connection.close().await.unwrap();
+
+        let old_path = directory.path().join("old.sqlite");
+        {
+            let options = SqliteConnectOptions::new()
+                .filename(&old_path)
+                .create_if_missing(true);
+            let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+            sqlx::query("CREATE TABLE notes (id INTEGER)")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+            connection.close().await.unwrap();
+        }
+        assert_eq!(
+            retarget_mobile_evidence_paths(&old_path, &root)
+                .await
+                .unwrap(),
+            0
+        );
+    }
 }

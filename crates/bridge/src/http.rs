@@ -128,7 +128,7 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request, BridgeError> {
         Some(text) if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) => text
             .parse::<usize>()
             .map_err(|_| BridgeError::TooLarge("request body is too large"))?,
-        None if request.method == "GET" => 0,
+        None if request.method == "GET" || request.method == "DELETE" => 0,
         _ => return Err(BridgeError::BadRequest),
     };
     let limit = if request.method == "POST" && request.target == "/v1/bills" {
@@ -139,7 +139,7 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request, BridgeError> {
     if length > limit {
         return Err(BridgeError::TooLarge("request body exceeds endpoint limit"));
     }
-    if request.method == "GET" && length != 0 {
+    if (request.method == "GET" || request.method == "DELETE") && length != 0 {
         return Err(BridgeError::BadRequest);
     }
     if request.method == "POST"
@@ -176,7 +176,7 @@ fn parse_head(head: &str) -> Result<Request, BridgeError> {
         .collect();
     if parts.len() != 3
         || parts[2] != "HTTP/1.1"
-        || !matches!(parts[0], "GET" | "POST")
+        || !matches!(parts[0], "GET" | "POST" | "DELETE")
         || !parts[1].starts_with('/')
         || parts[1].len() > 2048
         || !parts[1].is_ascii()

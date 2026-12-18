@@ -1,3 +1,4 @@
+param([switch]$Resume)
 $ErrorActionPreference='Stop'
 $env:CARGO_TARGET_DIR='D:\DzyBills-catalog-target'
 $env:CARGO_INCREMENTAL='0'
@@ -20,7 +21,14 @@ $gates=@(
  @{name='build-desktop';arguments=@('build','-p','dzybills-desktop','--offline','-j1')}
 )
 $results=New-Object 'System.Collections.Generic.List[object]'
+$resultsPath=Join-Path $logs 'results.json'
+if ($Resume -and (Test-Path $resultsPath)) {
+ foreach ($previous in @(Get-Content -Raw -Encoding UTF8 $resultsPath | ConvertFrom-Json)) {
+  if ($previous.exit -eq 0) { $results.Add($previous) }
+ }
+}
 foreach ($gate in $gates) {
+ if (@($results | Where-Object { $_.gate -eq $gate.name }).Count -gt 0) { continue }
  $started=Get-Date
  $stdout=Join-Path $logs ($gate.name+'.stdout.txt')
  $stderr=Join-Path $logs ($gate.name+'.stderr.txt')

@@ -368,9 +368,10 @@ mod tests {
 
     use dzybills_domain::{
         BusinessDate, CustomerDraft, CustomerKind, DrugSchedule, EwayTransport, Gstr2DocumentKind,
-        Gstr2Invoice, Gstr2Statement, InvoiceDraft, MedicineDraft, Money, PackConfiguration,
-        PaymentMode, PurchaseBillDraft, PurchaseBillLineDraft, SaleLineDraft, StockReceipt,
-        SupplierDraft, gst_period,
+        Gstr2Invoice, Gstr2Statement, InvoiceDraft, ItcReversalDraft, ItcReversalReason,
+        MedicineDraft, Money, PackConfiguration, PaymentMode, PurchaseBillDraft,
+        PurchaseBillLineDraft, SaleLineDraft, StockReceipt, SupplierDraft, SupplyDetails,
+        SupplyType, gst_period,
     };
 
     use super::Database;
@@ -423,6 +424,7 @@ mod tests {
 
     fn bill(medicine_id: &str, units: i64) -> InvoiceDraft {
         InvoiceDraft {
+            tenders: Vec::new(),
             customer_id: None,
             customer_name: None,
             customer_phone: None,
@@ -560,6 +562,7 @@ mod tests {
         database
             .create_invoice(
                 &InvoiceDraft {
+                    tenders: Vec::new(),
                     customer_id: Some(customer_id),
                     customer_name: Some("Wholesale".to_owned()),
                     customer_phone: None,
@@ -609,6 +612,7 @@ mod tests {
                     lines: vec![PurchaseBillLineDraft {
                         medicine_id,
                         units: 1,
+                        free_units: 0,
                         unit_cost: Money::from_paise(10_000),
                         mrp: Money::from_paise(20_000),
                         batch_number: "ITC-BATCH".to_owned(),
@@ -674,6 +678,11 @@ mod tests {
         );
         let gstr3b = database.gstr3b_report(date, date).await.unwrap();
         assert_eq!(gstr3b.igst, Money::from_paise(3_214_286));
+        assert_eq!(gstr3b.inter_state_igst, Money::from_paise(3_214_286));
+        assert_eq!(gstr3b.inter_state_taxable, Money::from_paise(26_785_714));
+        assert_eq!(gstr3b.intra_state_taxable, Money::from_paise(35_714));
+        assert_eq!(gstr3b.intra_state_cgst, Money::from_paise(2_143));
+        assert_eq!(gstr3b.intra_state_sgst, Money::from_paise(2_143));
         let eway_input = database
             .einvoice_data(&completed.invoice.invoice_number)
             .await
@@ -1011,6 +1020,555 @@ mod tests {
         ));
     }
 
+    fn spawn_portal(
+        responses: Vec<(u16, &'static str)>,
+    ) -> (String, std::thread::JoinHandle<usize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut count = 0;
+            for (code, body) in responses {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut request = Vec::new();
+                let mut buffer = [0_u8; 4096];
+                let header_end = loop {
+                    let read = stream.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break request.len();
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                    if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n")
+                    {
+                        break index + 4;
+                    }
+                };
+                let headers = String::from_utf8_lossy(&request[..header_end]).to_lowercase();
+                let length = headers
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                while request.len() < header_end + length {
+                    let read = stream.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                }
+                let status = if code == 200 { "OK" } else { "ERROR" };
+                write!(
+                    stream,
+                    "HTTP/1.1 {code} {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+                .unwrap();
+                count += 1;
+            }
+            count
+        });
+        (format!("http://{address}/portal"), server)
+    }
+
+    async fn large_invoice(database: &Database, place: &str) -> crate::CompletedInvoice {
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        database
+            .receive_stock(
+                &medicine_id,
+                &StockReceipt {
+                    batch_number: "BIG-VALUE".to_owned(),
+                    expiry: BusinessDate::parse("2999-12-30").unwrap(),
+                    units: 40,
+                    cost_per_unit: Money::from_paise(1_000),
+                    mrp_per_unit: Money::from_paise(3_000_000),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        database
+            .create_invoice_with_loyalty_and_place(&bill(&medicine_id, 10), 0, Some(place), None)
+            .await
+            .unwrap()
+    }
+
+    fn eway_transport() -> EwayTransport {
+        EwayTransport {
+            transporter_id: Some("29ABCDE1234F1Z5".to_owned()),
+            vehicle_number: "KA 01 AB 1234".to_owned(),
+            distance_km: 350,
+            transport_document_number: Some("TRN/42".to_owned()),
+            transport_document_date: Some(BusinessDate::parse("2026-12-15").unwrap()),
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_eway_submit_queues_and_retries_to_success() {
+        let (_directory, database) = invoiced_database().await;
+        let invoice = large_invoice(&database, "29").await;
+        let number = invoice.invoice.invoice_number.clone();
+        database
+            .save_eway_transport(&number, &eway_transport(), None)
+            .await
+            .unwrap();
+        let (failing, failing_server) = spawn_portal(vec![
+            (500, r#"{"status":"0","message":"portal down"}"#),
+            (500, r#"{"status":"0","message":"portal down"}"#),
+        ]);
+        database
+            .save_eway_portal_config(
+                &crate::EwayPortalConfig {
+                    endpoint: failing,
+                    token: "test-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let first = database.submit_eway_bill(&number, None).await.unwrap();
+        assert_eq!(first.status, "failed");
+        let queue = database.portal_retry_queue(None).await.unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].kind, crate::PortalRetryKind::EwaySubmit);
+        assert_eq!(queue[0].invoice_number, number);
+        assert_eq!(queue[0].attempts, 1);
+        assert_eq!(queue[0].status, "pending");
+        assert!(
+            queue[0]
+                .last_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("portal down")
+        );
+        let skipped = database.retry_due_portal_operations(None).await.unwrap();
+        assert_eq!(skipped.attempted, 0);
+        let failed_retry = database.retry_portal_operations_now(None).await.unwrap();
+        assert_eq!(failed_retry.attempted, 1);
+        assert_eq!(failed_retry.failed, 1);
+        assert_eq!(failing_server.join().unwrap(), 2);
+        let queue = database.portal_retry_queue(None).await.unwrap();
+        assert_eq!(queue[0].attempts, 1);
+        assert_eq!(queue[0].status, "pending");
+
+        let (working, working_server) = spawn_portal(vec![(
+            200,
+            r#"{"status":"1","ewb_no":"EWB-RETRY","ewayBillDate":"17/12/2026","validUpto":"18/12/2026"}"#,
+        )]);
+        database
+            .save_eway_portal_config(
+                &crate::EwayPortalConfig {
+                    endpoint: working,
+                    token: "test-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let report = database.retry_portal_operations_now(None).await.unwrap();
+        assert_eq!(report.attempted, 1);
+        assert_eq!(report.submitted, 1);
+        assert_eq!(working_server.join().unwrap(), 1);
+        assert!(database.portal_retry_queue(None).await.unwrap().is_empty());
+        let stored: (String, Option<String>) = sqlx::query_as(
+            "SELECT status, eway_bill_no FROM eway_submissions WHERE invoice_id =
+                (SELECT id FROM invoices WHERE invoice_number = ?)",
+        )
+        .bind(&number)
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            stored,
+            ("submitted".to_owned(), Some("EWB-RETRY".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn irp_cancel_failure_queues_and_retries() {
+        let (_directory, database) = invoiced_database().await;
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        database
+            .receive_stock(
+                &medicine_id,
+                &StockReceipt {
+                    batch_number: "BIG-VALUE".to_owned(),
+                    expiry: BusinessDate::parse("2999-12-30").unwrap(),
+                    units: 40,
+                    cost_per_unit: Money::from_paise(1_000),
+                    mrp_per_unit: Money::from_paise(3_000_000),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let customer = database
+            .create_customer(&CustomerDraft {
+                name: "Karnataka Buyer".to_owned(),
+                phone: String::new(),
+                address: Some("Bengaluru".to_owned()),
+                gstin: Some("29ABCDE1234F1Z5".to_owned()),
+                kind: CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let b2b = database
+            .create_invoice_with_loyalty_and_place(
+                &bill(&medicine_id, 1).for_customer(customer),
+                0,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let number = b2b.invoice.invoice_number.clone();
+        let (working, working_server) = spawn_portal(vec![(
+            200,
+            r#"{"Irn":"IRN-QUEUE","AckNo":"ACK-1","AckDt":"17/12/2026","SignedQRCode":"qr"}"#,
+        )]);
+        database
+            .save_irp_portal_config(
+                &crate::IrpPortalConfig {
+                    endpoint: working,
+                    token: "irp-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let submission = database.submit_einvoice(&number, None).await.unwrap();
+        assert_eq!(submission.status, "submitted");
+        assert_eq!(working_server.join().unwrap(), 1);
+
+        let (failing, failing_server) =
+            spawn_portal(vec![(500, r#"{"status":"0","message":"IRP busy"}"#)]);
+        database
+            .save_irp_portal_config(
+                &crate::IrpPortalConfig {
+                    endpoint: failing,
+                    token: "irp-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(
+            database
+                .cancel_einvoice(&number, 2, Some("test"), None)
+                .await
+                .is_err()
+        );
+        assert_eq!(failing_server.join().unwrap(), 1);
+        let queue = database.portal_retry_queue(None).await.unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].kind, crate::PortalRetryKind::IrpCancel);
+        assert!(
+            queue[0]
+                .last_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("IRP busy")
+        );
+
+        let (cancel_ok, cancel_server) =
+            spawn_portal(vec![(200, r#"{"status":"1","message":"cancelled"}"#)]);
+        database
+            .save_irp_portal_config(
+                &crate::IrpPortalConfig {
+                    endpoint: cancel_ok,
+                    token: "irp-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let report = database.retry_portal_operations_now(None).await.unwrap();
+        assert_eq!(report.submitted, 1);
+        assert_eq!(cancel_server.join().unwrap(), 1);
+        assert!(database.portal_retry_queue(None).await.unwrap().is_empty());
+        let submitted_actions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM irp_actions WHERE action = 'cancel' AND status = 'submitted'",
+        )
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        let failed_actions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM irp_actions WHERE action = 'cancel' AND status = 'failed'",
+        )
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        assert_eq!((failed_actions, submitted_actions), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn portal_retry_abandons_after_eight_failed_attempts() {
+        let (_directory, database) = invoiced_database().await;
+        let invoice = large_invoice(&database, "29").await;
+        let number = invoice.invoice.invoice_number.clone();
+        database
+            .save_eway_transport(&number, &eway_transport(), None)
+            .await
+            .unwrap();
+        let (failing, failing_server) =
+            spawn_portal(vec![(500, r#"{"status":"0","message":"portal down"}"#); 8]);
+        database
+            .save_eway_portal_config(
+                &crate::EwayPortalConfig {
+                    endpoint: failing,
+                    token: "test-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let first = database.submit_eway_bill(&number, None).await.unwrap();
+        assert_eq!(first.status, "failed");
+        for expected in 2..=8 {
+            sqlx::query(
+                "UPDATE portal_retry_queue SET next_attempt_at = 0 WHERE status = 'pending'",
+            )
+            .execute(database.pool())
+            .await
+            .unwrap();
+            let report = database.retry_due_portal_operations(None).await.unwrap();
+            assert_eq!(report.attempted, 1);
+            let queue = database.portal_retry_queue(None).await.unwrap();
+            assert_eq!(queue[0].attempts, expected);
+            if expected == 8 {
+                assert_eq!(queue[0].status, "abandoned");
+                assert_eq!(report.abandoned, 1);
+            } else {
+                assert_eq!(queue[0].status, "pending");
+                assert_eq!(report.failed, 1);
+            }
+        }
+        assert_eq!(failing_server.join().unwrap(), 8);
+        let skipped = database.retry_due_portal_operations(None).await.unwrap();
+        assert_eq!(skipped.attempted, 0);
+        let (working, working_server) =
+            spawn_portal(vec![(200, r#"{"status":"1","ewb_no":"EWB-FINAL"}"#)]);
+        database
+            .save_eway_portal_config(
+                &crate::EwayPortalConfig {
+                    endpoint: working,
+                    token: "test-token-123456".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let report = database.retry_portal_operations_now(None).await.unwrap();
+        assert_eq!(report.submitted, 1);
+        assert_eq!(working_server.join().unwrap(), 1);
+        assert!(database.portal_retry_queue(None).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn export_sez_and_ship_to_invoices_feed_gst_returns() {
+        let (_directory, database) = invoiced_database().await;
+        let medicine_id = database.medicines().await.unwrap()[0].id.clone();
+        let date = database.business_date().await.unwrap();
+        let lut = database
+            .create_invoice_with_loyalty_and_supply(
+                &bill(&medicine_id, 2),
+                0,
+                &SupplyDetails {
+                    supply_type: SupplyType::ExportUnderLut,
+                    ..SupplyDetails::default()
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(lut.invoice.taxable, Money::from_paise(40_000));
+        assert_eq!(lut.invoice.cgst, Money::ZERO);
+        assert_eq!(lut.invoice.igst, Money::ZERO);
+        assert_eq!(lut.invoice.total, Money::from_paise(40_000));
+        let paid = database
+            .create_invoice_with_loyalty_and_supply(
+                &bill(&medicine_id, 2),
+                0,
+                &SupplyDetails {
+                    supply_type: SupplyType::ExportWithIgst,
+                    ..SupplyDetails::default()
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(paid.invoice.igst, Money::from_paise(4_286));
+        assert_eq!(paid.invoice.cgst, Money::ZERO);
+        let snapshot: (String, String, Option<String>) = sqlx::query_as(
+            "SELECT supply_type, place_of_supply, customer_gstin FROM invoices WHERE id = ?",
+        )
+        .bind(&lut.invoice.id)
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            snapshot,
+            ("export_under_lut".to_owned(), "96".to_owned(), None)
+        );
+
+        let customer = database
+            .create_customer(&CustomerDraft {
+                name: "TN Buyer".to_owned(),
+                phone: "9876543210".to_owned(),
+                address: Some("Chennai".to_owned()),
+                gstin: Some("33ABCDE1234F1Z5".to_owned()),
+                kind: CustomerKind::Retail,
+                trade_discount_bp: 0,
+                credit_limit: None,
+                minimum_order: None,
+                is_active: true,
+            })
+            .await
+            .unwrap();
+        let ship = database
+            .create_invoice_with_loyalty_and_supply(
+                &bill(&medicine_id, 2).for_customer(customer),
+                0,
+                &SupplyDetails {
+                    supply_type: SupplyType::Regular,
+                    place_of_supply: None,
+                    ship_to_gstin: Some("29ABCDE1234F1Z5".to_owned()),
+                    ship_to_name: Some("Bengaluru depot".to_owned()),
+                    ship_to_address: Some("MG Road".to_owned()),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(ship.invoice.igst, Money::from_paise(4_286));
+        assert_eq!(ship.invoice.cgst, Money::ZERO);
+        let ship_row: (String, String, Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT place_of_supply, supply_type, ship_to_state, ship_to_name
+             FROM invoices WHERE id = ?",
+        )
+        .bind(&ship.invoice.id)
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            ship_row,
+            (
+                "29".to_owned(),
+                "regular".to_owned(),
+                Some("29".to_owned()),
+                Some("Bengaluru depot".to_owned())
+            )
+        );
+        let without_buyer = database
+            .create_invoice_with_loyalty_and_supply(
+                &bill(&medicine_id, 1),
+                0,
+                &SupplyDetails {
+                    supply_type: SupplyType::Regular,
+                    place_of_supply: None,
+                    ship_to_gstin: Some("29ABCDE1234F1Z5".to_owned()),
+                    ..SupplyDetails::default()
+                },
+                None,
+            )
+            .await;
+        assert!(matches!(
+            without_buyer,
+            Err(crate::StorageError::Billing(
+                dzybills_domain::BillingError::ShipToRequiresBuyerGstin
+            ))
+        ));
+
+        let lut_detail = database
+            .invoice_by_number(&lut.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap();
+        let lut_line = lut_detail.lines[0].id.clone();
+        let export_return = database
+            .create_sales_return(
+                &lut.invoice.invoice_number,
+                &lut_line,
+                1,
+                Some("export return"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(export_return.taxable, Money::from_paise(20_000));
+        assert_eq!(export_return.cgst, Money::ZERO);
+        assert_eq!(export_return.sgst, Money::ZERO);
+        assert_eq!(export_return.igst, Money::ZERO);
+        assert_eq!(export_return.total, Money::from_paise(20_000));
+
+        let gstr1 = database.gstr1_report(date, date).await.unwrap();
+        let json: serde_json::Value = serde_json::from_str(&gstr1.json()).unwrap();
+        let exp = json["exp"].as_array().unwrap();
+        assert!(exp.iter().any(|group| {
+            group["exp_typ"] == "WOPAY"
+                && group["inv"][0]["inum"].as_str() == Some(lut.invoice.invoice_number.as_str())
+        }));
+        assert!(exp.iter().any(|group| {
+            group["exp_typ"] == "WPAY"
+                && group["inv"][0]["inum"].as_str() == Some(paid.invoice.invoice_number.as_str())
+        }));
+        assert!(
+            json["b2b"].as_array().unwrap().iter().any(|group| {
+                group["ctin"] == "33ABCDE1234F1Z5" && group["inv"][0]["pos"] == "29"
+            })
+        );
+
+        let gstr3b = database.gstr3b_report(date, date).await.unwrap();
+        assert_eq!(gstr3b.taxable, Money::from_paise(35_714 + 35_714));
+        assert_eq!(gstr3b.igst, Money::from_paise(4_286));
+        assert_eq!(
+            gstr3b.zero_rated_taxable,
+            Money::from_paise(40_000 + 35_714 - 20_000)
+        );
+        assert_eq!(gstr3b.zero_rated_igst, Money::from_paise(4_286));
+        assert_eq!(gstr3b.inter_state_taxable, Money::from_paise(35_714));
+        assert_eq!(gstr3b.intra_state_taxable, Money::from_paise(35_714));
+
+        let lut_data = database
+            .einvoice_data(&lut.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(lut_data.supply_type, SupplyType::ExportUnderLut);
+        assert_eq!(lut_data.place_of_supply, "96");
+        assert_eq!(lut_data.buyer_gstin, None);
+        let generated: serde_json::Value =
+            serde_json::from_str(&dzybills_domain::generate_einvoice(&lut_data).unwrap().json)
+                .unwrap();
+        assert_eq!(generated["TranDtls"]["SupTyp"], "EXPWOP");
+        let ship_data = database
+            .einvoice_data(&ship.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ship_data.ship_to_gstin.as_deref(), Some("29ABCDE1234F1Z5"));
+        assert_eq!(ship_data.ship_to_state.as_deref(), Some("29"));
+        let generated: serde_json::Value =
+            serde_json::from_str(&dzybills_domain::generate_einvoice(&ship_data).unwrap().json)
+                .unwrap();
+        assert_eq!(generated["ShipDtls"]["Gstin"], "29ABCDE1234F1Z5");
+
+        let events = database.pending_sync_events(None, 100).await.unwrap();
+        let event = events
+            .iter()
+            .find(|event| event.entity_type == "invoice" && event.entity_id == lut.invoice.id)
+            .unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&event.payload_json).unwrap();
+        assert_eq!(payload["supply_type"], "export_under_lut");
+        assert_eq!(payload["place_of_supply"], "96");
+        assert!(payload["ship_to_gstin"].is_null());
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one fixture covers outward, credit notes, ITC, rates and month buckets"
@@ -1082,6 +1640,7 @@ mod tests {
                         lines: vec![PurchaseBillLineDraft {
                             medicine_id: medicine_id.clone(),
                             units: 1,
+                            free_units: 0,
                             unit_cost: Money::from_paise(cost),
                             mrp: Money::from_paise(20_000),
                             batch_number: format!("ANNUAL-{invoice}"),
@@ -1201,6 +1760,7 @@ mod tests {
                         lines: vec![PurchaseBillLineDraft {
                             medicine_id: medicine_id.clone(),
                             units: 1,
+                            free_units: 0,
                             unit_cost: Money::from_paise(cost),
                             mrp: Money::from_paise(20_000),
                             batch_number: format!("B-{invoice}"),
@@ -1224,6 +1784,7 @@ mod tests {
                     lines: vec![PurchaseBillLineDraft {
                         medicine_id: medicine_id.clone(),
                         units: 1,
+                        free_units: 0,
                         unit_cost: Money::from_paise(500),
                         mrp: Money::from_paise(20_000),
                         batch_number: "B-PUR-CROSS".to_owned(),
@@ -1334,6 +1895,191 @@ mod tests {
                 .gstr2_reconciliation(date, date, &wrong_gstin)
                 .await,
             Err(crate::StorageError::Gstr2GstinMismatch)
+        ));
+    }
+
+    #[tokio::test]
+    async fn gstr2_archive_is_idempotent_and_reloads_latest_snapshot() {
+        let (_directory, database) = invoiced_database().await;
+        let date = database.business_date().await.unwrap();
+        let period = gst_period(date);
+        let gstin = "33ABCDE1234F1Z5".to_owned();
+        let invoice = |kind, number: &str, taxable: i64, available: bool| Gstr2Invoice {
+            kind,
+            supplier_gstin: gstin.clone(),
+            supplier_name: "Reconcile Supplier".to_owned(),
+            invoice_number: number.to_owned(),
+            invoice_date: date.to_iso(),
+            invoice_value: Money::from_paise(taxable + taxable * 12 / 100),
+            taxable: Money::from_paise(taxable),
+            cgst: Money::from_paise(taxable * 6 / 100),
+            sgst: Money::from_paise(taxable * 6 / 100),
+            igst: Money::ZERO,
+            cess: Money::ZERO,
+            itc_available: available,
+            reverse_charge: false,
+            reason: String::new(),
+        };
+        let first = Gstr2Statement {
+            source: "GSTR-2B".to_owned(),
+            gstin: Some(gstin.clone()),
+            period: Some(period.clone()),
+            invoices: vec![
+                invoice(Gstr2DocumentKind::Invoice, "INV-1", 1_000, true),
+                invoice(Gstr2DocumentKind::CreditNote, "CN-1", 100, true),
+            ],
+        };
+        let hash_a = "a".repeat(64);
+        let archived = database
+            .archive_gstr2_statement(&period, &first, "gstr2b-dec.json", &hash_a, None)
+            .await
+            .unwrap();
+        assert!(archived.created);
+        let repeat = database
+            .archive_gstr2_statement(&period, &first, "gstr2b-dec.json", &hash_a, None)
+            .await
+            .unwrap();
+        assert!(!repeat.created);
+        assert_eq!(repeat.id, archived.id);
+
+        let reloaded = database
+            .gstr2_archived_statement(&period)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reloaded.meta.id, archived.id);
+        assert_eq!(reloaded.meta.file_name, "gstr2b-dec.json");
+        assert_eq!(reloaded.meta.document_count, 2);
+        assert_eq!(reloaded.meta.taxable, Money::from_paise(900));
+        assert_eq!(reloaded.statement.invoices.len(), 2);
+        assert_eq!(
+            reloaded.statement.invoices[1].kind,
+            Gstr2DocumentKind::CreditNote
+        );
+        let report = database
+            .gstr2_reconciliation(date, date, &reloaded.statement)
+            .await
+            .unwrap();
+        assert_eq!(report.summary.missing_in_books, 1);
+        assert_eq!(report.summary.notes, 1);
+
+        let mut second = first.clone();
+        second.invoices = vec![invoice(Gstr2DocumentKind::Invoice, "INV-2", 2_000, true)];
+        let newer = database
+            .archive_gstr2_statement(
+                &period,
+                &second,
+                "gstr2b-dec-v2.json",
+                &"b".repeat(64),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(newer.created);
+        let latest = database
+            .gstr2_archived_statement(&period)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.meta.file_name, "gstr2b-dec-v2.json");
+        assert_eq!(latest.statement.invoices.len(), 1);
+        assert_eq!(latest.statement.invoices[0].invoice_number, "INV-2");
+        assert_eq!(
+            database.gstr2_archive_periods().await.unwrap(),
+            vec![period.clone()]
+        );
+        let mut wrong_gstin = second.clone();
+        wrong_gstin.gstin = Some("29ZZZZZ9999Z1Z9".to_owned());
+        assert!(matches!(
+            database
+                .archive_gstr2_statement(&period, &wrong_gstin, "x.json", &"d".repeat(64), None)
+                .await,
+            Err(crate::StorageError::Gstr2GstinMismatch)
+        ));
+    }
+
+    #[tokio::test]
+    async fn itc_reversals_link_archived_documents_and_feed_gstr3b() {
+        let (_directory, database) = invoiced_database().await;
+        let date = database.business_date().await.unwrap();
+        let period = gst_period(date);
+        let gstin = "33ABCDE1234F1Z5".to_owned();
+        let blocked_invoice = |number: &str, taxable: i64| Gstr2Invoice {
+            kind: Gstr2DocumentKind::Invoice,
+            supplier_gstin: gstin.clone(),
+            supplier_name: "Reconcile Supplier".to_owned(),
+            invoice_number: number.to_owned(),
+            invoice_date: date.to_iso(),
+            invoice_value: Money::from_paise(taxable + taxable * 12 / 100),
+            taxable: Money::from_paise(taxable),
+            cgst: Money::from_paise(taxable * 6 / 100),
+            sgst: Money::from_paise(taxable * 6 / 100),
+            igst: Money::ZERO,
+            cess: Money::ZERO,
+            itc_available: false,
+            reverse_charge: false,
+            reason: "ITC blocked".to_owned(),
+        };
+        let statement = Gstr2Statement {
+            source: "GSTR-2B".to_owned(),
+            gstin: Some(gstin.clone()),
+            period: Some(period.clone()),
+            invoices: vec![
+                blocked_invoice("INV-BLOCK", 1_000),
+                blocked_invoice("INV-BLOCK-2", 1_000),
+            ],
+        };
+        database
+            .archive_gstr2_statement(&period, &statement, "gstr2b.json", &"c".repeat(64), None)
+            .await
+            .unwrap();
+        let draft = ItcReversalDraft {
+            period: period.clone(),
+            supplier_gstin: Some(gstin.clone()),
+            invoice_number: Some("INV-BLOCK".to_owned()),
+            document_label: "INV-BLOCK".to_owned(),
+            reason: ItcReversalReason::Ineligible,
+            note: Some("blocked credit".to_owned()),
+            cgst: Money::from_paise(60),
+            sgst: Money::from_paise(60),
+            igst: Money::ZERO,
+        };
+        let id = database.save_itc_reversal(&draft, None).await.unwrap();
+        let records = database.itc_reversals(&period).await.unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].id, id);
+        assert_eq!(records[0].reason, ItcReversalReason::Ineligible);
+        assert!(records[0].source_document_id.is_some());
+        let totals = database.itc_reversal_totals(&period).await.unwrap();
+        assert_eq!(totals.count, 1);
+        assert_eq!(totals.cgst, Money::from_paise(60));
+        assert_eq!(totals.sgst, Money::from_paise(60));
+        assert_eq!(totals.igst, Money::ZERO);
+
+        // Only the unreversed blocked document remains for rule-based 4(B)(2).
+        let report = database.gstr3b_report(date, date).await.unwrap();
+        assert_eq!(report.itc_reversed_cgst, Money::from_paise(120));
+        assert_eq!(report.itc_reversed_sgst, Money::from_paise(120));
+        assert_eq!(report.itc_net_cgst, Money::from_paise(-120));
+        assert_eq!(report.itc_net_sgst, Money::from_paise(-120));
+        // The single fixture invoice is intra-state (place of supply 33).
+        assert_eq!(report.intra_state_taxable, report.taxable);
+        assert_eq!(report.intra_state_cgst, report.cgst);
+        assert_eq!(report.inter_state_taxable, Money::ZERO);
+        assert_eq!(report.inter_state_igst, Money::ZERO);
+
+        assert!(database.delete_itc_reversal(&id, None).await.unwrap());
+        assert!(!database.delete_itc_reversal(&id, None).await.unwrap());
+        let after = database.gstr3b_report(date, date).await.unwrap();
+        assert_eq!(after.itc_reversed_cgst, Money::from_paise(120));
+        assert!(database.itc_reversals(&period).await.unwrap().is_empty());
+        // Draft validation errors surface through storage as well.
+        let mut bad = draft.clone();
+        bad.cgst = Money::ZERO;
+        bad.sgst = Money::ZERO;
+        assert!(matches!(
+            database.save_itc_reversal(&bad, None).await,
+            Err(crate::StorageError::ItcReversal(_))
         ));
     }
 

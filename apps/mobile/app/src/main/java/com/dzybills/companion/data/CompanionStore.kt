@@ -59,11 +59,31 @@ class CompanionStore(context: Context) {
     var deviceName: String
         get() = prefs.getString("device_name", "${Build.MANUFACTURER} ${Build.MODEL}") ?: "Pharmacy phone"
         set(value) { prefs.edit().putString("device_name", value.trim().take(80)).apply() }
+    var lastPrinterAddress: String?
+        get() = prefs.getString("printer_address", null)
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null) editor.remove("printer_address") else editor.putString("printer_address", value)
+            editor.apply()
+        }
     val saleAttemptId: String? get() = prefs.getString("sale_attempt_id", null)
+    /** JSON of the last posted cart, kept for "repeat last bill". */
+    var lastBill: String?
+        get() = prefs.getString("last_bill", null)
+        set(value) {
+            val editor = prefs.edit()
+            if (value.isNullOrBlank()) editor.remove("last_bill") else editor.putString("last_bill", value)
+            check(editor.commit()) { "Could not save the last bill on this phone." }
+        }
     fun saveSaleAttemptId(value: String) {
         check(prefs.edit().putString("sale_attempt_id", value).commit()) { "Could not save the sale attempt on this phone." }
     }
     fun clearSaleAttemptId() { prefs.edit().remove("sale_attempt_id").apply() }
+    val billAttemptId: String? get() = prefs.getString("bill_attempt_id", null)
+    fun saveBillAttemptId(value: String) {
+        check(prefs.edit().putString("bill_attempt_id", value).commit()) { "Could not save the upload attempt on this phone." }
+    }
+    fun clearBillAttemptId() { prefs.edit().remove("bill_attempt_id").apply() }
     val lastBaseUrl: String get() = prefs.getString("base_url", "") ?: ""
     val lastTenantName: String get() = prefs.getString("tenant", "") ?: ""
     val lastBranchName: String get() = prefs.getString("branch", "") ?: ""
@@ -186,7 +206,8 @@ class CompanionStore(context: Context) {
         savePages(emptyList())
         // These are dedicated private app directories, never picker/source-photo directories.
         listOf(pagesDir, capturesDir).forEach { dir -> dir.listFiles()?.filter { it.isFile }?.forEach { it.delete() } }
-        prefs.edit().remove("accepted_bill").remove("sale_attempt_id").commit()
+        prefs.edit().remove("accepted_bill").remove("sale_attempt_id").remove("bill_attempt_id")
+            .remove("last_bill").commit()
     }
 
     fun markBillAccepted(receipt: UploadReceipt, pages: List<BillPage>) {

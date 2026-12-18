@@ -306,6 +306,7 @@ mod tests {
     ) -> CompletedInvoice {
         db.create_invoice(
             &InvoiceDraft {
+                tenders: Vec::new(),
                 customer_id: None,
                 customer_name: None,
                 customer_phone: None,
@@ -437,6 +438,7 @@ mod tests {
         let _alpha_credit = sell(&db, &alpha, 1, PaymentMode::Credit, 0).await;
         db.create_invoice(
             &InvoiceDraft {
+                tenders: Vec::new(),
                 customer_id: None,
                 customer_name: None,
                 customer_phone: None,
@@ -494,6 +496,7 @@ mod tests {
                 lines: vec![PurchaseBillLineDraft {
                     medicine_id: gamma.clone(),
                     units: 4,
+                    free_units: 0,
                     unit_cost: Money::from_paise(1_000),
                     mrp: Money::from_paise(20_000),
                     batch_number: "G-PURCHASE".to_owned(),

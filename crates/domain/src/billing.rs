@@ -28,6 +28,15 @@ pub enum BillingError {
     /// A line discount is outside the inclusive 0%-100% range.
     #[error("discount must be between 0 and 100 percent")]
     InvalidDiscount,
+    /// A split-tender amount is zero or negative.
+    #[error("each payment amount must be greater than zero")]
+    InvalidTenderAmount,
+    /// The same payment mode appears twice in a split tender.
+    #[error("each payment mode can appear only once on a bill")]
+    DuplicateTender,
+    /// The first split tender is not the bill's payment mode.
+    #[error("the first payment must match the bill payment mode")]
+    TenderModeMismatch,
     /// The GST rate is not one of the supported slabs.
     #[error("GST rate must be 0, 5, 12, or 18 percent")]
     InvalidGstRate,
@@ -70,10 +79,27 @@ pub enum BillingError {
         /// Units remaining on the original line.
         available: i64,
     },
+    /// Ship-to details need a customer with a GSTIN.
+    #[error("ship-to details need a customer account with a GSTIN")]
+    ShipToRequiresBuyerGstin,
+    /// The ship-to GSTIN is malformed.
+    #[error("ship-to GSTIN must be 15 letters or digits")]
+    InvalidShipToGstin,
+    /// Export invoices cannot carry Indian ship-to details.
+    #[error(
+        "export invoices cannot carry ship-to details; use the customer fields for the foreign buyer"
+    )]
+    ExportShipToNotAllowed,
+    /// Exports use place of supply 96.
+    #[error("export place of supply is fixed at 96 (outside India)")]
+    ExportPlaceOfSupply,
+    /// SEZ supplies need the SEZ recipient GSTIN.
+    #[error("SEZ supplies need the SEZ recipient GSTIN on the customer")]
+    SezRequiresBuyerGstin,
 }
 
 /// How a customer paid for a bill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum PaymentMode {
     /// Paid in cash.
     #[default]
@@ -158,6 +184,15 @@ impl SaleLineDraft {
     }
 }
 
+/// One payment tender on a bill, used for split payments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TenderDraft {
+    /// How this portion was paid.
+    pub mode: PaymentMode,
+    /// Amount paid with this mode, in integer paise.
+    pub amount: Money,
+}
+
 /// The fields needed to issue a bill.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceDraft {
@@ -179,8 +214,11 @@ pub struct InvoiceDraft {
     pub prescriber_registration_number: Option<String>,
     /// The optional prescription number.
     pub prescription_number: Option<String>,
-    /// How the customer pays.
+    /// How the customer pays (the main, first tender).
     pub payment_mode: PaymentMode,
+    /// Split tenders summing to the payable amount. Empty keeps the legacy
+    /// single-mode behaviour: the whole payable is paid by `payment_mode`.
+    pub tenders: Vec<TenderDraft>,
     /// The medicines on the bill.
     pub lines: Vec<SaleLineDraft>,
 }
@@ -216,6 +254,19 @@ impl InvoiceDraft {
             }
             if !seen.insert(line.medicine_id.trim()) {
                 return Err(BillingError::DuplicateLine);
+            }
+        }
+
+        let mut tender_modes = HashSet::with_capacity(self.tenders.len());
+        for (index, tender) in self.tenders.iter().enumerate() {
+            if tender.amount.paise() <= 0 {
+                return Err(BillingError::InvalidTenderAmount);
+            }
+            if !tender_modes.insert(tender.mode) {
+                return Err(BillingError::DuplicateTender);
+            }
+            if index == 0 && tender.mode != self.payment_mode {
+                return Err(BillingError::TenderModeMismatch);
             }
         }
 
@@ -330,6 +381,34 @@ pub fn tax_inclusive_line_with_place(
     discount_bp: u16,
     inter_state: bool,
 ) -> Result<LineTotals, BillingError> {
+    tax_inclusive_line_with_split(
+        units,
+        unit_price,
+        gst_rate_percent,
+        discount_bp,
+        if inter_state {
+            crate::GstSplit::InterState
+        } else {
+            crate::GstSplit::IntraState
+        },
+    )
+}
+
+/// Splits a tax-inclusive line according to an intra-state, inter-state or
+/// zero-rated GST split.
+///
+/// Zero-rated lines carry no GST: the discounted price is the taxable value.
+///
+/// # Errors
+///
+/// Returns the same errors as [`tax_inclusive_line_with_discount`].
+pub fn tax_inclusive_line_with_split(
+    units: i64,
+    unit_price: Money,
+    gst_rate_percent: u8,
+    discount_bp: u16,
+    split: crate::GstSplit,
+) -> Result<LineTotals, BillingError> {
     if units <= 0 {
         return Err(BillingError::InvalidQuantity);
     }
@@ -357,7 +436,7 @@ pub fn tax_inclusive_line_with_place(
     let gross = Money::from_paise(gross_paise);
     let discount = Money::from_paise(discount_paise);
     let total = Money::from_paise(total_paise);
-    if gst_rate_percent == 0 {
+    if gst_rate_percent == 0 || split == crate::GstSplit::ZeroRated {
         return Ok(LineTotals {
             gross,
             discount,
@@ -378,7 +457,7 @@ pub fn tax_inclusive_line_with_place(
         .ok_or(BillingError::AmountOverflow)?
         / denominator;
     let tax_paise = total_paise - taxable_paise;
-    let (cgst_paise, sgst_paise, igst_paise) = if inter_state {
+    let (cgst_paise, sgst_paise, igst_paise) = if split == crate::GstSplit::InterState {
         (0, 0, tax_paise)
     } else {
         let cgst = tax_paise / 2;
@@ -501,6 +580,40 @@ pub fn format_invoice_number(
     Ok(format!("{prefix}/{label}/{sequence:04}"))
 }
 
+/// Builds a terminal-scoped invoice number such as `A-MAIN/26-27/0001`.
+///
+/// Multi-terminal branches share one invoice prefix, so each terminal
+/// issues its own series; the sequence stays per-terminal while the
+/// terminal code keeps numbers unique across terminals.
+///
+/// # Errors
+///
+/// Returns [`BillingError::InvalidInvoicePrefix`] when the terminal code is
+/// not 1-8 ASCII alphanumeric/`-` characters, or the same errors as
+/// [`format_invoice_number`].
+pub fn format_invoice_number_with_code(
+    prefix: &str,
+    code: &str,
+    date: BusinessDate,
+    sequence: i64,
+) -> Result<String, BillingError> {
+    let code = code.trim();
+    if !(1..=8).contains(&code.chars().count())
+        || !code
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    {
+        return Err(BillingError::InvalidInvoicePrefix);
+    }
+    let plain = format_invoice_number(prefix, date, sequence)?;
+    let prefix_len = prefix.trim().len();
+    Ok(format!(
+        "{}-{code}{}",
+        &plain[..prefix_len],
+        &plain[prefix_len..]
+    ))
+}
+
 /// Builds a credit note number such as `B1P1/26-27/0001-R01`.
 ///
 /// # Errors
@@ -520,7 +633,10 @@ pub fn format_credit_note_number(
     Ok(format!("{}-R{sequence:02}", invoice_number.trim()))
 }
 
-fn validate_optional_text(field: &'static str, value: Option<&str>) -> Result<(), BillingError> {
+pub(crate) fn validate_optional_text(
+    field: &'static str,
+    value: Option<&str>,
+) -> Result<(), BillingError> {
     let Some(text) = value else {
         return Ok(());
     };
@@ -534,7 +650,7 @@ fn validate_optional_text(field: &'static str, value: Option<&str>) -> Result<()
     Ok(())
 }
 
-fn validate_phone(phone: &str) -> Result<(), BillingError> {
+pub(crate) fn validate_phone(phone: &str) -> Result<(), BillingError> {
     let trimmed = phone.trim();
     if trimmed.is_empty() {
         return Ok(());
@@ -554,8 +670,8 @@ mod tests {
 
     use super::{
         BillingError, InvoiceDraft, InvoiceTotals, LineTotals, PaymentMode, SaleLineDraft,
-        fiscal_year_start, format_credit_note_number, format_invoice_number, invoice_totals,
-        tax_inclusive_line,
+        TenderDraft, fiscal_year_start, format_credit_note_number, format_invoice_number,
+        format_invoice_number_with_code, invoice_totals, tax_inclusive_line,
     };
 
     fn date(text: &str) -> crate::BusinessDate {
@@ -572,6 +688,7 @@ mod tests {
             prescriber_registration_number: Some("TN-MC-1234".to_owned()),
             prescription_number: Some("RX-100".to_owned()),
             payment_mode: PaymentMode::Upi,
+            tenders: Vec::new(),
             lines: vec![SaleLineDraft {
                 medicine_id: "medicine-1".to_owned(),
                 units: 2,
@@ -583,6 +700,33 @@ mod tests {
     #[test]
     fn a_complete_bill_is_accepted() {
         assert_eq!(draft().validate(), Ok(()));
+    }
+
+    #[test]
+    fn split_tender_rules_are_enforced() {
+        let tender = |mode: PaymentMode, paise: i64| TenderDraft {
+            mode,
+            amount: Money::from_paise(paise),
+        };
+
+        let mut split = draft();
+        split.tenders = vec![
+            tender(PaymentMode::Upi, 600),
+            tender(PaymentMode::Cash, 400),
+        ];
+        assert_eq!(split.validate(), Ok(()));
+
+        let mut zero = draft();
+        zero.tenders = vec![tender(PaymentMode::Upi, 0)];
+        assert_eq!(zero.validate(), Err(BillingError::InvalidTenderAmount));
+
+        let mut duplicate = draft();
+        duplicate.tenders = vec![tender(PaymentMode::Upi, 100), tender(PaymentMode::Upi, 100)];
+        assert_eq!(duplicate.validate(), Err(BillingError::DuplicateTender));
+
+        let mut wrong_main = draft();
+        wrong_main.tenders = vec![tender(PaymentMode::Cash, 100)];
+        assert_eq!(wrong_main.validate(), Err(BillingError::TenderModeMismatch));
     }
 
     #[test]
@@ -714,6 +858,22 @@ mod tests {
     }
 
     #[test]
+    fn terminal_scoped_invoice_numbers_keep_the_sequence() {
+        assert_eq!(
+            format_invoice_number_with_code("B1P1", "MAIN", date("2026-04-01"), 1).unwrap(),
+            "B1P1-MAIN/26-27/0001"
+        );
+        assert_eq!(
+            format_invoice_number_with_code("A", "TOOLONGCODE", date("2026-04-01"), 1),
+            Err(BillingError::InvalidInvoicePrefix)
+        );
+        assert_eq!(
+            format_invoice_number_with_code("A", "bad/code", date("2026-04-01"), 1),
+            Err(BillingError::InvalidInvoicePrefix)
+        );
+    }
+
+    #[test]
     fn credit_note_numbers_extend_the_bill_number() {
         assert_eq!(
             format_credit_note_number("B1P1/26-27/0007", 2).unwrap(),
@@ -773,5 +933,40 @@ mod tests {
             super::tax_inclusive_line_with_discount(1, Money::from_paise(100), 12, 10_001),
             Err(BillingError::InvalidDiscount)
         );
+    }
+
+    #[test]
+    fn discount_half_paise_rounds_up_without_rounding_the_unit_rate() {
+        let line =
+            super::tax_inclusive_line_with_discount(1, Money::from_paise(105), 0, 1_000).unwrap();
+        assert_eq!(line.gross, Money::from_paise(105));
+        assert_eq!(line.discount, Money::from_paise(11));
+        assert_eq!(line.total, Money::from_paise(94));
+        assert_eq!(line.taxable, Money::from_paise(94));
+    }
+
+    #[test]
+    fn bill_line_constructor_defaults_to_zero_and_draft_rejects_invalid_discount() {
+        let mut draft = draft();
+        draft.lines = vec![SaleLineDraft::new("medicine-1", 2)];
+        assert_eq!(draft.lines[0].discount_bp, 0);
+        assert_eq!(draft.validate(), Ok(()));
+        draft.lines[0] = SaleLineDraft::new("medicine-1", 2).with_discount_bp(10_001);
+        assert_eq!(draft.validate(), Err(BillingError::InvalidDiscount));
+    }
+
+    #[test]
+    fn discount_arithmetic_returns_overflow_instead_of_wrapping() {
+        for (units, price, discount_bp) in [(2, i64::MAX, 0), (1, i64::MAX, 10_000)] {
+            assert_eq!(
+                super::tax_inclusive_line_with_discount(
+                    units,
+                    Money::from_paise(price),
+                    12,
+                    discount_bp,
+                ),
+                Err(BillingError::AmountOverflow)
+            );
+        }
     }
 }

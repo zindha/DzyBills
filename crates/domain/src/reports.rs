@@ -224,6 +224,85 @@ pub struct CrossBranchReport {
     pub stock_by_branch: Vec<StockSummary>,
 }
 
+/// Expense total for one daybook category in a trading report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpenseCategoryTotal {
+    /// The stable category code, such as `rent`.
+    pub category_code: String,
+    /// The staff-facing category label.
+    pub label: String,
+    /// Total expenses in the category for the period.
+    pub amount: Money,
+}
+
+/// Trading figures for one branch (or the consolidated tenant total).
+///
+/// Gross profit is on the ex-GST taxable basis: net taxable sales minus
+/// net cost of goods sold. This is a management summary, not a statutory
+/// trial balance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchTradingSummary {
+    /// The branch identity, or `all` for the consolidated row.
+    pub branch_id: String,
+    /// The branch display name.
+    pub branch_name: String,
+    /// Completed bills in the period.
+    pub invoice_count: i64,
+    /// Credit notes issued in the period.
+    pub return_count: i64,
+    /// Taxable sales before credit notes.
+    pub gross_taxable: Money,
+    /// GST collected before credit notes.
+    pub gross_gst: Money,
+    /// Tax-inclusive sales before credit notes.
+    pub gross_total: Money,
+    /// Taxable value reversed by credit notes.
+    pub credit_taxable: Money,
+    /// GST reversed by credit notes.
+    pub credit_gst: Money,
+    /// Tax-inclusive value reversed by credit notes.
+    pub credit_total: Money,
+    /// Taxable sales net of credit notes.
+    pub net_taxable: Money,
+    /// GST collected net of credit notes.
+    pub net_gst: Money,
+    /// Tax-inclusive sales net of credit notes.
+    pub net_total: Money,
+    /// Landed cost of goods sold (free units included).
+    pub cogs: Money,
+    /// Landed cost restored by customer returns.
+    pub cogs_reversed: Money,
+    /// COGS net of returns.
+    pub net_cogs: Money,
+    /// Net taxable sales minus net COGS.
+    pub gross_profit: Money,
+    /// Gross margin in basis points of net taxable sales (0 when none).
+    pub gross_margin_bp: i64,
+    /// Pre-GST purchase value in the period.
+    pub purchases_taxable: Money,
+    /// Input tax on those purchases.
+    pub purchases_tax: Money,
+    /// Purchase bills posted in the period.
+    pub purchase_count: i64,
+    /// Daybook expenses by category.
+    pub expenses: Vec<ExpenseCategoryTotal>,
+    /// Total daybook expenses in the period.
+    pub total_expenses: Money,
+    /// Gross profit minus total expenses.
+    pub net_profit: Money,
+}
+
+/// A trading report for one filter: per-branch rows plus the consolidated row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TradingReport {
+    /// The requested filter.
+    pub filter: ReportFilter,
+    /// One trading row per selected branch.
+    pub by_branch: Vec<BranchTradingSummary>,
+    /// The sum of the selected branch rows.
+    pub consolidated: BranchTradingSummary,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ReportError, ReportFilter};

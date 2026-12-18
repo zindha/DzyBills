@@ -1,0 +1,20 @@
+   Compiling dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+   Compiling dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)
+   Compiling dzybills-bridge v0.1.0 (D:\Projects\DzyBills\crates\bridge)
+   Compiling windows-sys v0.59.0
+warning: usage of an `unsafe` block
+    --> apps\desktop\src\main.rs:9844:49
+     |
+9844 |     let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+     |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: requested on the command line with `-W unsafe-code`
+
+warning: usage of an `unsafe` block
+    --> apps\desktop\src\main.rs:9848:20
+     |
+9848 |     let measured = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
+     |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `dzybills-desktop` (bin "dzybills-desktop") generated 2 warnings
+    Finished `dev` profile [unoptimized] target(s) in 5m 35s

@@ -1,0 +1,3 @@
+    Blocking waiting for file lock on package cache
+    Checking dzybills-cloud v0.1.0 (D:\Projects\DzyBills\crates\cloud)
+    Finished `dev` profile [unoptimized] target(s) in 3.20s

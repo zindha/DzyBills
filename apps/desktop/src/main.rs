@@ -13,26 +13,28 @@ use dzybills_bridge::{BridgeConfig, BridgeHandle, MobileDevice, start_bridge};
 use dzybills_domain::{
     BranchDraft, BusinessDate, CashReconciliation, CrossBranchReport, CustomerDraft, CustomerKind,
     DayBookEntry, DoctorDraft, DoctorPayoutDraft, DoctorPayoutMode, DoctorRecord, DrugSchedule,
-    ExpenseCategory, ExpenseDraft, ExpenseMode, InvoiceDraft, Label, LabelFormat,
-    MEDICINE_CSV_HEADER, MedicineDraft, Money, OfferDraft, OfferKind, OfferRecord, OnboardingDraft,
-    PackConfiguration, PaymentMode, Permission, PrescriptionSheet, PrintMedia, PrintOutput,
-    PrintSettings, PurchaseBillDraft, PurchaseOrderDraft, PurchaseOrderLineDraft,
+    ExpenseCategory, ExpenseDraft, ExpenseMode, HeldBillDraft, HeldBillLineDraft, HeldBillTender,
+    InvoiceDraft, ItcReversalDraft, ItcReversalReason, Label, LabelFormat, MEDICINE_CSV_HEADER,
+    MedicineDraft, Money, OfferDraft, OfferKind, OfferRecord, OnboardingDraft, PackConfiguration,
+    PaymentMode, Permission, PrescriptionSheet, PrintMedia, PrintOutput, PrintSettings,
+    PromiseOrderDraft, PurchaseBillDraft, PurchaseOrderDraft, PurchaseOrderLineDraft,
     PurchaseOrderStatus, Receipt, ReceiptLine, RegisterEntry, ReportFilter, Role, SaleLineDraft,
     SignatureMethod, StockAuditDraft, StockAuditLineDraft, StockReceipt, StockTransferDraft,
     StockTransferLineDraft, StockTransferStatus, SupplierDraft, SupplierPaymentDraft,
-    SupplierPaymentMode, SyncConflict, SyncConflictResolution, TerminalDraft, UserDraft,
-    generate_eway_bill, parse_gstr2, parse_medicine_csv, permits_any, render_invoice_html,
+    SupplierPaymentMode, SupplyDetails, SupplyType, SyncConflict, SyncConflictResolution,
+    TenderDraft, TerminalDraft, UserDraft, generate_eway_bill, gst_period, gstr2_fingerprint,
+    parse_gstr2, parse_medicine_csv, payment_reminder_text, permits_any, render_invoice_html,
     render_label_svg, render_label_tspl, render_label_zpl, render_prescription_sheet,
-    render_receipt_escpos, render_receipt_with_options,
+    render_receipt_escpos, render_receipt_with_options, whatsapp_share_url,
 };
 use dzybills_storage::{
     ActiveBranch, AuditEntry, AuditFilter, BranchRecord, CompletedInvoice, CustomerOutstanding,
-    Database, EwayPortalConfig, GstReport, Gstr2Reconciliation, Gstr9cInput, InvoiceDetail,
-    InvoiceDetailLine, IrpPortalConfig, LedgerDay, MedicineRecord, MobileBillUpload,
-    MobileCartAddition, MrpHistoryRecord, PharmacistRecord, PrescriptionRecord,
-    PurchaseOrderRecord, Quote, StockAuditRecord, StockTransferItem, StockTransferRecord,
-    StorageError, SupplierRecord, UserRecord, audit_entries_csv, gst_report_csv, gstr2_csv,
-    reports_csv,
+    Database, EwayPortalConfig, GstReport, Gstr2ReconcileRow, Gstr2Reconciliation, Gstr9cInput,
+    HeldBillRecord, InvoiceDetail, InvoiceDetailLine, IrpPortalConfig, ItcReversalRecord,
+    LedgerDay, MedicineRecord, MobileBillUpload, MobileCartAddition, MrpHistoryRecord,
+    PharmacistRecord, PortalRetryRecord, PrescriptionRecord, PurchaseOrderRecord, Quote,
+    StockAuditRecord, StockTransferItem, StockTransferRecord, StorageError, SupplierRecord,
+    UserRecord, audit_entries_csv, gst_report_csv, gstr2_csv, reports_csv, trading_report_csv,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
@@ -108,6 +110,7 @@ fn main() -> Result<()> {
     install_home_metrics(&window, &database, &runtime, &session_user);
     install_print_settings(&window, &database, &runtime, &session_user);
     install_backup(&window, &database, &runtime, &database_path, &session_user);
+    let portal_retry_timer = install_portal_retries(&window, &database, &runtime, &session_user);
     let loaded_invoice: Rc<RefCell<Option<InvoiceDetail>>> = Rc::new(RefCell::new(None));
     let register_state: Rc<RefCell<Option<RegisterState>>> = Rc::new(RefCell::new(None));
     let po_lines: Rc<RefCell<Vec<PoLineState>>> = Rc::new(RefCell::new(Vec::new()));
@@ -387,6 +390,9 @@ fn main() -> Result<()> {
                     window.set_error_message(message.into());
                 }
                 apply_permissions(&window, &callback_roles.borrow());
+                // Auto-sync at sign-in when a terminal is configured; the
+                // worker reports "not configured" quietly otherwise.
+                window.invoke_remote_sync(4, "".into(), "".into(), "".into());
                 window.invoke_prepare_catalog();
                 window.invoke_reset_mobile();
                 if let Err(message) = refresh_users(
@@ -1548,8 +1554,28 @@ fn main() -> Result<()> {
                         .get(index - 1)
                         .map(|doctor| doctor.id.clone())
                 });
-            let place_of_supply = optional_text(&window.get_bill_place_of_supply());
-            let draft = InvoiceDraft {
+            let supply = supply_details_from_window(&window);
+            let split_tenders = match tender_fields(&window) {
+                Ok(tenders) => tenders,
+                Err(message) => {
+                    window.set_status_message("".into());
+                    window.set_error_message(message.into());
+                    return;
+                }
+            };
+            if split_tenders
+                .iter()
+                .any(|tender| tender.mode == PaymentMode::Credit)
+                && customer_id.is_none()
+            {
+                window.set_status_message("".into());
+                window.set_error_message(
+                    "Select a credit customer before taking a credit payment.".into(),
+                );
+                return;
+            }
+            let mut draft = InvoiceDraft {
+                tenders: split_tenders.clone(),
                 customer_id,
                 customer_name: optional_text(&customer_name),
                 customer_phone: optional_text(&customer_phone),
@@ -1567,21 +1593,24 @@ fn main() -> Result<()> {
                     })
                     .collect(),
             };
+            if let Some(first) = split_tenders.first() {
+                draft.payment_mode = first.mode;
+            }
             let actor = callback_user.borrow().clone();
 
             let result = if let Some(doctor_id) = doctor_id.as_deref() {
-                callback_runtime.block_on(callback_database.create_invoice_with_doctor_and_place(
+                callback_runtime.block_on(callback_database.create_invoice_with_doctor_and_supply(
                     &draft,
                     doctor_id,
                     loyalty_points,
-                    place_of_supply.as_deref(),
+                    &supply,
                     actor.as_deref(),
                 ))
             } else {
-                callback_runtime.block_on(callback_database.create_invoice_with_loyalty_and_place(
+                callback_runtime.block_on(callback_database.create_invoice_with_loyalty_and_supply(
                     &draft,
                     loyalty_points,
-                    place_of_supply.as_deref(),
+                    &supply,
                     actor.as_deref(),
                 ))
             };
@@ -1665,6 +1694,681 @@ fn main() -> Result<()> {
             }
         },
     );
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_bill = Rc::clone(&bill_lines);
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    let callback_billing_doctors = Rc::clone(&billing_doctors);
+    let callback_user = Rc::clone(&session_user);
+    let tenders_window = weak_window.clone();
+    window.on_bill_tenders_changed(move || {
+        let Some(window) = tenders_window.upgrade() else {
+            return;
+        };
+        update_tender_remaining(&window);
+    });
+
+    window.on_hold_bill(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            window.set_error_message("Billing permission is required.".into());
+            return;
+        }
+        let cart = callback_bill.borrow().clone();
+        if cart.is_empty() {
+            window.set_error_message("Add at least one medicine before holding the bill.".into());
+            return;
+        }
+        let snapshot = match held_draft_snapshot(
+            &window,
+            &cart,
+            &callback_billing_customers.borrow(),
+            &callback_billing_doctors.borrow(),
+        ) {
+            Ok(snapshot) => snapshot,
+            Err(message) => {
+                window.set_error_message(message.into());
+                return;
+            }
+        };
+        if let Err(error) = snapshot.validate() {
+            window.set_error_message(error.to_string().into());
+            return;
+        }
+        let label = format!(
+            "{} · {} item(s)",
+            snapshot.customer_name.as_deref().unwrap_or("Walk-in"),
+            snapshot.lines.len()
+        );
+        let actor = callback_user.borrow().clone();
+        match callback_runtime.block_on(callback_database.save_held_bill(
+            &snapshot,
+            &label,
+            actor.as_deref(),
+        )) {
+            Ok(_) => {
+                callback_bill.borrow_mut().clear();
+                clear_bill_display(&window);
+                window.set_billing_doctor_index(0);
+                *callback_billing_customers.borrow_mut() = Vec::new();
+                match refresh_held_bills(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    actor.as_deref(),
+                ) {
+                    Ok(()) => {
+                        window.set_error_message("".into());
+                        window.set_status_message(
+                            "Bill held. Resume it from Held bills below any time.".into(),
+                        );
+                    }
+                    Err(message) => window.set_error_message(message.into()),
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_load_held_bills(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        if let Err(message) = refresh_held_bills(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            actor.as_deref(),
+        ) {
+            window.set_error_message(message.into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_bill = Rc::clone(&bill_lines);
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    let callback_billing_doctors = Rc::clone(&billing_doctors);
+    let callback_user = Rc::clone(&session_user);
+    window.on_resume_held_bill(move |id| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            window.set_error_message("Billing permission is required.".into());
+            return;
+        }
+        if !callback_bill.borrow().is_empty() {
+            window.set_error_message(
+                "Hold or clear the current bill before resuming a held bill.".into(),
+            );
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        let bills = match callback_runtime.block_on(callback_database.held_bills(actor.as_deref()))
+        {
+            Ok(bills) => bills,
+            Err(error) => {
+                window.set_error_message(error.to_string().into());
+                return;
+            }
+        };
+        let Some(record) = bills.into_iter().find(|bill| bill.id == id.as_str()) else {
+            window.set_error_message("That held bill is no longer there.".into());
+            let _ = refresh_held_bills(
+                &window,
+                &callback_database,
+                &callback_runtime,
+                actor.as_deref(),
+            );
+            return;
+        };
+        let held_id = record.id.clone();
+        let draft = record.draft;
+        let medicines = match callback_runtime.block_on(callback_database.medicines()) {
+            Ok(medicines) => medicines,
+            Err(error) => {
+                window.set_error_message(invoice_error_message(&error).into());
+                return;
+            }
+        };
+        let mut cart_lines: Vec<CartLine> = Vec::with_capacity(draft.lines.len());
+        for line in &draft.lines {
+            let Some(medicine) = medicines.iter().find(|item| item.id == line.medicine_id) else {
+                window.set_error_message(
+                    format!(
+                        "{} is no longer active in this branch. The held bill was kept.",
+                        line.medicine_id
+                    )
+                    .into(),
+                );
+                return;
+            };
+            cart_lines.push(CartLine {
+                medicine_id: line.medicine_id.clone(),
+                units: line.units,
+                discount_bp: line.discount_bp,
+                schedule: medicine.schedule_code.clone(),
+            });
+        }
+        let mut customer_id = draft.customer_id.clone();
+        let mut loyalty_balance: i64 = 0;
+        let mut note = String::new();
+        if let Some(cid) = draft.customer_id.clone() {
+            let found = callback_runtime
+                .block_on(callback_database.customer_outstandings(true))
+                .ok()
+                .and_then(|records| {
+                    records
+                        .into_iter()
+                        .find(|customer| customer.customer_id == cid)
+                });
+            if let Some(customer) = found {
+                *callback_billing_customers.borrow_mut() = vec![customer.clone()];
+                window.set_billing_customer_choices(ModelRc::new(VecModel::from(vec![
+                    billing_customer_choice(&customer).into(),
+                ])));
+                window.set_billing_customer_index(0);
+                window.set_billing_account_type(
+                    if customer.kind == CustomerKind::Wholesale {
+                        format!("Wholesale · {}% trade", customer.trade_discount_bp / 100)
+                    } else {
+                        "Retail account".to_owned()
+                    }
+                    .into(),
+                );
+                loyalty_balance = callback_runtime
+                    .block_on(
+                        callback_database.customer_loyalty_points(&cid, actor.as_deref()),
+                    )
+                    .unwrap_or(0);
+                window.set_loyalty_balance(loyalty_balance.to_string().into());
+            } else {
+                customer_id = None;
+                note = " The customer on this held bill was not found, so re-select a customer before saving.".to_owned();
+                window.set_billing_customer_index(-1);
+                *callback_billing_customers.borrow_mut() = Vec::new();
+            }
+        } else {
+            window.set_billing_customer_index(-1);
+            *callback_billing_customers.borrow_mut() = Vec::new();
+        }
+        let doctor_index = draft
+            .doctor_id
+            .as_deref()
+            .and_then(|doctor_id| {
+                callback_billing_doctors
+                    .borrow()
+                    .iter()
+                    .position(|doctor| doctor.id == doctor_id)
+            })
+            .map_or(0, |index| i32::try_from(index + 1).unwrap_or(0));
+        window.set_billing_doctor_index(doctor_index);
+        let payment_mode = draft.payment_mode().unwrap_or_default();
+        let invoice = InvoiceDraft {
+            tenders: draft
+                .tenders
+                .iter()
+                .map(|tender| TenderDraft {
+                    mode: PaymentMode::from_code(&tender.mode_code).unwrap_or_default(),
+                    amount: Money::from_paise(tender.amount_paise),
+                })
+                .collect(),
+            customer_id,
+            customer_name: draft.customer_name.clone(),
+            customer_phone: draft.customer_phone.clone(),
+            patient_address: draft.patient_address.clone(),
+            doctor_name: draft.doctor_name.clone(),
+            prescriber_registration_number: draft.prescriber_registration_number.clone(),
+            prescription_number: draft.prescription_number.clone(),
+            payment_mode,
+            lines: cart_lines
+                .iter()
+                .map(|line| SaleLineDraft {
+                    medicine_id: line.medicine_id.clone(),
+                    units: line.units,
+                    discount_bp: line.discount_bp,
+                })
+                .collect(),
+        };
+        let loyalty = draft.loyalty_points.min(loyalty_balance).max(0);
+        match callback_runtime.block_on(callback_database.quote_invoice_with_supply(
+            &invoice,
+            loyalty,
+            &SupplyDetails {
+                place_of_supply: draft.place_of_supply_state.clone(),
+                ..SupplyDetails::default()
+            },
+        )) {
+            Ok(quote) => {
+                window.set_bill_customer(
+                    draft.customer_name.clone().unwrap_or_default().into(),
+                );
+                window.set_bill_mobile(
+                    draft.customer_phone.clone().unwrap_or_default().into(),
+                );
+                window.set_bill_address(
+                    draft.patient_address.clone().unwrap_or_default().into(),
+                );
+                window.set_bill_doctor(draft.doctor_name.clone().unwrap_or_default().into());
+                window.set_bill_registration(
+                    draft
+                        .prescriber_registration_number
+                        .clone()
+                        .unwrap_or_default()
+                        .into(),
+                );
+                window.set_bill_prescription(
+                    draft.prescription_number.clone().unwrap_or_default().into(),
+                );
+                window.set_bill_payment(payment_mode_to_index(payment_mode));
+                window.set_bill_place_of_supply(
+                    draft.place_of_supply_state.clone().unwrap_or_default().into(),
+                );
+                window.set_loyalty_redeem(
+                    if draft.loyalty_points > 0 {
+                        draft.loyalty_points.to_string().into()
+                    } else {
+                        "".into()
+                    },
+                );
+                apply_tender_fields(&window, &invoice.tenders);
+                *callback_bill.borrow_mut() = cart_lines;
+                apply_bill(&window, &callback_bill.borrow(), &quote);
+                window.set_bill_held(false);
+                let _ = callback_runtime
+                    .block_on(callback_database.delete_held_bill(&held_id, actor.as_deref()));
+                let _ = refresh_held_bills(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    actor.as_deref(),
+                );
+                window.set_error_message("".into());
+                window.set_status_message(
+                    format!("Held bill resumed. Check quantities and prices before saving.{note}")
+                        .into(),
+                );
+            }
+            Err(error) => window.set_error_message(
+                format!(
+                    "Could not resume this held bill (it was kept): {}",
+                    invoice_error_message(&error)
+                )
+                .into(),
+            ),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_delete_held_bill(move |id| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        match callback_runtime
+            .block_on(callback_database.delete_held_bill(id.as_str(), actor.as_deref()))
+        {
+            Ok(_) => {
+                if let Err(message) = refresh_held_bills(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    actor.as_deref(),
+                ) {
+                    window.set_error_message(message.into());
+                } else {
+                    window.set_status_message("Held bill deleted.".into());
+                }
+            }
+            Err(error) => window.set_error_message(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_load_promises(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        if let Err(message) = refresh_promises(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            actor.as_deref(),
+        ) {
+            window.set_error_message(message.into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_billing_customers = Rc::clone(&billing_customers);
+    let callback_user = Rc::clone(&session_user);
+    window.on_record_promise(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            window.set_promise_report("Billing permission is required.".into());
+            return;
+        }
+        let typed_name = window.get_promise_name().trim().to_owned();
+        let quantity = match parse_count(&window.get_promise_qty(), "Quantity") {
+            Ok(value) => value,
+            Err(message) => {
+                window.set_promise_report(message.into());
+                return;
+            }
+        };
+        let customer_name = {
+            let text = window.get_promise_customer().trim().to_owned();
+            if text.is_empty() {
+                optional_text(&window.get_bill_customer())
+            } else {
+                Some(text)
+            }
+        };
+        let customer_phone = {
+            let text = window.get_promise_phone().trim().to_owned();
+            if text.is_empty() {
+                optional_text(&window.get_bill_mobile())
+            } else {
+                Some(text)
+            }
+        };
+        let customer_id = usize::try_from(window.get_billing_customer_index())
+            .ok()
+            .and_then(|index| {
+                callback_billing_customers
+                    .borrow()
+                    .get(index)
+                    .map(|customer| customer.customer_id.clone())
+            });
+        let resolved = callback_runtime.block_on(callback_database.medicine_by_barcode(&typed_name));
+        let (medicine_id, medicine_name) = match resolved {
+            Ok(Some(medicine)) => (Some(medicine.id), medicine.name),
+            _ => (None, typed_name),
+        };
+        let draft = PromiseOrderDraft {
+            medicine_id,
+            medicine_name,
+            quantity,
+            customer_id,
+            customer_name,
+            customer_phone,
+            notes: None,
+        };
+        let actor = callback_user.borrow().clone();
+        match callback_runtime
+            .block_on(callback_database.create_promise_order(&draft, actor.as_deref()))
+        {
+            Ok(id) => {
+                let substitute = callback_runtime
+                    .block_on(callback_database.promise_orders(false, actor.as_deref()))
+                    .ok()
+                    .and_then(|records| {
+                        records
+                            .into_iter()
+                            .find(|record| record.id == id)
+                            .and_then(|record| record.substitute_name)
+                    });
+                window.set_promise_report(
+                    match substitute {
+                        Some(name) => format!(
+                            "Promise recorded. In-stock substitute: {name} — verify it with the pharmacist before offering it."
+                        ),
+                        None => {
+                            "Promise recorded. No substitute is in stock right now.".to_owned()
+                        }
+                    }
+                    .into(),
+                );
+                window.set_promise_name("".into());
+                window.set_promise_qty("1".into());
+                if let Err(message) = refresh_promises(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    actor.as_deref(),
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_promise_report(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_fulfil_promise(move |id| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        match callback_runtime.block_on(callback_database.fulfil_promise_order(
+            id.as_str(),
+            None,
+            actor.as_deref(),
+        )) {
+            Ok(_) => {
+                window.set_promise_report("Promise fulfilled.".into());
+                if let Err(message) = refresh_promises(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    actor.as_deref(),
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_promise_report(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_cancel_promise(move |id| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        match callback_runtime
+            .block_on(callback_database.cancel_promise_order(id.as_str(), actor.as_deref()))
+        {
+            Ok(_) => {
+                window.set_promise_report("Promise cancelled.".into());
+                if let Err(message) = refresh_promises(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    actor.as_deref(),
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => window.set_promise_report(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_bill = Rc::clone(&bill_lines);
+    let callback_last_invoice = Rc::clone(&last_invoice);
+    window.on_repeat_last_bill(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_bill() {
+            window.set_error_message("Billing permission is required.".into());
+            return;
+        }
+        if !callback_bill.borrow().is_empty() {
+            window.set_error_message(
+                "Hold or clear the current bill before repeating the last bill.".into(),
+            );
+            return;
+        }
+        let Some(completed) = callback_last_invoice.borrow().clone() else {
+            window.set_error_message("Complete a bill before repeating it.".into());
+            return;
+        };
+        let mut aggregated: Vec<CartLine> = Vec::new();
+        for line in &completed.lines {
+            let paid = line.units - line.free_units;
+            if paid <= 0 {
+                continue;
+            }
+            if let Some(existing) = aggregated
+                .iter_mut()
+                .find(|entry| entry.medicine_id == line.medicine_id)
+            {
+                let Some(total) = existing.units.checked_add(paid) else {
+                    window.set_error_message("Repeated quantity is too large.".into());
+                    return;
+                };
+                existing.units = total;
+            } else {
+                aggregated.push(CartLine {
+                    medicine_id: line.medicine_id.clone(),
+                    units: paid,
+                    discount_bp: line.discount_bp,
+                    schedule: String::new(),
+                });
+            }
+        }
+        if aggregated.is_empty() {
+            window.set_error_message("The last bill had only free items to repeat.".into());
+            return;
+        }
+        let medicines = match callback_runtime.block_on(callback_database.medicines()) {
+            Ok(medicines) => medicines,
+            Err(error) => {
+                window.set_error_message(invoice_error_message(&error).into());
+                return;
+            }
+        };
+        for line in &mut aggregated {
+            let Some(medicine) = medicines.iter().find(|item| item.id == line.medicine_id) else {
+                window.set_error_message(
+                    format!(
+                        "{} from the last bill is no longer active in this branch.",
+                        line.medicine_id
+                    )
+                    .into(),
+                );
+                return;
+            };
+            line.schedule.clone_from(&medicine.schedule_code);
+        }
+        let payment_mode =
+            PaymentMode::from_code(&completed.invoice.payment_mode_code).unwrap_or_default();
+        let invoice = InvoiceDraft {
+            tenders: completed
+                .invoice
+                .tenders
+                .iter()
+                .map(|tender| TenderDraft {
+                    mode: PaymentMode::from_code(&tender.mode_code).unwrap_or_default(),
+                    amount: tender.amount,
+                })
+                .collect(),
+            customer_id: None,
+            customer_name: completed.invoice.customer_name.clone(),
+            customer_phone: None,
+            patient_address: None,
+            doctor_name: completed.invoice.doctor_name.clone(),
+            prescriber_registration_number: None,
+            prescription_number: None,
+            payment_mode,
+            lines: aggregated
+                .iter()
+                .map(|line| SaleLineDraft {
+                    medicine_id: line.medicine_id.clone(),
+                    units: line.units,
+                    discount_bp: line.discount_bp,
+                })
+                .collect(),
+        };
+        match callback_runtime.block_on(
+            callback_database.quote_invoice_with_loyalty_and_place(&invoice, 0, None),
+        ) {
+            Ok(quote) => {
+                window.set_bill_customer(
+                    completed
+                        .invoice
+                        .customer_name
+                        .clone()
+                        .unwrap_or_default()
+                        .into(),
+                );
+                window.set_bill_doctor(
+                    completed
+                        .invoice
+                        .doctor_name
+                        .clone()
+                        .unwrap_or_default()
+                        .into(),
+                );
+                window.set_bill_payment(payment_mode_to_index(payment_mode));
+                apply_tender_fields(&window, &invoice.tenders);
+                *callback_bill.borrow_mut() = aggregated;
+                apply_bill(&window, &callback_bill.borrow(), &quote);
+                window.set_error_message("".into());
+                window.set_status_message(
+                    format!(
+                        "Repeated bill {} as a new bill. Check quantities and prices before saving.",
+                        completed.invoice.invoice_number
+                    )
+                    .into(),
+                );
+            }
+            Err(error) => window.set_error_message(
+                format!(
+                    "Could not repeat the last bill: {}",
+                    invoice_error_message(&error)
+                )
+                .into(),
+            ),
+        }
+    });
 
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
@@ -2166,6 +2870,63 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_last_invoice = Rc::clone(&last_invoice);
+    let callback_user = Rc::clone(&session_user);
+    window.on_share_last_bill(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(completed) = callback_last_invoice.borrow().clone() else {
+            window.set_status_message("".into());
+            window.set_error_message("Complete a bill before sharing it.".into());
+            return;
+        };
+        let Some(actor) = callback_user.borrow().clone() else {
+            window.set_error_message("Sign in again before sharing a bill.".into());
+            return;
+        };
+        match share_last_bill(&callback_database, &callback_runtime, &completed, &actor) {
+            Ok(()) => {
+                window.set_error_message("".into());
+                window.set_status_message(
+                    "Opening WhatsApp with the bill text. Pick the customer there and press send."
+                        .into(),
+                );
+            }
+            Err(message) => {
+                window.set_status_message("".into());
+                window.set_error_message(message.into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_customers = Rc::clone(&customers);
+    window.on_remind_customer(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let Some(customer) = usize::try_from(window.get_customer_selection())
+            .ok()
+            .and_then(|index| callback_customers.borrow().get(index).cloned())
+        else {
+            window.set_customer_notice("Select a customer first.".into());
+            return;
+        };
+        match remind_customer_whatsapp(&callback_database, &callback_runtime, &customer) {
+            Ok(()) => window.set_customer_notice(
+                "Opening WhatsApp with the payment reminder. Review it there and press send."
+                    .into(),
+            ),
+            Err(message) => window.set_customer_notice(message.into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
     let callback_register = Rc::clone(&register_state);
     window.on_print_register(move || {
         let Some(window) = weak_window.upgrade() else {
@@ -2451,6 +3212,90 @@ fn main() -> Result<()> {
             }
             Err(error) => {
                 window.set_status_message("".into());
+                window.set_error_message(purchasing_error_message(&error).into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_load_shortbook(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_purchase() {
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        if let Err(message) = refresh_shortbook(
+            &window,
+            &callback_database,
+            &callback_runtime,
+            actor.as_deref(),
+        ) {
+            window.set_error_message(message.into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_orders = Rc::clone(&purchase_orders);
+    let callback_user = Rc::clone(&session_user);
+    window.on_create_shortbook_orders(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_authenticated() || !window.get_can_purchase() {
+            window.set_error_message("Purchasing permission is required.".into());
+            return;
+        }
+        let actor = callback_user.borrow().clone();
+        match callback_runtime.block_on(callback_database.create_shortbook_orders(actor.as_deref()))
+        {
+            Ok(outcome) => {
+                let mut report = format!(
+                    "Created {} purchase order(s): {}.",
+                    outcome.created.len(),
+                    outcome
+                        .created
+                        .iter()
+                        .map(|order| format!("{} ({})", order.order_number, order.supplier_name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                if !outcome.skipped_no_supplier.is_empty() {
+                    report.push_str(&format!(
+                        " Needs a supplier first: {}.",
+                        outcome.skipped_no_supplier.join(", ")
+                    ));
+                }
+                if !outcome.failures.is_empty() {
+                    report.push_str(&format!(" Failed: {}.", outcome.failures.join("; ")));
+                }
+                window.set_shortbook_report(report.into());
+                window.set_error_message("".into());
+                if let Err(message) = refresh_purchase_orders(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    &callback_orders,
+                ) {
+                    window.set_error_message(message.into());
+                }
+                if let Err(message) = refresh_shortbook(
+                    &window,
+                    &callback_database,
+                    &callback_runtime,
+                    actor.as_deref(),
+                ) {
+                    window.set_error_message(message.into());
+                }
+            }
+            Err(error) => {
+                window.set_shortbook_report("".into());
                 window.set_error_message(purchasing_error_message(&error).into());
             }
         }
@@ -3180,6 +4025,7 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
     window.on_import_gstr2(move |from, to, path| {
         let Some(window) = weak_window.upgrade() else {
             return;
@@ -3198,8 +4044,15 @@ fn main() -> Result<()> {
                 return;
             }
         };
-        match reconcile_gstr2_file(&callback_database, &callback_runtime, from, to, &path) {
-            Ok((report, path)) => {
+        match reconcile_gstr2_file(
+            &callback_database,
+            &callback_runtime,
+            from,
+            to,
+            &path,
+            callback_user.borrow().as_deref(),
+        ) {
+            Ok((report, path, archived_new)) => {
                 window.set_gstr2_rows(ModelRc::new(VecModel::from(gstr2_rows(&report))));
                 window.set_gstr2_summary(gstr2_summary(&report).into());
                 window.set_gstr2_status(
@@ -3208,6 +4061,21 @@ fn main() -> Result<()> {
                         report.source,
                         report.rows.len(),
                         path.display()
+                    )
+                    .into(),
+                );
+                let archive_state = if archived_new {
+                    "archived as a new 2B snapshot"
+                } else {
+                    "already archived"
+                };
+                window.set_gstr2_status(
+                    format!(
+                        "{} | {} rows | {} | {}.",
+                        report.source,
+                        report.rows.len(),
+                        path.display(),
+                        archive_state
                     )
                     .into(),
                 );
@@ -3224,6 +4092,7 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
     window.on_export_gstr2(move |from, to, path| {
         let Some(window) = weak_window.upgrade() else {
             return;
@@ -3242,8 +4111,15 @@ fn main() -> Result<()> {
                 return;
             }
         };
-        match reconcile_gstr2_file(&callback_database, &callback_runtime, from, to, &path) {
-            Ok((report, _source_path)) => {
+        match reconcile_gstr2_file(
+            &callback_database,
+            &callback_runtime,
+            from,
+            to,
+            &path,
+            callback_user.borrow().as_deref(),
+        ) {
+            Ok((report, _source_path, _archived_new)) => {
                 let file_name = format!(
                     "gstr2-reconciliation-{}.csv",
                     safe_file_name(&report.period)
@@ -3259,6 +4135,183 @@ fn main() -> Result<()> {
                 }
             }
             Err(message) => window.set_gstr2_status(message.into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_load_gstr2_archived(move |from, to| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let (from, to, period) =
+            match resolve_gst_range(&callback_database, &callback_runtime, &from, &to) {
+                Ok(range) => range,
+                Err(message) => {
+                    window.set_gstr2_status(message.into());
+                    return;
+                }
+            };
+        match callback_runtime.block_on(callback_database.gstr2_archived_statement(&period)) {
+            Ok(Some(archived)) => match callback_runtime.block_on(
+                callback_database.gstr2_reconciliation(from, to, &archived.statement),
+            ) {
+                Ok(report) => {
+                    window.set_gstr2_rows(ModelRc::new(VecModel::from(gstr2_rows(&report))));
+                    window.set_gstr2_summary(gstr2_summary(&report).into());
+                    window.set_gstr2_status(
+                        format!(
+                            "{} | archived {} | {} rows reloaded from {} archived documents.",
+                            report.source,
+                            archived.meta.file_name,
+                            report.rows.len(),
+                            archived.meta.document_count
+                        )
+                        .into(),
+                    );
+                    window.set_error_message("".into());
+                }
+                Err(error) => window.set_gstr2_status(error.to_string().into()),
+            },
+            Ok(None) => {
+                window.set_gstr2_summary("".into());
+                window.set_gstr2_rows(ModelRc::new(VecModel::from(Vec::new())));
+                window.set_gstr2_status(
+                    format!(
+                        "No archived GSTR-2B statement for {period}. Import and reconcile a file first."
+                    )
+                    .into(),
+                );
+            }
+            Err(error) => window.set_gstr2_status(error.to_string().into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    window.on_load_itc_reversals(move |from, to| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let (_, _, period) =
+            match resolve_gst_range(&callback_database, &callback_runtime, &from, &to) {
+                Ok(range) => range,
+                Err(message) => {
+                    window.set_itc_status(message.into());
+                    return;
+                }
+            };
+        match refresh_itc_reversals(&window, &callback_database, &callback_runtime, &period) {
+            Ok(count) => window
+                .set_itc_status(format!("Loaded {count} ITC reversal(s) for {period}.").into()),
+            Err(message) => window.set_itc_status(message.into()),
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_add_itc_reversal(
+        move |from, to, supplier_gstin, invoice, reason_index, note, cgst, sgst, igst| {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+            let (_, _, period) =
+                match resolve_gst_range(&callback_database, &callback_runtime, &from, &to) {
+                    Ok(range) => range,
+                    Err(message) => {
+                        window.set_itc_status(message.into());
+                        return;
+                    }
+                };
+            let Some(reason) = usize::try_from(reason_index)
+                .ok()
+                .and_then(|index| ItcReversalReason::ALL.get(index).copied())
+            else {
+                window.set_itc_status("Choose a reversal reason.".into());
+                return;
+            };
+            let parse = |text: &str| {
+                if text.trim().is_empty() {
+                    Ok(Money::ZERO)
+                } else {
+                    Money::parse_rupees(text).map_err(|error| error.to_string())
+                }
+            };
+            let (cgst, sgst, igst) = match (parse(&cgst), parse(&sgst), parse(&igst)) {
+                (Ok(cgst), Ok(sgst), Ok(igst)) => (cgst, sgst, igst),
+                _ => {
+                    window.set_itc_status("Enter tax amounts as rupees, such as 120.50.".into());
+                    return;
+                }
+            };
+            let draft = ItcReversalDraft {
+                period: period.clone(),
+                supplier_gstin: optional_text(&supplier_gstin),
+                invoice_number: optional_text(&invoice),
+                document_label: invoice.trim().to_owned(),
+                reason,
+                note: optional_text(&note),
+                cgst,
+                sgst,
+                igst,
+            };
+            match callback_runtime.block_on(
+                callback_database.save_itc_reversal(&draft, callback_user.borrow().as_deref()),
+            ) {
+                Ok(_) => {
+                    match refresh_itc_reversals(
+                        &window,
+                        &callback_database,
+                        &callback_runtime,
+                        &period,
+                    ) {
+                        Ok(count) => window.set_itc_status(
+                            format!("ITC reversal added for {period} ({count} entries).").into(),
+                        ),
+                        Err(message) => window.set_itc_status(message.into()),
+                    }
+                }
+                Err(error) => window.set_itc_status(error.to_string().into()),
+            }
+        },
+    );
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
+    let callback_user = Rc::clone(&session_user);
+    window.on_delete_itc_reversal(move |from, to, id| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        let (_, _, period) =
+            match resolve_gst_range(&callback_database, &callback_runtime, &from, &to) {
+                Ok(range) => range,
+                Err(message) => {
+                    window.set_itc_status(message.into());
+                    return;
+                }
+            };
+        match callback_runtime
+            .block_on(callback_database.delete_itc_reversal(&id, callback_user.borrow().as_deref()))
+        {
+            Ok(deleted) => {
+                match refresh_itc_reversals(&window, &callback_database, &callback_runtime, &period)
+                {
+                    Ok(count) => {
+                        let state = if deleted { "removed" } else { "already gone" };
+                        window.set_itc_status(
+                            format!("ITC reversal {state} for {period} ({count} entries).").into(),
+                        );
+                    }
+                    Err(message) => window.set_itc_status(message.into()),
+                }
+            }
+            Err(error) => window.set_itc_status(error.to_string().into()),
         }
     });
 
@@ -3846,6 +4899,76 @@ fn main() -> Result<()> {
     let weak_window = window.as_weak();
     let callback_database = Arc::clone(&database);
     let callback_runtime = Arc::clone(&runtime);
+    let callback_branches = Rc::clone(&branches);
+    let callback_user = Rc::clone(&session_user);
+    window.on_export_trading(move |from, to, branch_index| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        window.set_report_busy(true);
+        window.set_report_error("".into());
+        let branch_id = usize::try_from(branch_index)
+            .ok()
+            .filter(|index| *index > 0)
+            .and_then(|index| {
+                callback_branches
+                    .borrow()
+                    .get(index - 1)
+                    .map(|branch| branch.id.clone())
+            });
+        let filter =
+            match report_filter(&callback_database, &callback_runtime, &from, &to, branch_id) {
+                Ok(filter) => filter,
+                Err(message) => {
+                    window.set_report_busy(false);
+                    window.set_report_error(message.clone().into());
+                    window.set_status_message("".into());
+                    window.set_error_message(message.into());
+                    return;
+                }
+            };
+        let actor = callback_user.borrow().clone();
+        match callback_runtime.block_on(callback_database.trading_report(&filter, actor.as_deref()))
+        {
+            Ok(report) => match write_and_open(
+                "exports",
+                &format!(
+                    "trading-report-{}-to-{}.csv",
+                    safe_file_name(&report.filter.from.to_iso()),
+                    safe_file_name(&report.filter.to.to_iso())
+                ),
+                &trading_report_csv(&report),
+            ) {
+                Ok(path) => {
+                    window.set_report_busy(false);
+                    window.set_error_message("".into());
+                    window.set_status_message(
+                        format!(
+                            "Trading report export saved to {} and opened.",
+                            path.display()
+                        )
+                        .into(),
+                    );
+                }
+                Err(message) => {
+                    window.set_report_busy(false);
+                    window.set_report_error(message.clone().into());
+                    window.set_error_message(message.into());
+                }
+            },
+            Err(error) => {
+                let message = report_error_message(&error);
+                window.set_report_busy(false);
+                window.set_report_error(message.clone().into());
+                window.set_status_message("".into());
+                window.set_error_message(message.into());
+            }
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let callback_database = Arc::clone(&database);
+    let callback_runtime = Arc::clone(&runtime);
     let callback_user = Rc::clone(&session_user);
     window.on_load_audit(move |actor, action, entity_type, entity_id, from, to| {
         let Some(window) = weak_window.upgrade() else {
@@ -4196,6 +5319,7 @@ fn main() -> Result<()> {
                     .map(|customer| customer.customer_id.clone())
             });
         let draft = InvoiceDraft {
+            tenders: Vec::new(),
             customer_id,
             customer_name: optional_text(&window.get_bill_customer()),
             customer_phone: optional_text(&window.get_bill_mobile()),
@@ -4213,12 +5337,10 @@ fn main() -> Result<()> {
                 })
                 .collect(),
         };
-        let place_of_supply = optional_text(&window.get_bill_place_of_supply());
-        match callback_runtime.block_on(callback_database.quote_invoice_with_loyalty_and_place(
-            &draft,
-            0,
-            place_of_supply.as_deref(),
-        )) {
+        let supply = supply_details_from_window(&window);
+        match callback_runtime
+            .block_on(callback_database.quote_invoice_with_supply(&draft, 0, &supply))
+        {
             Ok(quote) => {
                 apply_bill(&window, &cart, &quote);
                 window.set_error_message("".into());
@@ -5026,6 +6148,7 @@ fn main() -> Result<()> {
 
     let result = window.run();
     drop(clock_timer);
+    drop(portal_retry_timer);
     drop(mobile_worker);
     drop(remote_worker);
     drop(purchasing_worker);
@@ -6827,6 +7950,39 @@ fn refresh_purchase_orders(
     Ok(())
 }
 
+fn shortbook_view(item: &dzybills_storage::ShortbookItem) -> ShortbookView {
+    ShortbookView {
+        id: item.medicine_id.clone().into(),
+        name: item.name.clone().into(),
+        detail: format!(
+            "{} on hand · level {} · sold 30d {} · suggest {} · {}",
+            item.units_on_hand,
+            item.reorder_level_units,
+            item.sold_last_30d,
+            item.suggested_units,
+            item.last_supplier_name
+                .as_deref()
+                .unwrap_or("no supplier yet")
+        )
+        .into(),
+    }
+}
+
+fn refresh_shortbook(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    actor: Option<&str>,
+) -> Result<(), String> {
+    let items = runtime
+        .block_on(database.shortbook(actor))
+        .map_err(|error| purchasing_error_message(&error))?;
+    window.set_shortbook(ModelRc::new(VecModel::from(
+        items.iter().map(shortbook_view).collect::<Vec<_>>(),
+    )));
+    Ok(())
+}
+
 fn po_view(order: &PurchaseOrderRecord) -> PurchaseOrderView {
     let status = PurchaseOrderStatus::from_code(&order.status_code)
         .map_or("Open", PurchaseOrderStatus::label);
@@ -8082,6 +9238,87 @@ fn report_filter(
     })
 }
 
+fn margin_percent(bp: i64) -> String {
+    let sign = if bp < 0 { "-" } else { "" };
+    let abs = bp.unsigned_abs();
+    format!("{sign}{}.{:02}%", abs / 100, abs % 100)
+}
+
+fn trading_line_views(report: &dzybills_domain::TradingReport) -> Vec<TradingLineView> {
+    let mut lines = Vec::new();
+    for row in report
+        .by_branch
+        .iter()
+        .chain(std::iter::once(&report.consolidated))
+    {
+        let push = |lines: &mut Vec<TradingLineView>, label: String, value: String| {
+            lines.push(TradingLineView {
+                label: label.into(),
+                value: value.into(),
+            });
+        };
+        push(&mut lines, row.branch_name.clone(), String::new());
+        push(
+            &mut lines,
+            "Net sales (ex-GST)".to_owned(),
+            money_text(row.net_taxable),
+        );
+        push(
+            &mut lines,
+            "GST collected (net)".to_owned(),
+            money_text(row.net_gst),
+        );
+        push(
+            &mut lines,
+            "Net sales incl. GST".to_owned(),
+            money_text(row.net_total),
+        );
+        push(
+            &mut lines,
+            "COGS (net)".to_owned(),
+            money_text(row.net_cogs),
+        );
+        push(
+            &mut lines,
+            "Gross profit".to_owned(),
+            money_text(row.gross_profit),
+        );
+        push(
+            &mut lines,
+            "Gross margin".to_owned(),
+            margin_percent(row.gross_margin_bp),
+        );
+        push(
+            &mut lines,
+            "Purchases (ex-GST)".to_owned(),
+            money_text(row.purchases_taxable),
+        );
+        push(
+            &mut lines,
+            "Input tax".to_owned(),
+            money_text(row.purchases_tax),
+        );
+        push(
+            &mut lines,
+            "Expenses".to_owned(),
+            money_text(row.total_expenses),
+        );
+        for expense in &row.expenses {
+            push(
+                &mut lines,
+                format!("Expense · {}", expense.label),
+                money_text(expense.amount),
+            );
+        }
+        push(
+            &mut lines,
+            "Net profit".to_owned(),
+            money_text(row.net_profit),
+        );
+    }
+    lines
+}
+
 fn load_cross_report_view(
     window: &MainWindow,
     database: &Database,
@@ -8189,6 +9426,11 @@ fn load_cross_report_view(
         total: money_text(row.total).into(),
     }));
     window.set_report_gst_rows(ModelRc::new(VecModel::from(gst_rows)));
+
+    let trading = runtime
+        .block_on(database.trading_report(filter, actor_user_id))
+        .map_err(|error| report_error_message(&error))?;
+    window.set_trading_rows(ModelRc::new(VecModel::from(trading_line_views(&trading))));
     Ok(report)
 }
 
@@ -8461,6 +9703,14 @@ fn install_backup(
                     )
                     .into(),
                 );
+                if marker.evidence_files > 0 {
+                    let detail = format!(
+                        "{} | {} phone image(s)",
+                        window.get_backup_pending_detail(),
+                        marker.evidence_files
+                    );
+                    window.set_backup_pending_detail(detail.into());
+                }
             }
             None => {
                 window.set_backup_pending(false);
@@ -8505,6 +9755,23 @@ fn install_backup(
                 window.set_backup_error("".into());
                 window.set_backup_status("Recovery key imported for this Windows account.".into());
             }
+            Err(message) => window.set_backup_error(message.into()),
+        }
+    });
+
+    let weak = window.as_weak();
+    window.on_backup_browse(move || {
+        let Some(window) = weak.upgrade() else { return };
+        if !window.get_can_administer() {
+            window.set_backup_error("Administrator permission is required.".into());
+            return;
+        }
+        match backup::choose_restore_source() {
+            Ok(Some(path)) => {
+                window.set_backup_error("".into());
+                window.set_backup_input(path.into());
+            }
+            Ok(None) => {}
             Err(message) => window.set_backup_error(message.into()),
         }
     });
@@ -8602,6 +9869,14 @@ fn install_backup(
                     )
                     .into(),
                 );
+                if marker.evidence_files > 0 {
+                    let detail = format!(
+                        "{} | {} phone image(s)",
+                        window.get_backup_pending_detail(),
+                        marker.evidence_files
+                    );
+                    window.set_backup_pending_detail(detail.into());
+                }
                 window.set_backup_status(
                     "Backup validated and staged. Restart DzyBills to apply it.".into(),
                 );
@@ -8643,6 +9918,125 @@ fn install_backup(
             window.set_backup_error(message.into());
         }
     });
+}
+
+fn supply_details_from_window(window: &MainWindow) -> SupplyDetails {
+    let supply_type = usize::try_from(window.get_bill_supply_type())
+        .ok()
+        .and_then(|index| SupplyType::ALL.get(index).copied())
+        .unwrap_or_default();
+    SupplyDetails {
+        supply_type,
+        place_of_supply: optional_text(&window.get_bill_place_of_supply()),
+        ship_to_gstin: optional_text(&window.get_bill_ship_to_gstin()),
+        ship_to_name: optional_text(&window.get_bill_ship_to_name()),
+        ship_to_address: optional_text(&window.get_bill_ship_to_address()),
+    }
+}
+
+fn portal_retry_rows(records: &[PortalRetryRecord]) -> Vec<PortalRetryView> {
+    records
+        .iter()
+        .map(|record| PortalRetryView {
+            kind: record.kind.label().into(),
+            invoice: record.invoice_number.clone().into(),
+            attempts: record.attempts.to_string().into(),
+            next: format_portal_time(record.next_attempt_at).into(),
+            status: record.status.clone().into(),
+            error: record.last_error.clone().unwrap_or_default().into(),
+        })
+        .collect()
+}
+
+fn format_portal_time(timestamp: i64) -> String {
+    chrono::DateTime::from_timestamp(timestamp, 0)
+        .map(|utc| {
+            utc.with_timezone(&chrono::Local)
+                .format("%d %b %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|| timestamp.to_string())
+}
+
+fn install_portal_retries(
+    window: &MainWindow,
+    database: &Arc<Database>,
+    runtime: &Arc<Runtime>,
+    session_user: &Rc<RefCell<Option<String>>>,
+) -> slint::Timer {
+    let weak = window.as_weak();
+    let db = Arc::clone(database);
+    let rt = Arc::clone(runtime);
+    let user = Rc::clone(session_user);
+    window.on_load_portal_retries(move || {
+        let Some(window) = weak.upgrade() else { return };
+        match rt.block_on(db.portal_retry_queue(user.borrow().as_deref())) {
+            Ok(records) => {
+                window
+                    .set_portal_retries(ModelRc::new(VecModel::from(portal_retry_rows(&records))));
+                window.set_portal_retry_status(
+                    if records.is_empty() {
+                        "No failed portal submissions waiting.".to_owned()
+                    } else {
+                        format!("{} portal retry entry(ies) waiting.", records.len())
+                    }
+                    .into(),
+                );
+            }
+            Err(error) => window.set_portal_retry_status(error.to_string().into()),
+        }
+    });
+    let weak = window.as_weak();
+    let db = Arc::clone(database);
+    let rt = Arc::clone(runtime);
+    let user = Rc::clone(session_user);
+    window.on_retry_portal_now(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let Some(actor) = user.borrow().clone() else {
+            window.set_portal_retry_status(
+                "Sign in again before retrying portal submissions.".into(),
+            );
+            return;
+        };
+        match rt.block_on(db.retry_portal_operations_now(Some(&actor))) {
+            Ok(report) => {
+                let summary = format!(
+                    "Portal retries: attempted {} | submitted {} | failed {} | abandoned {}.",
+                    report.attempted, report.submitted, report.failed, report.abandoned
+                );
+                match rt.block_on(db.portal_retry_queue(Some(&actor))) {
+                    Ok(records) => {
+                        window.set_portal_retries(ModelRc::new(VecModel::from(portal_retry_rows(
+                            &records,
+                        ))));
+                        window.set_portal_retry_status(summary.into());
+                    }
+                    Err(error) => window.set_portal_retry_status(error.to_string().into()),
+                }
+            }
+            Err(error) => window.set_portal_retry_status(error.to_string().into()),
+        }
+    });
+    let weak = window.as_weak();
+    let db = Arc::clone(database);
+    let rt = Arc::clone(runtime);
+    let user = Rc::clone(session_user);
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_secs(300),
+        move || {
+            let Some(_window) = weak.upgrade() else {
+                return;
+            };
+            let actor = user.borrow().clone();
+            if actor.is_none() {
+                return;
+            }
+            let _ = rt.block_on(db.retry_due_portal_operations(actor.as_deref()));
+        },
+    );
+    timer
 }
 
 fn install_print_settings(
@@ -9031,47 +10425,7 @@ fn print_receipt(
     if matches!(trigger, ReceiptTrigger::AfterSave) && !settings.auto_print {
         return Ok(None);
     }
-    let installation = runtime
-        .block_on(database.installation())
-        .map_err(|error| invoice_error_message(&error))?
-        .ok_or_else(|| "The pharmacy setup is missing.".to_owned())?;
-    let date = runtime
-        .block_on(database.business_date())
-        .map_err(|error| ledger_error_message(&error))?;
-    let receipt = Receipt {
-        pharmacy_name: installation.pharmacy_name,
-        address: installation.address,
-        gstin: installation.gstin,
-        invoice_number: completed.invoice.invoice_number.clone(),
-        date: date.to_iso(),
-        customer: completed.invoice.customer_name.clone(),
-        doctor: completed.invoice.doctor_name.clone(),
-        payment_mode: PaymentMode::from_code(&completed.invoice.payment_mode_code)
-            .map_or("Cash", PaymentMode::label)
-            .to_owned(),
-        taxable: completed.invoice.taxable,
-        cgst: completed.invoice.cgst,
-        sgst: completed.invoice.sgst,
-        igst: completed.invoice.igst,
-        round_off: completed.invoice.round_off,
-        loyalty_discount: completed.invoice.loyalty_discount,
-        loyalty_points_redeemed: completed.invoice.loyalty_points_redeemed,
-        loyalty_points_earned: completed.invoice.loyalty_points_earned,
-        total: completed.invoice.total,
-        lines: completed
-            .lines
-            .iter()
-            .map(|line| ReceiptLine {
-                name: line.medicine_name.clone(),
-                batch_number: line.batch_number.clone(),
-                expiry: line.expiry.clone(),
-                units: line.units,
-                free_units: line.free_units,
-                unit_price: line.unit_price,
-                total: line.total,
-            })
-            .collect(),
-    };
+    let receipt = completed_receipt(database, runtime, completed)?;
     if matches!(settings.media, PrintMedia::A4 | PrintMedia::A3) {
         let file_name = format!("{}.html", safe_file_name(&completed.invoice.invoice_number));
         let path = write_and_open(
@@ -9120,6 +10474,111 @@ fn print_receipt(
         delivery: ReceiptDelivery::TextFile(path),
         copies: settings.copies,
     }))
+}
+
+fn completed_receipt(
+    database: &Database,
+    runtime: &Runtime,
+    completed: &CompletedInvoice,
+) -> Result<Receipt, String> {
+    let installation = runtime
+        .block_on(database.installation())
+        .map_err(|error| invoice_error_message(&error))?
+        .ok_or_else(|| "The pharmacy setup is missing.".to_owned())?;
+    let date = runtime
+        .block_on(database.business_date())
+        .map_err(|error| ledger_error_message(&error))?;
+    Ok(Receipt {
+        tenders: completed
+            .invoice
+            .tenders
+            .iter()
+            .map(|tender| dzybills_domain::ReceiptTender {
+                label: PaymentMode::from_code(&tender.mode_code)
+                    .map_or("Cash", PaymentMode::label)
+                    .to_owned(),
+                amount: tender.amount,
+            })
+            .collect(),
+        pharmacy_name: installation.pharmacy_name,
+        address: installation.address,
+        gstin: installation.gstin,
+        invoice_number: completed.invoice.invoice_number.clone(),
+        date: date.to_iso(),
+        customer: completed.invoice.customer_name.clone(),
+        doctor: completed.invoice.doctor_name.clone(),
+        payment_mode: PaymentMode::from_code(&completed.invoice.payment_mode_code)
+            .map_or("Cash", PaymentMode::label)
+            .to_owned(),
+        taxable: completed.invoice.taxable,
+        cgst: completed.invoice.cgst,
+        sgst: completed.invoice.sgst,
+        igst: completed.invoice.igst,
+        round_off: completed.invoice.round_off,
+        loyalty_discount: completed.invoice.loyalty_discount,
+        loyalty_points_redeemed: completed.invoice.loyalty_points_redeemed,
+        loyalty_points_earned: completed.invoice.loyalty_points_earned,
+        total: completed.invoice.total,
+        lines: completed
+            .lines
+            .iter()
+            .map(|line| ReceiptLine {
+                name: line.medicine_name.clone(),
+                batch_number: line.batch_number.clone(),
+                expiry: line.expiry.clone(),
+                units: line.units,
+                free_units: line.free_units,
+                unit_price: line.unit_price,
+                total: line.total,
+            })
+            .collect(),
+    })
+}
+
+fn share_last_bill(
+    database: &Database,
+    runtime: &Runtime,
+    completed: &CompletedInvoice,
+    actor: &str,
+) -> Result<(), String> {
+    let settings = runtime
+        .block_on(database.print_settings(Some(actor)))
+        .map_err(|error| {
+            format!("Could not load receipt settings (Reports permission required): {error}")
+        })?;
+    let receipt = completed_receipt(database, runtime, completed)?;
+    let text = render_receipt_with_options(&receipt, &settings);
+    open_url(&whatsapp_share_url(None, &text))
+}
+
+fn remind_customer_whatsapp(
+    database: &Database,
+    runtime: &Runtime,
+    customer: &CustomerOutstanding,
+) -> Result<(), String> {
+    if customer.outstanding.paise() <= 0 {
+        return Err("This customer has no outstanding balance to remind about.".to_owned());
+    }
+    let installation = runtime
+        .block_on(database.installation())
+        .map_err(|error| invoice_error_message(&error))?
+        .ok_or_else(|| "The pharmacy setup is missing.".to_owned())?;
+    let text = payment_reminder_text(
+        &installation.pharmacy_name,
+        &customer.name,
+        customer.outstanding,
+    );
+    let phone = (!customer.phone.trim().is_empty()).then_some(customer.phone.as_str());
+    open_url(&whatsapp_share_url(phone, &text))
+}
+
+fn open_url(url: &str) -> Result<(), String> {
+    std::process::Command::new("cmd")
+        .args(["/C", "start", ""])
+        .arg(url)
+        .spawn()
+        .map_err(|error| format!("Could not open the WhatsApp link: {error}"))?;
+    Ok(())
 }
 
 fn print_register_sheet(
@@ -9173,7 +10632,8 @@ fn reconcile_gstr2_file(
     from: BusinessDate,
     to: BusinessDate,
     path: &str,
-) -> Result<(Gstr2Reconciliation, PathBuf), String> {
+    actor: Option<&str>,
+) -> Result<(Gstr2Reconciliation, PathBuf, bool), String> {
     let path = gstr2_path(path)?;
     let text = std::fs::read_to_string(&path).map_err(|error| {
         format!(
@@ -9185,7 +10645,92 @@ fn reconcile_gstr2_file(
     let report = runtime
         .block_on(database.gstr2_reconciliation(from, to, &statement))
         .map_err(|error| error.to_string())?;
-    Ok((report, path))
+    let fingerprint = gstr2_fingerprint(&text);
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("gstr2b.json");
+    let archive = runtime
+        .block_on(database.archive_gstr2_statement(
+            &report.period,
+            &statement,
+            file_name,
+            &fingerprint,
+            actor,
+        ))
+        .map_err(|error| error.to_string())?;
+    Ok((report, path, archive.created))
+}
+
+fn resolve_gst_range(
+    database: &Database,
+    runtime: &Runtime,
+    from: &str,
+    to: &str,
+) -> Result<(BusinessDate, BusinessDate, String), String> {
+    let from = resolve_date(database, runtime, from)?;
+    let to = resolve_date(database, runtime, to)?;
+    if gst_period(from) != gst_period(to) {
+        return Err("Select dates inside one GST return month.".to_owned());
+    }
+    Ok((from, to, gst_period(from)))
+}
+
+fn refresh_itc_reversals(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    period: &str,
+) -> Result<usize, String> {
+    let records = runtime
+        .block_on(database.itc_reversals(period))
+        .map_err(|error| error.to_string())?;
+    let totals = runtime
+        .block_on(database.itc_reversal_totals(period))
+        .map_err(|error| error.to_string())?;
+    window.set_itc_reversals(ModelRc::new(VecModel::from(itc_reversal_rows(&records))));
+    window.set_itc_summary(
+        format!(
+            "ITC reversed for {period}: CGST {} | SGST {} | IGST {} ({} entries)",
+            money_text(totals.cgst),
+            money_text(totals.sgst),
+            money_text(totals.igst),
+            totals.count
+        )
+        .into(),
+    );
+    Ok(records.len())
+}
+
+fn itc_reversal_rows(records: &[ItcReversalRecord]) -> Vec<ItcReversalView> {
+    records
+        .iter()
+        .map(|record| ItcReversalView {
+            id: record.id.clone().into(),
+            label: record.document_label.clone().into(),
+            reason: record.reason.label().into(),
+            note: record.note.clone().unwrap_or_default().into(),
+            cgst: rupee_input(record.cgst).into(),
+            sgst: rupee_input(record.sgst).into(),
+            igst: rupee_input(record.igst).into(),
+        })
+        .collect()
+}
+
+fn rupee_input(amount: Money) -> String {
+    amount.to_string()
+}
+
+fn gstr2_row_suggestable(row: &Gstr2ReconcileRow) -> bool {
+    row.itc_blocked()
+        && matches!(
+            row.kind,
+            dzybills_domain::Gstr2DocumentKind::Invoice
+                | dzybills_domain::Gstr2DocumentKind::Amendment
+        )
+        && (row.portal_cgst.paise() > 0
+            || row.portal_sgst.paise() > 0
+            || row.portal_igst.paise() > 0)
 }
 
 fn gstr2_path(input: &str) -> Result<PathBuf, String> {
@@ -9250,6 +10795,11 @@ fn gstr2_rows(report: &Gstr2Reconciliation) -> Vec<Gstr2RowView> {
             portal: money_text(row.portal_total).into(),
             difference: money_text(row.difference()).into(),
             note: row.note.clone().into(),
+            gstin: row.supplier_gstin.clone().into(),
+            reverse: gstr2_row_suggestable(row).into(),
+            cgst: rupee_input(row.portal_cgst).into(),
+            sgst: rupee_input(row.portal_sgst).into(),
+            igst: rupee_input(row.portal_igst).into(),
         })
         .collect()
 }
@@ -9386,6 +10936,7 @@ fn medicine_choice(record: &MedicineRecord) -> String {
 
 fn cart_draft(cart: &[CartLine], customer_id: Option<&str>) -> InvoiceDraft {
     InvoiceDraft {
+        tenders: Vec::new(),
         customer_id: customer_id.map(str::to_owned),
         customer_name: None,
         customer_phone: None,
@@ -9550,7 +11101,17 @@ fn clear_bill_display(window: &MainWindow) {
     window.set_bill_registration("".into());
     window.set_bill_prescription("".into());
     window.set_bill_payment(0);
+    window.set_bill_split(false);
+    window.set_bill_tender_cash("".into());
+    window.set_bill_tender_upi("".into());
+    window.set_bill_tender_card("".into());
+    window.set_bill_tender_credit("".into());
+    window.set_bill_tender_remaining("".into());
     window.set_bill_place_of_supply("".into());
+    window.set_bill_supply_type(0);
+    window.set_bill_ship_to_gstin("".into());
+    window.set_bill_ship_to_name("".into());
+    window.set_bill_ship_to_address("".into());
     window.set_bill_subtotal_paise(0);
     window.set_bill_loyalty("₹0.00".into());
     window.set_loyalty_balance("—".into());
@@ -9625,6 +11186,217 @@ fn payment_mode_from_index(index: i32) -> PaymentMode {
         3 => PaymentMode::Credit,
         _ => PaymentMode::Cash,
     }
+}
+
+fn payment_mode_to_index(mode: PaymentMode) -> i32 {
+    match mode {
+        PaymentMode::Cash => 0,
+        PaymentMode::Upi => 1,
+        PaymentMode::Card => 2,
+        PaymentMode::Credit => 3,
+    }
+}
+
+fn tender_fields(window: &MainWindow) -> Result<Vec<TenderDraft>, String> {
+    if !window.get_bill_split() {
+        return Ok(Vec::new());
+    }
+    let mut tenders = Vec::new();
+    for (mode, text) in [
+        (PaymentMode::Cash, window.get_bill_tender_cash()),
+        (PaymentMode::Upi, window.get_bill_tender_upi()),
+        (PaymentMode::Card, window.get_bill_tender_card()),
+        (PaymentMode::Credit, window.get_bill_tender_credit()),
+    ] {
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let amount = Money::parse_rupees(text)
+            .map_err(|_| format!("{} amount must be rupees.", mode.label()))?;
+        if amount.paise() <= 0 {
+            return Err(format!(
+                "{} amount must be greater than zero.",
+                mode.label()
+            ));
+        }
+        tenders.push(TenderDraft { mode, amount });
+    }
+    Ok(tenders)
+}
+
+fn apply_tender_fields(window: &MainWindow, tenders: &[TenderDraft]) {
+    window.set_bill_split(!tenders.is_empty());
+    window.set_bill_tender_cash("".into());
+    window.set_bill_tender_upi("".into());
+    window.set_bill_tender_card("".into());
+    window.set_bill_tender_credit("".into());
+    for tender in tenders {
+        let text = tender.amount.to_string();
+        match tender.mode {
+            PaymentMode::Cash => window.set_bill_tender_cash(text.into()),
+            PaymentMode::Upi => window.set_bill_tender_upi(text.into()),
+            PaymentMode::Card => window.set_bill_tender_card(text.into()),
+            PaymentMode::Credit => window.set_bill_tender_credit(text.into()),
+        }
+    }
+    window.set_bill_tender_remaining("".into());
+}
+
+fn update_tender_remaining(window: &MainWindow) {
+    if !window.get_bill_split() {
+        window.set_bill_tender_remaining("".into());
+        return;
+    }
+    let payable = match Money::parse_rupees(window.get_bill_total().trim().trim_start_matches('₹'))
+    {
+        Ok(amount) => amount,
+        Err(_) => {
+            window.set_bill_tender_remaining("Check tender amounts.".into());
+            return;
+        }
+    };
+    let tenders = match tender_fields(window) {
+        Ok(tenders) => tenders,
+        Err(message) => {
+            window.set_bill_tender_remaining(message.into());
+            return;
+        }
+    };
+    let total: i64 = tenders.iter().map(|tender| tender.amount.paise()).sum();
+    let remaining = payable.paise() - total;
+    window.set_bill_tender_remaining(
+        if remaining == 0 {
+            "Tenders match the bill total.".to_owned()
+        } else if remaining > 0 {
+            format!("Still to pay {}", money_text(Money::from_paise(remaining)))
+        } else {
+            format!("Over by {}", money_text(Money::from_paise(remaining.abs())))
+        }
+        .into(),
+    );
+}
+
+fn promise_view(record: &dzybills_storage::PromiseOrderRecord) -> PromiseView {
+    PromiseView {
+        id: record.id.clone().into(),
+        name: record.medicine_name.clone().into(),
+        detail: format!(
+            "{} unit(s) · {} · {}",
+            record.quantity,
+            record.customer_name.as_deref().unwrap_or("Walk-in"),
+            match &record.substitute_name {
+                Some(name) => format!("substitute {name}"),
+                None => "no substitute".to_owned(),
+            }
+        )
+        .into(),
+    }
+}
+
+fn refresh_promises(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    actor: Option<&str>,
+) -> Result<(), String> {
+    let records = runtime
+        .block_on(database.promise_orders(false, actor))
+        .map_err(|error| error.to_string())?;
+    window.set_promises(ModelRc::new(VecModel::from(
+        records.iter().map(promise_view).collect::<Vec<_>>(),
+    )));
+    Ok(())
+}
+
+fn held_bill_view(record: &HeldBillRecord) -> HeldBillView {
+    HeldBillView {
+        id: record.id.clone().into(),
+        name: record.label.clone().into(),
+        detail: format!(
+            "{} item(s) · {} · {}",
+            record.draft.lines.len(),
+            record.draft.customer_name.as_deref().unwrap_or("Walk-in"),
+            record
+                .draft
+                .payment_mode()
+                .map_or("Cash", PaymentMode::label)
+        )
+        .into(),
+    }
+}
+
+fn refresh_held_bills(
+    window: &MainWindow,
+    database: &Database,
+    runtime: &Runtime,
+    actor: Option<&str>,
+) -> Result<(), String> {
+    let bills = runtime
+        .block_on(database.held_bills(actor))
+        .map_err(|error| error.to_string())?;
+    window.set_held_bills(ModelRc::new(VecModel::from(
+        bills.iter().map(held_bill_view).collect::<Vec<_>>(),
+    )));
+    Ok(())
+}
+
+fn held_draft_snapshot(
+    window: &MainWindow,
+    cart: &[CartLine],
+    billing_customers: &[CustomerOutstanding],
+    billing_doctors: &[DoctorRecord],
+) -> Result<HeldBillDraft, String> {
+    let customer_id = usize::try_from(window.get_billing_customer_index())
+        .ok()
+        .and_then(|index| billing_customers.get(index))
+        .map(|customer| customer.customer_id.clone());
+    let doctor_id = usize::try_from(window.get_billing_doctor_index())
+        .ok()
+        .filter(|index| *index > 0)
+        .and_then(|index| billing_doctors.get(index - 1))
+        .map(|doctor| doctor.id.clone());
+    let loyalty_text = window.get_loyalty_redeem();
+    let loyalty_points = if loyalty_text.trim().is_empty() {
+        0
+    } else {
+        loyalty_text
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|points| *points >= 0)
+            .ok_or_else(|| "Loyalty points must be a whole number.".to_owned())?
+    };
+    Ok(HeldBillDraft {
+        customer_id,
+        customer_name: optional_text(&window.get_bill_customer()),
+        customer_phone: optional_text(&window.get_bill_mobile()),
+        patient_address: optional_text(&window.get_bill_address()),
+        doctor_id,
+        doctor_name: optional_text(&window.get_bill_doctor()),
+        prescriber_registration_number: optional_text(&window.get_bill_registration()),
+        prescription_number: optional_text(&window.get_bill_prescription()),
+        place_of_supply_state: optional_text(&window.get_bill_place_of_supply()),
+        payment_mode_code: payment_mode_from_index(window.get_bill_payment())
+            .code()
+            .to_owned(),
+        loyalty_points,
+        tenders: tender_fields(window)?
+            .iter()
+            .map(|tender| HeldBillTender {
+                mode_code: tender.mode.code().to_owned(),
+                amount_paise: tender.amount.paise(),
+            })
+            .collect(),
+        lines: cart
+            .iter()
+            .map(|line| HeldBillLineDraft {
+                medicine_id: line.medicine_id.clone(),
+                units: line.units,
+                discount_bp: line.discount_bp,
+            })
+            .collect(),
+    })
 }
 
 fn schedule_from_index(index: i32) -> DrugSchedule {
@@ -9709,6 +11481,11 @@ fn invoice_error_message(error: &StorageError) -> String {
             "Credit limit exceeded: outstanding {} plus this bill is over the {} limit.",
             money_text(Money::from_paise(*outstanding)),
             money_text(Money::from_paise(*limit))
+        ),
+        StorageError::TenderMismatch { expected, actual } => format!(
+            "Payments total {} but the bill payable is {}. Adjust the tender amounts.",
+            money_text(Money::from_paise(*actual)),
+            money_text(Money::from_paise(*expected))
         ),
         StorageError::MinimumOrderNotMet { minimum, actual } => format!(
             "Wholesale minimum is {}; this bill is {} before loyalty.",

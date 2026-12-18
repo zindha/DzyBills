@@ -1,0 +1,132 @@
+﻿ControlType.Text | DzyBills | 70,51,126,27
+ControlType.Text | Pharmacy workspace | 70,79,126,17
+ControlType.Text | Counter | 20,103,184,28
+ControlType.Button | Home | 20,133,184,36
+ControlType.Text | Home | 62,133,132,36
+ControlType.Button | Billing | 20,171,184,36
+ControlType.Text | Billing | 62,171,132,36
+ControlType.Button | Inventory | 20,209,184,36
+ControlType.Text | Inventory | 62,209,132,36
+ControlType.Button | Transfers | 20,247,184,36
+ControlType.Text | Transfers | 62,247,132,36
+ControlType.Button | Purchasing | 20,285,184,36
+ControlType.Text | Purchasing | 62,285,132,36
+ControlType.Text | Records | 20,323,184,28
+ControlType.Button | Prescriptions | 20,353,184,36
+ControlType.Text | Prescriptions | 62,353,132,36
+ControlType.Button | Ledger | 20,391,184,36
+ControlType.Text | Ledger | 62,391,132,36
+ControlType.Button | Returns | 20,429,184,36
+ControlType.Text | Returns | 62,429,132,36
+ControlType.Button | GST | 20,467,184,36
+ControlType.Text | GST | 62,467,132,36
+ControlType.Button | Reports | 20,505,184,36
+ControlType.Text | Reports | 62,505,132,36
+ControlType.Text | Admin | 20,543,184,28
+ControlType.Button | Masters | 20,573,184,36
+ControlType.Text | Masters | 62,573,132,36
+ControlType.Button | Audit | 20,611,184,36
+ControlType.Text | Audit | 62,611,132,36
+ControlType.Button | Print settings | 20,649,184,36
+ControlType.Text | Print settings | 62,649,132,36
+ControlType.Button | Backup | 20,687,184,36
+ControlType.Text | Backup | 62,687,132,36
+ControlType.Button | Sync | 20,725,184,36
+ControlType.Text | Sync | 62,725,132,36
+ControlType.Button | Mobile | 20,763,184,36
+ControlType.Text | Mobile | 62,763,132,36
+ControlType.Button | About | 20,801,184,36
+ControlType.Text | About | 62,801,132,36
+ControlType.Text | Local workspace | 36,848,164,22
+ControlType.Text | Billing | 236,37,418,23
+ControlType.Text | Counter sale | 236,61,418,20
+ControlType.Text | Main pharmacy · POS 01 | 666,37,141,44
+ControlType.Text | 2026-12-11 | 819,37,67,44
+ControlType.Button | EN | 898,37,34,44
+ControlType.Text | EN | 906,49,18,19
+ControlType.Button | தமிழ் | 934,37,62,44
+ControlType.Text | தமிழ் | 944,49,42,19
+ControlType.Text | Verification operator | 1050,37,118,44
+ControlType.Text | Customer & prescription | 248,119,617,20
+ControlType.Text | Bill no. · On save | 875,119,95,20
+ControlType.Text | General sale · Rx optional | 986,120,150,17
+ControlType.Text | Customer | 248,145,60,32
+ControlType.Edit |  | 316,145,478,32
+ControlType.Text | Mobile | 802,145,44,32
+ControlType.Edit |  | 854,145,184,32
+ControlType.Text | Retail account | 1052,146,84,17
+ControlType.Text | Doctor | 248,183,64,32
+ControlType.Edit |  | 320,183,217,32
+ControlType.Text | Reg. No. | 545,183,53,32
+ControlType.Edit |  | 606,183,239,32
+ControlType.Text | Rx No. | 854,183,41,32
+ControlType.Edit |  | 903,183,238,32
+ControlType.Text | Address | 248,221,64,32
+ControlType.Edit |  | 320,221,822,32
+ControlType.Text | Referral | 248,259,64,32
+ControlType.ComboBox |  | 320,259,555,32
+ControlType.Text | No referral doctor | 331,259,513,32
+ControlType.Text | Doctor master commission applies to this bill | 883,259,259,32
+ControlType.Text | Place of supply | 248,297,96,32
+ControlType.Edit |  | 352,297,96,32
+ControlType.Text | Blank = customer GSTIN state, else Tamil Nadu; a different state charges IGST | 456,297,686,32
+ControlType.Text | Add medicines | 248,343,548,26
+ControlType.Text | Name / barcode | 802,343,94,26
+ControlType.Edit |  | 274,377,344,32
+ControlType.Text | Qty | 626,377,23,32
+ControlType.ComboBox |  | 657,377,82,32
+ControlType.Text | Units | 668,377,40,32
+ControlType.Edit |  | 747,377,52,32
+ControlType.Button | Add · Enter | 807,377,89,32
+ControlType.Text | Add · Enter | 817,383,69,19
+ControlType.Text | Bill items | 248,445,603,32
+ControlType.Text | 0 lines | 859,445,37,32
+ControlType.Text | # | 247,481,16,30
+ControlType.Text | Medicine | 269,481,130,30
+ControlType.Text | Sch | 405,481,40,30
+ControlType.Text | Batch | 451,481,54,30
+ControlType.Text | Exp | 511,481,36,30
+ControlType.Text | Qty | 553,481,28,30
+ControlType.Text | Pur ₹ | 587,481,43,30
+ControlType.Text | Sale ₹ | 636,481,43,30
+ControlType.Text | MRP ₹ | 685,481,43,30
+ControlType.Text | Disc % | 734,481,50,30
+ControlType.Text | Disc ₹ | 790,481,43,30
+ControlType.Text | Amount ₹ | 839,481,58,30
+ControlType.Text | Your bill is empty.
+Search a medicine or scan a barcode, then press Enter. | 260,511,624,120
+ControlType.Text | Payment | 932,343,210,27
+ControlType.Text | Gross · incl. GST | 932,376,163,20
+ControlType.Text | ₹0.00 | 1103,376,39,20
+ControlType.Text | Discount | 932,396,163,20
+ControlType.Text | ₹0.00 | 1103,396,39,20
+ControlType.Text | Loyalty | 932,416,163,20
+ControlType.Text | ₹0.00 | 1103,416,39,20
+ControlType.Text | Taxable value | 932,436,163,20
+ControlType.Text | ₹0.00 | 1103,436,39,20
+ControlType.Text | CGST | 932,456,163,20
+ControlType.Text | ₹0.00 | 1103,456,39,20
+ControlType.Text | SGST | 932,476,163,20
+ControlType.Text | ₹0.00 | 1103,476,39,20
+ControlType.Text | IGST | 932,496,163,20
+ControlType.Text | ₹0.00 | 1103,496,39,20
+ControlType.Text | Round-off | 932,516,163,20
+ControlType.Text | ₹0.00 | 1103,516,39,20
+ControlType.Text | Net payable | 942,552,190,17
+ControlType.Text | ₹0.00 | 942,571,190,30
+ControlType.Button | Cash | 935,617,50,30
+ControlType.Text | Cash | 944,622,31,19
+ControlType.Button | UPI | 987,617,41,30
+ControlType.Text | UPI | 997,622,22,19
+ControlType.Button | Card | 1031,617,48,30
+ControlType.Text | Card | 1040,622,29,19
+ControlType.Button | Credit | 1081,617,57,30
+ControlType.Text | Credit | 1091,622,38,19
+ControlType.Text | Customer · points · required for Credit | 932,656,210,17
+ControlType.Edit |  | 932,677,210,32
+ControlType.ComboBox |  | 932,713,210,32
+ControlType.Text |  | 943,713,168,32
+ControlType.Edit |  | 932,751,210,32
+ControlType.Text | Enter cash received to calculate change. | 932,787,210,26
+ControlType.Text | Success · Welcome back, Verification operator. | 236,821,807,22
+ControlType.Text | Catalogue loading… | 1053,821,115,22

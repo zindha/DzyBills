@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use dzybills_domain::{
-    BusinessDate, InventoryError, MedicineDraft, Money, StockAuditDraft, StockLot,
+    BusinessDate, InventoryError, MedicineDraft, Money, Permission, StockAuditDraft, StockLot,
     StockMovementKind, StockReceipt, allocate_fefo, validate_medicine_location,
 };
 use sqlx::{Row, Sqlite, sqlite::SqliteRow};
@@ -81,6 +81,44 @@ pub struct MrpHistoryRecord {
     pub reference: Option<String>,
     /// The observation timestamp in Unix seconds.
     pub created_at: i64,
+}
+
+/// The outcome of assigning a scanned barcode to a medicine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BarcodeRegistration {
+    /// The medicine the barcode now resolves to.
+    pub medicine_id: String,
+    /// The registered barcode, trimmed with leading zeros kept.
+    pub barcode: String,
+    /// Whether the barcode was already assigned to this medicine.
+    pub already_registered: bool,
+}
+
+/// One on-hand batch found by its printed batch number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchCandidate {
+    /// The medicine identity.
+    pub medicine_id: String,
+    /// The brand or label name.
+    pub medicine_name: String,
+    /// The generic or salt name.
+    pub generic_name: Option<String>,
+    /// The manufacturer shown on the pack.
+    pub manufacturer: Option<String>,
+    /// The manufacturer's batch number.
+    pub batch_number: String,
+    /// The batch expiry in `YYYY-MM-DD` form.
+    pub expiry_date: String,
+    /// Units on hand in this batch.
+    pub units_on_hand: i64,
+    /// The batch MRP per dispensing unit.
+    pub mrp_per_unit: Money,
+    /// The medicine's registered barcodes.
+    pub barcodes: Vec<String>,
+    /// Units in one strip.
+    pub units_per_strip: i64,
+    /// Strips in one full box.
+    pub strips_per_box: i64,
 }
 
 /// The batch that received a stock delivery.
@@ -238,6 +276,25 @@ impl Database {
             now,
         )
         .await?;
+        let payload = medicine_sync_payload(
+            &medicine_id,
+            draft,
+            rack,
+            bin,
+            ptr_per_unit,
+            &draft_barcodes(draft),
+            now,
+        );
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "medicine",
+            &medicine_id,
+            "create",
+            &payload,
+            now,
+        )
+        .await?;
         transaction.commit().await?;
 
         Ok(medicine_id)
@@ -261,7 +318,28 @@ impl Database {
         let now = current_timestamp()?;
         let mut transaction = self.pool.begin().await?;
         for draft in drafts {
-            insert_medicine_row(&mut transaction, &context, draft, None, None, None, now).await?;
+            let medicine_id =
+                insert_medicine_row(&mut transaction, &context, draft, None, None, None, now)
+                    .await?;
+            let payload = medicine_sync_payload(
+                &medicine_id,
+                draft,
+                None,
+                None,
+                None,
+                &draft_barcodes(draft),
+                now,
+            );
+            super::sync::enqueue_sync_event(
+                &mut transaction,
+                &context,
+                "medicine",
+                &medicine_id,
+                "create",
+                &payload,
+                now,
+            )
+            .await?;
         }
         record_audit(
             &mut *transaction,
@@ -394,6 +472,151 @@ impl Database {
         Ok(Some(medicine_record(&row, &barcodes)?))
     }
 
+    /// Assigns a scanned barcode to an existing active medicine.
+    ///
+    /// This is the unknown-barcode path used when a phone scan matches no
+    /// medicine: the operator picks the intended branch master, then the
+    /// scanned text becomes one of its registered barcodes. Re-registering
+    /// the same pair is idempotent; a barcode owned by another medicine is
+    /// [`StorageError::DuplicateBarcode`]. Requires `ManageInventory`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::Forbidden`] without inventory permission,
+    /// [`StorageError::Inventory`] with [`InventoryError::InvalidBarcode`] for
+    /// a malformed barcode, [`StorageError::MedicineNotFound`] for an unknown
+    /// or inactive medicine, or a database error.
+    pub async fn register_barcode(
+        &self,
+        medicine_id: &str,
+        barcode: &str,
+        actor_user_id: Option<&str>,
+    ) -> Result<BarcodeRegistration, StorageError> {
+        self.require_permission(actor_user_id, Permission::ManageInventory)
+            .await?;
+        let barcode = barcode.trim();
+        if !(6..=20).contains(&barcode.len())
+            || !barcode.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        {
+            return Err(InventoryError::InvalidBarcode.into());
+        }
+        let context = self.branch_context().await?;
+        self.ensure_medicine(&context, medicine_id).await?;
+
+        let mut transaction = self.pool.begin().await?;
+        let existing: Option<String> = sqlx::query_scalar(
+            "SELECT medicine_id FROM medicine_barcodes
+             WHERE branch_id = ? AND barcode = ?",
+        )
+        .bind(&context.branch_id)
+        .bind(barcode)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if let Some(owner) = existing {
+            if owner == medicine_id {
+                return Ok(BarcodeRegistration {
+                    medicine_id: medicine_id.to_owned(),
+                    barcode: barcode.to_owned(),
+                    already_registered: true,
+                });
+            }
+            return Err(StorageError::DuplicateBarcode(barcode.to_owned()));
+        }
+
+        let now = current_timestamp()?;
+        sqlx::query(
+            "INSERT INTO medicine_barcodes (branch_id, barcode, medicine_id, created_at)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(&context.branch_id)
+        .bind(barcode)
+        .bind(medicine_id)
+        .bind(now)
+        .execute(&mut *transaction)
+        .await?;
+        record_audit(
+            &mut *transaction,
+            &context,
+            "BARCODE_REGISTERED",
+            "medicine",
+            medicine_id,
+            &format!(r#"{{"medicine_id":"{medicine_id}","barcode":"{barcode}"}}"#),
+            None,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
+
+        Ok(BarcodeRegistration {
+            medicine_id: medicine_id.to_owned(),
+            barcode: barcode.to_owned(),
+            already_registered: false,
+        })
+    }
+
+    /// Finds on-hand batches by their printed batch number.
+    ///
+    /// Batch numbers are manufacturer-scoped, so the same text can resolve to
+    /// several medicines or lots; callers must let the operator choose.
+    /// Expired and empty lots are excluded. An empty batch number returns no
+    /// candidates. Requires `Bill` or `ManageInventory` for an explicit actor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError::Forbidden`] for an actor without billing or
+    /// inventory access, or a database error when the lookup cannot run.
+    pub async fn medicines_by_batch_number(
+        &self,
+        batch_number: &str,
+        actor_user_id: Option<&str>,
+    ) -> Result<Vec<BatchCandidate>, StorageError> {
+        self.require_bill_or_inventory(actor_user_id).await?;
+        let batch_number = batch_number.trim();
+        if batch_number.is_empty() {
+            return Ok(Vec::new());
+        }
+        let context = self.branch_context().await?;
+        let rows = sqlx::query(
+            "SELECT m.id AS medicine_id, m.name AS medicine_name,
+                    m.generic_name, m.manufacturer,
+                    m.units_per_strip, m.strips_per_box,
+                    b.batch_number, b.expiry_date, b.units_on_hand,
+                    b.mrp_per_unit_paise
+             FROM batches b
+             JOIN medicines m ON m.id = b.medicine_id
+             WHERE b.branch_id = ? AND b.batch_number = ?
+               AND b.units_on_hand > 0
+               AND b.expiry_date >= date('now', 'localtime')
+               AND m.is_active = 1
+             ORDER BY b.expiry_date, m.name, b.id
+             LIMIT 25",
+        )
+        .bind(&context.branch_id)
+        .bind(batch_number)
+        .fetch_all(&self.pool)
+        .await?;
+        let barcodes = self.barcodes(&context.branch_id).await?;
+
+        rows.iter()
+            .map(|row| {
+                let medicine_id: String = row.try_get("medicine_id")?;
+                Ok(BatchCandidate {
+                    medicine_id: medicine_id.clone(),
+                    medicine_name: row.try_get("medicine_name")?,
+                    generic_name: row.try_get("generic_name")?,
+                    manufacturer: row.try_get("manufacturer")?,
+                    batch_number: row.try_get("batch_number")?,
+                    expiry_date: row.try_get("expiry_date")?,
+                    units_on_hand: row.try_get("units_on_hand")?,
+                    mrp_per_unit: Money::from_paise(row.try_get("mrp_per_unit_paise")?),
+                    units_per_strip: row.try_get("units_per_strip")?,
+                    strips_per_box: row.try_get("strips_per_box")?,
+                    barcodes: barcodes.get(&medicine_id).cloned().unwrap_or_default(),
+                })
+            })
+            .collect()
+    }
+
     /// Receives a batch into stock and records the purchase movement.
     ///
     /// A second receipt of the same batch number and expiry tops up the existing
@@ -456,6 +679,31 @@ impl Database {
                 received.batch_id, receipt.units
             ),
             actor_user_id,
+            now,
+        )
+        .await?;
+        let receipt_payload = serde_json::json!({
+            "medicine_id": medicine_id,
+            "batch_id": received.batch_id,
+            "batch_number": received.batch_number,
+            "expiry": receipt.expiry.to_iso(),
+            "received_on": today.to_iso(),
+            "units": receipt.units,
+            "unit_cost_paise": receipt.cost_per_unit.paise(),
+            "mrp_paise": receipt.mrp_per_unit.paise(),
+            "units_on_hand": received.units_on_hand,
+            "reference": received.batch_number,
+            "created_at": now,
+        })
+        .to_string();
+        let receipt_event_id = Uuid::new_v4().to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "stock_receipt",
+            &receipt_event_id,
+            "create",
+            &receipt_payload,
             now,
         )
         .await?;
@@ -988,7 +1236,14 @@ impl Database {
         }
         let context = self.branch_context().await?;
         self.ensure_medicine(&context, medicine_id).await?;
+        let existing = self
+            .medicines()
+            .await?
+            .into_iter()
+            .find(|medicine| medicine.id == medicine_id)
+            .ok_or(StorageError::MedicineNotFound)?;
         let now = current_timestamp()?;
+        let mut transaction = self.pool.begin().await?;
         sqlx::query(
             "UPDATE medicines SET rack = ?, bin = ?, ptr_per_unit_paise = ?, updated_at = ?
              WHERE id = ? AND branch_id = ?",
@@ -999,10 +1254,10 @@ impl Database {
         .bind(now)
         .bind(medicine_id)
         .bind(&context.branch_id)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
         record_audit(
-            &self.pool,
+            &mut *transaction,
             &context,
             "MEDICINE_LOCATION_CHANGED",
             "medicine",
@@ -1018,6 +1273,37 @@ impl Database {
             now,
         )
         .await?;
+        let payload = serde_json::json!({
+            "medicine_id": medicine_id,
+            "name": existing.name,
+            "generic_name": existing.generic_name,
+            "manufacturer": existing.manufacturer,
+            "strength": existing.strength,
+            "dosage_form": existing.dosage_form,
+            "schedule": existing.schedule_code,
+            "hsn_code": existing.hsn_code,
+            "gst_rate_percent": existing.gst_rate_percent,
+            "units_per_strip": existing.units_per_strip,
+            "strips_per_box": existing.strips_per_box,
+            "reorder_level_units": existing.reorder_level_units,
+            "rack": optional_trimmed(rack),
+            "bin": optional_trimmed(bin),
+            "ptr_per_unit_paise": ptr_per_unit.map(Money::paise),
+            "barcodes": existing.barcodes,
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "medicine",
+            medicine_id,
+            "update",
+            &payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -1114,6 +1400,7 @@ fn escape_like(value: &str) -> String {
 /// Creates or tops up a validated receipt inside the caller's transaction.
 #[expect(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "stock receipt, provenance and audit identity travel together"
 )]
 pub(crate) async fn upsert_received_batch(
@@ -1141,7 +1428,8 @@ pub(crate) async fn upsert_received_batch(
     .fetch_optional(&mut **transaction)
     .await?;
 
-    let (batch_id, units_on_hand) = if let Some(row) = existing {
+    let was_existing = existing.is_some();
+    let (batch_id, units_on_hand, units_received_total) = if let Some(row) = existing {
         let batch_id: String = row.try_get("id")?;
         let current: i64 = row.try_get("units_on_hand")?;
         let received: i64 = row.try_get("units_received")?;
@@ -1164,7 +1452,7 @@ pub(crate) async fn upsert_received_batch(
         .bind(&batch_id)
         .execute(&mut **transaction)
         .await?;
-        (batch_id, units_on_hand)
+        (batch_id, units_on_hand, units_received)
     } else {
         let batch_id = Uuid::new_v4().to_string();
         sqlx::query(
@@ -1188,7 +1476,7 @@ pub(crate) async fn upsert_received_batch(
         .bind(now)
         .execute(&mut **transaction)
         .await?;
-        (batch_id, receipt.units)
+        (batch_id, receipt.units, receipt.units)
     };
     insert_mrp_history(
         transaction,
@@ -1199,6 +1487,28 @@ pub(crate) async fn upsert_received_batch(
         source,
         reference,
         actor_user_id,
+        now,
+    )
+    .await?;
+    let batch_payload = serde_json::json!({
+        "batch_id": batch_id,
+        "medicine_id": medicine_id,
+        "batch_number": batch_number,
+        "expiry": expiry,
+        "received_on": today.to_iso(),
+        "units_received": units_received_total,
+        "unit_cost_paise": receipt.cost_per_unit.paise(),
+        "mrp_per_unit_paise": receipt.mrp_per_unit.paise(),
+        "created_at": now,
+    })
+    .to_string();
+    super::sync::enqueue_sync_event(
+        transaction,
+        context,
+        "batch",
+        &batch_id,
+        if was_existing { "update" } else { "create" },
+        &batch_payload,
         now,
     )
     .await?;
@@ -1275,6 +1585,47 @@ fn medicine_record(
             .try_get::<Option<i64>, _>("nearest_mrp")?
             .map(Money::from_paise),
     })
+}
+
+fn medicine_sync_payload(
+    medicine_id: &str,
+    draft: &MedicineDraft,
+    rack: Option<&str>,
+    bin: Option<&str>,
+    ptr_per_unit: Option<Money>,
+    barcodes: &[String],
+    now: i64,
+) -> String {
+    serde_json::json!({
+        "medicine_id": medicine_id,
+        "name": draft.name.trim(),
+        "generic_name": optional_trimmed(draft.generic_name.as_deref()),
+        "manufacturer": optional_trimmed(draft.manufacturer.as_deref()),
+        "strength": optional_trimmed(draft.strength.as_deref()),
+        "dosage_form": draft.dosage_form.trim(),
+        "schedule": draft.schedule.code(),
+        "hsn_code": draft.hsn_code.trim(),
+        "gst_rate_percent": draft.gst_rate_percent,
+        "units_per_strip": draft.pack.units_per_strip,
+        "strips_per_box": draft.pack.strips_per_box,
+        "reorder_level_units": draft.reorder_level_units,
+        "rack": optional_trimmed(rack),
+        "bin": optional_trimmed(bin),
+        "ptr_per_unit_paise": ptr_per_unit.map(Money::paise),
+        "barcodes": barcodes,
+        "created_at": now,
+    })
+    .to_string()
+}
+
+fn draft_barcodes(draft: &MedicineDraft) -> Vec<String> {
+    draft
+        .barcode
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| vec![value.to_owned()])
+        .unwrap_or_default()
 }
 
 async fn insert_medicine_row(
@@ -1573,6 +1924,314 @@ mod tests {
                 .await,
             Err(StorageError::Forbidden)
         ));
+        assert!(matches!(
+            database.search_medicines("", 0, Some(&auditor.id)).await,
+            Err(StorageError::Forbidden)
+        ));
+        let cashier = database
+            .create_user(
+                &dzybills_domain::UserDraft {
+                    username: "cashier.search".to_owned(),
+                    display_name: "Cashier".to_owned(),
+                    password: "correct-horse".to_owned(),
+                    role_codes: vec![dzybills_domain::Role::Cashier.code().to_owned()],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        database
+            .create_medicine(&medicine_draft(None))
+            .await
+            .unwrap();
+        assert_eq!(
+            database
+                .search_medicines("para", 30, Some(&cashier.id))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        sqlx::query("UPDATE users SET is_active = 0 WHERE id = ?")
+            .bind(&cashier.id)
+            .execute(&database.pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            database
+                .search_medicines("para", 30, Some(&cashier.id))
+                .await,
+            Err(StorageError::Forbidden)
+        ));
+    }
+
+    #[tokio::test]
+    async fn register_barcode_links_an_unknown_scan_and_is_idempotent() {
+        let (_directory, database) = configured_database().await;
+        let medicine_id = database
+            .create_medicine(&medicine_draft(None))
+            .await
+            .unwrap();
+
+        let registered = database
+            .register_barcode(&medicine_id, " 890555123456 ", None)
+            .await
+            .unwrap();
+        assert_eq!(registered.medicine_id, medicine_id);
+        assert_eq!(registered.barcode, "890555123456");
+        assert!(!registered.already_registered);
+        assert_eq!(
+            database
+                .medicine_by_barcode("890555123456")
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            medicine_id
+        );
+
+        let again = database
+            .register_barcode(&medicine_id, "890555123456", None)
+            .await
+            .unwrap();
+        assert!(again.already_registered);
+        let medicines = database.medicines().await.unwrap();
+        assert_eq!(medicines[0].barcodes, ["890555123456"]);
+    }
+
+    #[tokio::test]
+    async fn register_barcode_rejects_other_owner_invalid_and_forbidden() {
+        let (_directory, database) = configured_database().await;
+        let first = database
+            .create_medicine(&medicine_draft(Some("890555123456")))
+            .await
+            .unwrap();
+        let mut second_draft = medicine_draft(None);
+        second_draft.name = "Ibuprofen 200".to_owned();
+        let second = database.create_medicine(&second_draft).await.unwrap();
+
+        assert!(matches!(
+            database
+                .register_barcode(&second, "890555123456", None)
+                .await,
+            Err(StorageError::DuplicateBarcode(_))
+        ));
+        for invalid in ["123", "has space1", "123456789012345678901"] {
+            assert!(
+                matches!(
+                    database.register_barcode(&first, invalid, None).await,
+                    Err(StorageError::Inventory(InventoryError::InvalidBarcode))
+                ),
+                "{invalid} must be rejected"
+            );
+        }
+        assert!(matches!(
+            database
+                .register_barcode("missing-medicine", "890555999999", None)
+                .await,
+            Err(StorageError::MedicineNotFound)
+        ));
+
+        let cashier = database
+            .create_user(
+                &dzybills_domain::UserDraft {
+                    username: "cashier.register".to_owned(),
+                    display_name: "Cashier".to_owned(),
+                    password: "correct-horse".to_owned(),
+                    role_codes: vec![dzybills_domain::Role::Cashier.code().to_owned()],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            database
+                .register_barcode(&second, "890555777777", Some(&cashier.id))
+                .await,
+            Err(StorageError::Forbidden)
+        ));
+    }
+
+    #[tokio::test]
+    async fn medicines_by_batch_number_returns_only_unexpired_on_hand_candidates() {
+        let (_directory, database) = configured_database().await;
+        let medicine_id = database
+            .create_medicine(&medicine_draft(Some("890555123456")))
+            .await
+            .unwrap();
+        database
+            .receive_stock(&medicine_id, &receipt("AB1234", "2999-12-31", 10), None)
+            .await
+            .unwrap();
+        database
+            .receive_stock(&medicine_id, &receipt("AB1234", "2999-06-30", 5), None)
+            .await
+            .unwrap();
+        database
+            .receive_stock(&medicine_id, &receipt("ZZ9999", "2999-12-31", 3), None)
+            .await
+            .unwrap();
+
+        let candidates = database
+            .medicines_by_batch_number(" AB1234 ", None)
+            .await
+            .unwrap();
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0].expiry_date, "2999-06-30");
+        assert_eq!(candidates[0].medicine_id, medicine_id);
+        assert_eq!(candidates[0].units_on_hand, 5);
+        assert_eq!(candidates[0].mrp_per_unit, Money::from_paise(200));
+        assert_eq!(candidates[0].barcodes, ["890555123456"]);
+        assert!(
+            database
+                .medicines_by_batch_number("NOPE00", None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            database
+                .medicines_by_batch_number("  ", None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn medicine_search_orders_barcode_before_prefix_before_contains() {
+        let (_directory, database) = configured_database().await;
+        let mut barcode = medicine_draft(Some("001234"));
+        barcode.name = "Zinc".to_owned();
+        let barcode_id = database.create_medicine(&barcode).await.unwrap();
+        let mut prefix = medicine_draft(None);
+        prefix.name = "001234 tablets".to_owned();
+        database.create_medicine(&prefix).await.unwrap();
+        let mut contains = medicine_draft(None);
+        contains.name = "A 001234 tablets".to_owned();
+        database.create_medicine(&contains).await.unwrap();
+
+        let matches = database
+            .search_medicines(" 001234 ", 30, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            matches
+                .iter()
+                .map(|record| record.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Zinc", "001234 tablets", "A 001234 tablets"]
+        );
+        assert_eq!(matches[0].barcodes, ["001234"]);
+        let shortened = database.search_medicines("1234", 30, None).await.unwrap();
+        assert!(shortened.iter().all(|record| record.id != barcode_id));
+        assert_eq!(
+            database.search_medicines("001234", 1, None).await.unwrap()[0].id,
+            barcode_id
+        );
+    }
+
+    #[tokio::test]
+    async fn medicine_search_caps_results_and_escapes_literal_search_characters() {
+        let (_directory, database) = configured_database().await;
+        let drafts = (0..35)
+            .map(|index| {
+                let mut draft = medicine_draft(None);
+                draft.name = format!("Search medicine {index:02}");
+                draft
+            })
+            .collect::<Vec<_>>();
+        database.import_medicines(&drafts).await.unwrap();
+
+        let found = database
+            .search_medicines("sEaRcH", 1_000, None)
+            .await
+            .unwrap();
+        assert_eq!(found.len(), 30);
+        assert_eq!(found[0].name, "Search medicine 00");
+        assert_eq!(found[29].name, "Search medicine 29");
+        assert!(
+            database
+                .search_medicines("search", 0, None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        for query in ["%", "_", "\\", "  "] {
+            assert!(
+                database
+                    .search_medicines(query, 30, None)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let mut literal = medicine_draft(None);
+        literal.name = "A_5%\\ lotion".to_owned();
+        let id = database.create_medicine(&literal).await.unwrap();
+        assert_eq!(
+            database.search_medicines("_5%\\", 30, None).await.unwrap()[0].id,
+            id
+        );
+    }
+
+    #[tokio::test]
+    async fn medicine_search_is_branch_scoped_and_excludes_inactive_medicines() {
+        let (_directory, database) = configured_database().await;
+        let mut draft = medicine_draft(Some("000123456789"));
+        draft.name = "Branch medicine".to_owned();
+        let local_id = database.create_medicine(&draft).await.unwrap();
+        let branch = database
+            .create_branch(
+                &dzybills_domain::BranchDraft {
+                    name: "Second branch".to_owned(),
+                    address: "Madurai".to_owned(),
+                    state: "Tamil Nadu".to_owned(),
+                    gstin: None,
+                    drug_license_number: None,
+                    invoice_prefix: "B2".to_owned(),
+                },
+                &dzybills_domain::TerminalDraft {
+                    name: "Counter".to_owned(),
+                    code: "POS1".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let terminal: String = sqlx::query_scalar("SELECT id FROM terminals WHERE branch_id = ?")
+            .bind(&branch.id)
+            .fetch_one(&database.pool)
+            .await
+            .unwrap();
+        let other = database
+            .scoped_to_branch(&branch.id, &terminal)
+            .await
+            .unwrap();
+        let remote_id = other.create_medicine(&draft).await.unwrap();
+
+        for query in ["branch", "000123456789"] {
+            let local = database.search_medicines(query, 30, None).await.unwrap();
+            let remote = other.search_medicines(query, 30, None).await.unwrap();
+            assert_eq!(local.len(), 1);
+            assert_eq!(local[0].id, local_id);
+            assert_eq!(remote.len(), 1);
+            assert_eq!(remote[0].id, remote_id);
+        }
+        sqlx::query("UPDATE medicines SET is_active = 0 WHERE id = ?")
+            .bind(&remote_id)
+            .execute(&database.pool)
+            .await
+            .unwrap();
+        for query in ["branch", "000123456789"] {
+            assert!(
+                other
+                    .search_medicines(query, 30, None)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
     }
 
     #[tokio::test]

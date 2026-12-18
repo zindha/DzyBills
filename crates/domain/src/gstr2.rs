@@ -1,6 +1,7 @@
 //! GSTR-2A/2B portal statement parsing for purchase reconciliation.
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::{BusinessDate, Money};
@@ -58,6 +59,41 @@ impl Gstr2DocumentKind {
             Self::DebitNote => "Debit note",
         }
     }
+
+    /// Returns the stable code stored in the statement archive.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Invoice => "invoice",
+            Self::Amendment => "amendment",
+            Self::CreditNote => "credit_note",
+            Self::DebitNote => "debit_note",
+        }
+    }
+
+    /// Parses a stored archive code.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "invoice" => Some(Self::Invoice),
+            "amendment" => Some(Self::Amendment),
+            "credit_note" => Some(Self::CreditNote),
+            "debit_note" => Some(Self::DebitNote),
+            _ => None,
+        }
+    }
+}
+
+/// Returns the SHA-256 hex fingerprint of an imported statement file.
+#[must_use]
+pub fn gstr2_fingerprint(text: &str) -> String {
+    use core::fmt::Write as _;
+    let digest = Sha256::digest(text.as_bytes());
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// One supplier document in a GSTR-2A/2B statement.
@@ -639,5 +675,28 @@ mod tests {
         let statement = parse_gstr2(&debit).unwrap();
         assert_eq!(statement.invoices[2].kind, Gstr2DocumentKind::DebitNote);
         assert_eq!(statement.invoices[2].invoice_number, "DN/1");
+    }
+
+    #[test]
+    fn kind_codes_round_trip_and_fingerprint_is_stable_sha256() {
+        for kind in [
+            Gstr2DocumentKind::Invoice,
+            Gstr2DocumentKind::Amendment,
+            Gstr2DocumentKind::CreditNote,
+            Gstr2DocumentKind::DebitNote,
+        ] {
+            assert_eq!(
+                Gstr2DocumentKind::from_code(kind.code()),
+                Some(kind),
+                "round trip {}",
+                kind.code()
+            );
+        }
+        assert_eq!(Gstr2DocumentKind::from_code("other"), None);
+        let fingerprint = super::gstr2_fingerprint("{\"a\":1}");
+        assert_eq!(fingerprint.len(), 64);
+        assert!(fingerprint.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(fingerprint, super::gstr2_fingerprint("{\"a\":1}"));
+        assert_ne!(fingerprint, super::gstr2_fingerprint("{\"a\":2}"));
     }
 }

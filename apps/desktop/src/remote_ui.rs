@@ -7,11 +7,15 @@ use tokio::runtime::Runtime;
 use crate::MainWindow;
 
 /// Owns the last thread so application shutdown waits for its database work.
-pub(super) struct RemoteUiWorker(Rc<RefCell<Option<JoinHandle<()>>>>);
+pub(super) struct RemoteUiWorker {
+    thread: Rc<RefCell<Option<JoinHandle<()>>>>,
+    timer: Rc<slint::Timer>,
+}
 
 impl Drop for RemoteUiWorker {
     fn drop(&mut self) {
-        if let Some(thread) = self.0.borrow_mut().take() {
+        self.timer.stop();
+        if let Some(thread) = self.thread.borrow_mut().take() {
             if thread.join().is_err() {
                 eprintln!("remote sync worker failed during shutdown");
             }
@@ -30,6 +34,7 @@ pub(super) fn install(
     let database = Arc::clone(database);
     let runtime = Arc::clone(runtime);
     let session_user = Rc::clone(session_user);
+    let timer_user = Rc::clone(&session_user);
     let weak = window.as_weak();
     window.on_remote_sync(move |action, endpoint, device_id, secret| {
         let Some(window) = weak.upgrade() else {
@@ -99,7 +104,33 @@ pub(super) fn install(
             }
         }
     });
-    RemoteUiWorker(worker)
+    // Scheduled auto-sync: push then pull every 15 minutes while signed in.
+    // Manual actions on the Sync screen keep working and share the busy guard.
+    let timer = Rc::new(slint::Timer::default());
+    {
+        let weak_timer = window.as_weak();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(900),
+            move || {
+                let Some(window) = weak_timer.upgrade() else {
+                    return;
+                };
+                if !window.get_authenticated()
+                    || !window.get_can_sync()
+                    || window.get_sync_busy()
+                    || timer_user.borrow().is_none()
+                {
+                    return;
+                }
+                window.invoke_remote_sync(4, "".into(), "".into(), "".into());
+            },
+        );
+    }
+    RemoteUiWorker {
+        thread: worker,
+        timer,
+    }
 }
 
 fn run(
@@ -122,6 +153,21 @@ fn run(
             .block_on(database.save_remote_sync_config(&config, Some(actor)))
             .map_err(|error| error.to_string())?;
         return Ok("Remote sync settings saved for this terminal.".to_owned());
+    }
+    if action == 4 {
+        let configured = runtime
+            .block_on(database.remote_sync_settings(Some(actor)))
+            .map_err(|error| error.to_string())?
+            .is_some();
+        if !configured {
+            return Ok("Remote sync is not configured yet.".to_owned());
+        }
+        let push = database.run_remote_sync(runtime.handle(), actor, RemoteSyncAction::Push)?;
+        let pull = database.run_remote_sync(runtime.handle(), actor, RemoteSyncAction::Pull)?;
+        return Ok(format!(
+            "Auto-sync complete · pushed {} · pulled {}",
+            push.processed, pull.processed
+        ));
     }
     let action = match action {
         1 => RemoteSyncAction::TestConnection,

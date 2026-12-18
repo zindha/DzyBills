@@ -70,6 +70,12 @@ class ImageProcessor(private val context: Context, private val pagesDir: File) {
         } finally { bitmap.recycle() }
     }
 
+    /** OCR a one-off pack photo for batch reading; the temp page is deleted. */
+    suspend fun recognizeUri(uri: Uri): String = withContext(Dispatchers.IO) {
+        val page = import(uri)
+        try { recognize(page).ocrText } finally { page.file.delete() }
+    }
+
     suspend fun recognize(page: BillPage): BillPage = withContext(Dispatchers.IO) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {

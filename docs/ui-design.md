@@ -33,7 +33,7 @@ viewport at both target sizes. All new cards have small conditional construction
 boundaries to avoid the Slint 1.9.2 Windows stack limit. Long lists and terms
 scroll vertically; no inner table or preview owns scrolling.
 
-The preview reserves 396px so even the actual 58-column receipt fits in 11px
+The preview reserves 396px so even the actual 58-column receipt fits in 12px
 Consolas at the minimum window width. Home's lower row stretches the medicine
 and recent-bill tables beside a fixed 276px stock/compliance column. Layout
 `alignment: start` is confined to vertical stacks: applying it to the horizontal
@@ -54,7 +54,7 @@ physical-copy result is claimed.
 Billing uses the shell's single `content-scroll`. Never place another
 `ScrollView` inside this conditional page: nested scroll geometry recurses in
 Slint 1.9.2. The 234px Payment card stays beside the grid at the minimum
-1180×820 client size. Local `PosCell` text is 11px with 34px rows and aligned,
+1180×820 client size. Local `PosCell` text is 12px with 34px rows and aligned,
 fixed numeric column widths; medicine name takes the remaining space.
 The percentage column is 56px in both header and rows to keep **Disc %** visible.
 The Payment card uses local 6px vertical gaps so its lower edge fits at 1180×820.
@@ -72,7 +72,7 @@ adds, Esc closes, and F2/F3 retain search/quantity focus. Enter re-queries and
 resolves the selected stable medicine ID, including medicines without barcodes.
 Exact barcode and single-name results add directly on Enter; no-result feedback
 is explicit. The suggestion hint uses the words **Up/Down** to avoid ambiguous
-arrow glyphs at the local 11px caption size.
+arrow glyphs at the local 12px caption size.
 
 The twelve grid columns are #, Medicine, Sch, Batch, Exp (MM/YY), Qty, Pur ₹,
 Sale ₹, MRP ₹, Disc %, Disc ₹ and Amount ₹. All use `QuoteLine` values. Missing
@@ -310,8 +310,17 @@ Source: `apps/desktop/ui/theme.slint`; all screens import the same globals.
 | error / error-surface | `#a32424` / `#fff0ee` | Named error feedback |
 | warning / warning-surface | `#825409` / `#fff4da` | Attention, missing details, unsigned day |
 | control/panel corners | 4 / 6 px | Consistent restrained shape |
-| type | 12 / 13 / 15 / 20 / 30 px | Caption / body / strong / heading / amount due |
+| type | 13 / 14 / 15 / 20 / 30 px | Caption / body / strong / heading / amount due |
 | spacing | 4 / 8 / 12 / 16 / 24 px | Common rhythm |
+
+Type sizes are **logical pixels**. Slint scales them with the monitor scale factor:
+at 125% the 13/14/15 px text becomes roughly 16/18/19 physical pixels, and at
+150% roughly 20/21/23. A 125% capture (`docs/ui/pos-home-125.png`) confirms the
+text stays crisp as it grows. The remaining constraint is layout, not glyph
+clarity: the supported minimum client is 1180×820, so a 1366×768 screen cannot
+fit the current shell without a separate responsive-layout pass. Custom Windows
+scaling below 100% would also shrink physical glyphs and can reintroduce
+pixelation; standard 100/125/150/175% scaling is the supported range.
 
 Action buttons share hover, press, focus, disabled and selected states with stable bounds. Focus uses a 2 px medical-green border without animation. Native LineEdit/ComboBox retain editing and keyboard behavior. Feedback explicitly says Error/Success/Working/Attention, so colour is not the only signal. No looping or entrance animation is added to this keyboard-heavy application.
 

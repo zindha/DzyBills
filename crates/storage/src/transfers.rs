@@ -214,6 +214,7 @@ impl Database {
         .await?;
         let transfer_id = Uuid::new_v4().to_string();
         let transfer_number = format!("TR/{fiscal_year}/{sequence:04}");
+        let notes = optional_text(draft.notes.as_deref());
         sqlx::query(
             "INSERT INTO stock_transfers
                 (id, tenant_id, transfer_number, from_branch_id, to_branch_id, status,
@@ -225,7 +226,7 @@ impl Database {
         .bind(&transfer_number)
         .bind(&context.branch_id)
         .bind(draft.to_branch_id.trim())
-        .bind(optional_text(draft.notes.as_deref()))
+        .bind(notes)
         .bind(actor_user_id)
         .bind(now)
         .execute(&mut *transaction)
@@ -233,6 +234,7 @@ impl Database {
 
         let mut total_units = 0_i64;
         let mut line_count = 0_i64;
+        let mut payload_lines: Vec<serde_json::Value> = Vec::new();
         for line in &draft.lines {
             let medicine_id = line.medicine_id.trim();
             let medicine = sqlx::query(
@@ -317,6 +319,7 @@ impl Database {
                     now,
                 )
                 .await?;
+                let line_id = Uuid::new_v4().to_string();
                 sqlx::query(
                     "INSERT INTO stock_transfer_lines
                         (id, stock_transfer_id, source_medicine_id, source_batch_id,
@@ -327,7 +330,7 @@ impl Database {
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                              ?, ?, ?)",
                 )
-                .bind(Uuid::new_v4().to_string())
+                .bind(&line_id)
                 .bind(&transfer_id)
                 .bind(medicine_id)
                 .bind(&allocation.lot_id)
@@ -352,6 +355,29 @@ impl Database {
                 .bind(now)
                 .execute(&mut *transaction)
                 .await?;
+                payload_lines.push(serde_json::json!({
+                    "id": line_id,
+                    "source_medicine_id": medicine_id,
+                    "source_batch_id": allocation.lot_id,
+                    "medicine_name": medicine.try_get::<String, _>("name")?,
+                    "generic_name": medicine.try_get::<Option<String>, _>("generic_name")?,
+                    "manufacturer": medicine.try_get::<Option<String>, _>("manufacturer")?,
+                    "strength": medicine.try_get::<Option<String>, _>("strength")?,
+                    "dosage_form": medicine.try_get::<String, _>("dosage_form")?,
+                    "schedule": medicine.try_get::<String, _>("schedule")?,
+                    "hsn_code": medicine.try_get::<String, _>("hsn_code")?,
+                    "gst_rate": medicine.try_get::<i64, _>("gst_rate")?,
+                    "units_per_strip": medicine.try_get::<i64, _>("units_per_strip")?,
+                    "strips_per_box": medicine.try_get::<i64, _>("strips_per_box")?,
+                    "reorder_level_units": medicine.try_get::<i64, _>("reorder_level_units")?,
+                    "rack": medicine.try_get::<Option<String>, _>("rack")?,
+                    "bin": medicine.try_get::<Option<String>, _>("bin")?,
+                    "batch_number": batch_number,
+                    "expiry_date": expiry,
+                    "units": allocation.units,
+                    "cost_per_unit_paise": cost.paise(),
+                    "mrp_per_unit_paise": mrp.paise(),
+                }));
                 total_units = total_units.saturating_add(allocation.units);
                 line_count = line_count.saturating_add(1);
             }
@@ -371,6 +397,26 @@ impl Database {
             &transfer_id,
             &payload.to_string(),
             actor_user_id,
+            now,
+        )
+        .await?;
+        let sync_payload = serde_json::json!({
+            "transfer_number": transfer_number,
+            "from_branch_id": context.branch_id,
+            "to_branch_id": draft.to_branch_id.trim(),
+            "status": "in_transit",
+            "notes": notes,
+            "created_at": now,
+            "lines": payload_lines,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "stock_transfer",
+            &transfer_id,
+            "create",
+            &sync_payload,
             now,
         )
         .await?;
@@ -455,6 +501,7 @@ impl Database {
         .await?;
         let mut received_units = 0_i64;
         let mut fully_received = true;
+        let mut payload_lines: Vec<serde_json::Value> = Vec::new();
         let mut matched = 0_usize;
         for line in &lines {
             let line_id: String = line.try_get("id")?;
@@ -595,6 +642,30 @@ impl Database {
             .bind(transfer_id)
             .execute(&mut *transaction)
             .await?;
+            payload_lines.push(serde_json::json!({
+                "id": line_id,
+                "received_units": line_receipt_units,
+                "medicine_id": medicine_id,
+                "batch_id": received.batch_id,
+                "medicine_name": medicine_name,
+                "generic_name": line.try_get::<Option<String>, _>("generic_name")?,
+                "manufacturer": manufacturer,
+                "strength": strength,
+                "dosage_form": dosage_form,
+                "schedule": line.try_get::<String, _>("schedule")?,
+                "hsn_code": hsn_code,
+                "gst_rate": line.try_get::<i64, _>("gst_rate")?,
+                "units_per_strip": line.try_get::<i64, _>("units_per_strip")?,
+                "strips_per_box": line.try_get::<i64, _>("strips_per_box")?,
+                "reorder_level_units": line.try_get::<i64, _>("reorder_level_units")?,
+                "rack": rack,
+                "bin": bin,
+                "batch_number": receipt.batch_number,
+                "expiry_date": receipt.expiry.to_iso(),
+                "cost_per_unit_paise": receipt.cost_per_unit.paise(),
+                "mrp_per_unit_paise": receipt.mrp_per_unit.paise(),
+                "received_on": today.to_iso(),
+            }));
             let barcodes: Vec<String> = sqlx::query_scalar(
                 "SELECT barcode FROM medicine_barcodes
                  WHERE branch_id = ? AND medicine_id = ? ORDER BY barcode",
@@ -657,6 +728,26 @@ impl Database {
             now,
         )
         .await?;
+        let sync_payload = serde_json::json!({
+            "transfer_number": transfer_number,
+            "from_branch_id": from_branch_id,
+            "to_branch_id": context.branch_id,
+            "status": if fully_received { "received" } else { "in_transit" },
+            "received_at": now,
+            "created_at": now,
+            "lines": payload_lines,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "stock_transfer",
+            transfer_id,
+            "update",
+            &sync_payload,
+            now,
+        )
+        .await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -668,6 +759,10 @@ impl Database {
     /// Returns [`StorageError::Forbidden`] without inventory permission,
     /// [`StorageError::TransferNotFound`], or
     /// [`StorageError::TransferNotInTransit`].
+    #[expect(
+        clippy::too_many_lines,
+        reason = "cancellation restores every unreceived lot and emits its sync event atomically"
+    )]
     pub async fn cancel_stock_transfer(
         &self,
         transfer_id: &str,
@@ -679,7 +774,7 @@ impl Database {
         let now = current_timestamp()?;
         let mut transaction = self.pool.begin().await?;
         let header = sqlx::query(
-            "SELECT transfer_number, status,
+            "SELECT transfer_number, to_branch_id, status,
                     (SELECT COALESCE(SUM(received_units), 0) FROM stock_transfer_lines
                      WHERE stock_transfer_id = stock_transfers.id) AS received_units
              FROM stock_transfers
@@ -699,13 +794,15 @@ impl Database {
         }
         let _received_units: i64 = header.try_get("received_units")?;
         let transfer_number: String = header.try_get("transfer_number")?;
+        let to_branch_id: String = header.try_get("to_branch_id")?;
         let lines = sqlx::query(
-            "SELECT source_medicine_id, source_batch_id, units, received_units
+            "SELECT id, source_medicine_id, source_batch_id, units, received_units
              FROM stock_transfer_lines WHERE stock_transfer_id = ?",
         )
         .bind(transfer_id)
         .fetch_all(&mut *transaction)
         .await?;
+        let mut restore_lines: Vec<serde_json::Value> = Vec::new();
         for line in &lines {
             let medicine_id: String = line.try_get("source_medicine_id")?;
             let batch_id: String = line.try_get("source_batch_id")?;
@@ -715,6 +812,10 @@ impl Database {
             if restore_units == 0 {
                 continue;
             }
+            restore_lines.push(serde_json::json!({
+                "id": line.try_get::<String, _>("id")?,
+                "restore_units": restore_units,
+            }));
             let on_hand: i64 = sqlx::query_scalar(
                 "SELECT units_on_hand FROM batches WHERE id = ? AND branch_id = ?",
             )
@@ -766,6 +867,25 @@ impl Database {
             transfer_id,
             &payload.to_string(),
             actor_user_id,
+            now,
+        )
+        .await?;
+        let sync_payload = serde_json::json!({
+            "transfer_number": transfer_number,
+            "from_branch_id": context.branch_id,
+            "to_branch_id": to_branch_id,
+            "status": "cancelled",
+            "created_at": now,
+            "lines": restore_lines,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "stock_transfer",
+            transfer_id,
+            "update",
+            &sync_payload,
             now,
         )
         .await?;
@@ -1328,6 +1448,135 @@ mod tests {
             .find(|medicine| medicine.name == "Barcode copy")
             .unwrap();
         assert_eq!(barcoded.units_on_hand, 3);
+    }
+
+    #[tokio::test]
+    async fn transfer_writers_enqueue_create_receive_and_cancel_events() {
+        let (_directory, database, medicine_id, branch_id) = configured().await;
+        let installation = database.installation().await.unwrap().unwrap();
+        let mut draft = request(&branch_id, 4);
+        draft.lines[0].medicine_id = medicine_id.clone();
+        let transfer_id = database.send_stock_transfer(&draft, None).await.unwrap();
+        let line_id: String =
+            sqlx::query_scalar("SELECT id FROM stock_transfer_lines WHERE stock_transfer_id = ?")
+                .bind(&transfer_id)
+                .fetch_one(database.pool())
+                .await
+                .unwrap();
+
+        sqlx::query("UPDATE app_settings SET value = ? WHERE setting_key = 'active_branch'")
+            .bind(&branch_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+        database
+            .receive_stock_transfer_quantities(&transfer_id, &[(line_id.clone(), 2)], None)
+            .await
+            .unwrap();
+        database
+            .receive_stock_transfer(&transfer_id, None)
+            .await
+            .unwrap();
+
+        sqlx::query("UPDATE app_settings SET value = ? WHERE setting_key = 'active_branch'")
+            .bind(&installation.branch_id)
+            .execute(database.pool())
+            .await
+            .unwrap();
+        let mut draft2 = request(&branch_id, 3);
+        draft2.lines[0].medicine_id = medicine_id.clone();
+        let transfer2 = database.send_stock_transfer(&draft2, None).await.unwrap();
+        database
+            .cancel_stock_transfer(&transfer2, None)
+            .await
+            .unwrap();
+
+        let events = database.pending_sync_events(None, 50).await.unwrap();
+        let transfers: Vec<_> = events
+            .iter()
+            .filter(|event| event.entity_type == "stock_transfer")
+            .collect();
+        assert_eq!(transfers.len(), 5);
+        let for_transfer = |id: &str| {
+            transfers
+                .iter()
+                .filter(|event| event.entity_id == id)
+                .collect::<Vec<_>>()
+        };
+        let first = for_transfer(&transfer_id);
+        assert_eq!(first.len(), 3);
+        let create = first.iter().find(|e| e.operation == "create").unwrap();
+        let create_payload: serde_json::Value = serde_json::from_str(&create.payload_json).unwrap();
+        assert_eq!(
+            create_payload["from_branch_id"],
+            installation.branch_id.as_str()
+        );
+        assert_eq!(create_payload["to_branch_id"], branch_id.as_str());
+        assert_eq!(create_payload["status"], "in_transit");
+        assert_eq!(create_payload["lines"][0]["units"], 4);
+        assert_eq!(
+            create_payload["lines"][0]["source_batch_id"]
+                .as_str()
+                .is_some(),
+            true
+        );
+        let partial = first
+            .iter()
+            .filter(|e| e.operation == "update")
+            .find(|e| {
+                serde_json::from_str::<serde_json::Value>(&e.payload_json)
+                    .is_ok_and(|value| value["status"] == "in_transit")
+            })
+            .expect("partial receive must emit an update");
+        let partial_payload: serde_json::Value =
+            serde_json::from_str(&partial.payload_json).unwrap();
+        assert_eq!(partial_payload["status"], "in_transit");
+        assert_eq!(partial_payload["lines"][0]["received_units"], 2);
+        assert_ne!(
+            partial_payload["lines"][0]["medicine_id"],
+            medicine_id.as_str(),
+            "destination medicine is a local row at the receiving branch"
+        );
+        assert!(partial_payload["lines"][0]["batch_id"].as_str().is_some());
+        let received = first
+            .iter()
+            .filter(|e| e.operation == "update")
+            .find(|e| {
+                serde_json::from_str::<serde_json::Value>(&e.payload_json)
+                    .is_ok_and(|value| value["status"] == "received")
+            })
+            .expect("full receive must emit a received update");
+        let received_payload: serde_json::Value =
+            serde_json::from_str(&received.payload_json).unwrap();
+        assert_eq!(received_payload["lines"][0]["received_units"], 2);
+
+        let second = for_transfer(&transfer2);
+        assert_eq!(second.len(), 2);
+        let cancelled = second.iter().find(|e| e.operation == "update").unwrap();
+        let cancelled_payload: serde_json::Value =
+            serde_json::from_str(&cancelled.payload_json).unwrap();
+        assert_eq!(cancelled_payload["status"], "cancelled");
+        assert_eq!(cancelled_payload["lines"][0]["restore_units"], 3);
+
+        let on_hand: i64 = sqlx::query_scalar(
+            "SELECT units_on_hand FROM batches WHERE batch_number = 'LOT-1' AND branch_id = ?",
+        )
+        .bind(&installation.branch_id)
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        assert_eq!(on_hand, 6, "10 - 4 sent - 3 sent + 3 cancelled restore");
+        let dest_on_hand: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(units_on_hand), 0) FROM batches WHERE branch_id = ?",
+        )
+        .bind(&branch_id)
+        .fetch_one(database.pool())
+        .await
+        .unwrap();
+        assert_eq!(dest_on_hand, 4);
+        for event in &transfers {
+            event.validate().unwrap();
+        }
     }
 
     #[tokio::test]

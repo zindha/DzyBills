@@ -1,5 +1,7 @@
 //! SQLite persistence for `DzyBills`.
 
+#![recursion_limit = "256"]
+
 mod access;
 mod audit;
 mod backup;
@@ -12,14 +14,19 @@ mod daybook;
 mod doctors;
 mod eway_portal;
 mod gst;
+mod gstr2_archive;
 mod gstr2_reconcile;
+mod held_bills;
 mod inventory;
 mod irp_portal;
+mod itc;
 mod ledger;
 mod loyalty;
 mod mobile;
 mod offers;
+mod portal_retry;
 mod print_settings;
+mod promise_orders;
 mod purchasing;
 #[cfg(test)]
 mod purchasing_bill_tests;
@@ -28,6 +35,8 @@ mod remote_transport;
 mod remote_worker;
 mod reports;
 mod returns;
+mod secret_store;
+mod shortbook;
 mod statutory;
 mod sync;
 mod transfers;
@@ -38,7 +47,7 @@ pub use audit::{AuditEntry, AuditFilter, audit_entries_csv};
 pub use backup::{BackupInspection, inspect_backup};
 pub use billing::{
     CompletedInvoice, InvoiceLineRecord, InvoiceRecord, PrescriptionItemRecord, PrescriptionRecord,
-    Quote, QuoteLine,
+    Quote, QuoteLine, TenderRecord,
 };
 pub use branch::{ActiveBranch, BranchRecord, TerminalRecord};
 pub use catalog::{
@@ -47,18 +56,28 @@ pub use catalog::{
     seed_medicine_catalog_with_progress,
 };
 pub use customers::CustomerOutstanding;
+/// Re-exported for the Customers ageing card.
+pub use dzybills_domain::CustomerAgeing;
 pub use eway_portal::{EwayAction, EwayPortalConfig, EwaySubmission};
 pub use gst::{GstHsnRow, GstRateRow, GstReport, gst_report_csv};
+pub use gstr2_archive::{ArchivedGstr2, Gstr2ArchiveMeta, Gstr2ArchiveOutcome, Gstr2BlockedTax};
 pub use gstr2_reconcile::{
     Gstr2MatchStatus, Gstr2ReconcileRow, Gstr2Reconciliation, Gstr2Summary, gstr2_csv,
 };
+pub use held_bills::HeldBillRecord;
 pub use inventory::{
-    DispensedLine, MedicineRecord, MrpHistoryRecord, ReceivedStock, ReturnedStock,
-    StockAuditRecord, StockMovementRecord,
+    BarcodeRegistration, BatchCandidate, DispensedLine, MedicineRecord, MrpHistoryRecord,
+    ReceivedStock, ReturnedStock, StockAuditRecord, StockMovementRecord,
 };
 pub use irp_portal::{IrpPortalConfig, IrpSubmission};
+pub use itc::{ItcReversalRecord, ItcReversalTotals};
 pub use ledger::{LedgerDay, LedgerSignoff, PharmacistRecord};
-pub use mobile::{MobileBillDraftLine, MobileBillPage, MobileBillUpload, MobileCartAddition};
+pub use mobile::{
+    MobileBillDraftLine, MobileBillPage, MobileBillReview, MobileBillUpload, MobileCartAddition,
+    retarget_mobile_evidence_paths,
+};
+pub use portal_retry::{PortalRetryKind, PortalRetryRecord, PortalRetryReport};
+pub use promise_orders::{PromiseOrderRecord, SubstituteRecord};
 pub use purchasing::{
     PurchaseBillLineRecord, PurchaseBillRecord, PurchaseOrderLineRecord, PurchaseOrderRecord,
     SupplierPaymentRecord, SupplierRecord,
@@ -66,8 +85,9 @@ pub use purchasing::{
 pub use remote_settings::{RemoteSyncConfig, RemoteSyncSettings};
 pub use remote_transport::RemoteTransport;
 pub use remote_worker::{RemoteSyncAction, RemoteSyncReport};
-pub use reports::reports_csv;
+pub use reports::{reports_csv, trading_report_csv};
 pub use returns::{InvoiceDetail, InvoiceDetailLine, SalesReturnRecord};
+pub use shortbook::{ShortbookCreatedOrder, ShortbookItem, ShortbookOrderOutcome};
 pub use statutory::Gstr9cInput;
 pub use sync::{LoopbackTransport, RemoteApplyOutcome, SyncTransport};
 pub use transfers::{
@@ -80,7 +100,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use dzybills_domain::{
     AccessError, BillingError, BranchError, BusinessDate, CustomerError, DayBookError, DoctorError,
-    GstReturnError, InventoryError, LoyaltyError, OfferError, OnboardingDraft,
+    GstReturnError, InventoryError, ItcReversalError, LoyaltyError, OfferError, OnboardingDraft,
     OnboardingValidationError, PrintSettingsError, PurchaseBillError, PurchasingError, ReportError,
     SyncError, TransferError,
 };
@@ -157,6 +177,20 @@ pub enum StorageError {
     /// A direct purchase bill failed domain validation.
     #[error("purchase bill validation failed: {0}")]
     PurchaseBill(#[from] PurchaseBillError),
+    /// A held bill failed domain validation.
+    #[error("held bill validation failed: {0}")]
+    HeldBill(#[from] dzybills_domain::HeldBillError),
+    /// A promise order failed domain validation.
+    #[error("promise order validation failed: {0}")]
+    PromiseOrder(#[from] dzybills_domain::PromiseOrderError),
+    /// Split tenders do not sum to the amount payable on the bill.
+    #[error("payment amounts total {actual} paise but the bill payable is {expected} paise")]
+    TenderMismatch {
+        /// The post-loyalty payable amount in paise.
+        expected: i64,
+        /// The sum of tender amounts in paise.
+        actual: i64,
+    },
     /// This supplier invoice was already posted in the active branch.
     #[error("this supplier invoice has already been posted")]
     DuplicatePurchaseInvoice,
@@ -229,6 +263,9 @@ pub enum StorageError {
     /// The GSTR-2A/2B statement belongs to another GSTIN.
     #[error("GSTR-2A/2B recipient GSTIN does not match this branch")]
     Gstr2GstinMismatch,
+    /// An ITC reversal draft failed validation.
+    #[error("ITC reversal validation failed: {0}")]
+    ItcReversal(#[from] ItcReversalError),
     /// The e-way portal adapter is not configured.
     #[error("configure the e-way portal endpoint and token first")]
     EwayPortalNotConfigured,

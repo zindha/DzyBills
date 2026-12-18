@@ -2,6 +2,7 @@
 
 mod auth;
 mod bills;
+mod held_bills;
 mod http;
 mod mobile_returns;
 mod parser;

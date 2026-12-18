@@ -321,6 +321,7 @@ mod tests {
 
     fn bill(medicine_id: &str, units: i64, payment_mode: PaymentMode) -> InvoiceDraft {
         InvoiceDraft {
+            tenders: Vec::new(),
             customer_id: None,
             customer_name: Some("Meena".to_owned()),
             customer_phone: Some("9876543210".to_owned()),

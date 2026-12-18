@@ -34,6 +34,22 @@ CGST/SGST/IGST **net of customer credit notes**, plus 4A input-tax credit from
 purchase bills: taxable value and input CGST/SGST or IGST. Invoice and
 credit-note counts are included in a `dzybills` metadata block.
 
+The export also carries the 3.2 split and the 4(B)/4(D) ITC tables. 3.1(a)
+excludes export and SEZ supplies (see below), which are reported in 3.1(b)
+zero-rated fields (`zero_rated_taxable`, `zero_rated_igst`); 3.2 covers regular
+supplies only. 3.2
+splits the net outward supplies (again net of customer credit notes) into
+**inter-state** (IGST) and **intra-state** (CGST/SGST) rows, comparing each
+invoice's snapshotted place of supply with the branch GSTIN's state code
+(Tamil Nadu fallback `33`). 4(B) sums the month's ITC reversal register
+(manual entries) plus rule-based reversals from the latest archived 2B
+statement: invoices and amendments flagged ITC-unavailable or reverse-charge
+that have not already been linked to a manual reversal. 4(D) is 4A minus
+4(B) per tax head. JSON gains `sup_details.inter_sup`, `sup_details.intra_sup`,
+`itc_elg.itc_rev` and `itc_elg.itc_net`; CSV gains matching rows. This remains
+a working export, not a portal-schema GSTR-3B filing; cess is not reversed or
+reported, and there is no tax-paid liability ledger or carry-forward.
+
 ## GSTR-9 working annual summary
 
 GST → **GSTR-9** uses any date inside one financial year and exports the full
@@ -75,8 +91,26 @@ reconciliation, including book/portal taxable and tax totals per row, under the
 local `exports` folder. Matching is exact after trimming and uppercasing GSTIN
 and invoice number; there is no leading-zero probable match or ₹1 tolerance.
 GSTR-2A document-level files are accepted, but real 2B files are the primary
-tested shape. Reconciliation is recomputed from the chosen file; the app does not
-download GSTR-2B/2A from GSTN or persist a statement archive.
+tested shape. The app does not download GSTR-2B/2A from GSTN, but every
+imported file is **archived**: the parsed statement is stored per branch and
+return month with its SHA-256 fingerprint, and re-importing the same file is a
+no-op. When several files exist for one month the newest import is the active
+snapshot. **Load archived** re-runs reconciliation from the newest snapshot
+without needing the original file; archive listing shows the file name and
+document count.
+
+**ITC reversal register.** The GST screen adds an **ITC reversal register
+(GSTR-3B 4B)** panel for the selected month: choose a reason (Rule 37, Rule
+42, Rule 43, Ineligible credit, Other), document label, optional note and
+CGST/SGST/IGST amounts, then **Add reversal**; entries list with **Delete**.
+Reconciliation rows whose ITC needs review and carry positive portal tax
+(ITC-unavailable, reverse-charge, mismatched or missing-in-books invoices and
+amendments) show a one-click **Add reversal** button that saves a linked entry
+using the portal tax split with the Ineligible-credit reason; such linked
+documents are excluded from the rule-based 4(B)(2) total so credit is never
+reversed twice. Manual entries can be added or adjusted through the form;
+nothing is posted until an operator adds an entry, and the register feeds the
+GSTR-3B 4(B)/4(D) rows.
 
 ![GSTR-2B purchase reconciliation](ui/set10-gstr2b-reconciliation.png)
 
@@ -133,14 +167,78 @@ reason code 1-4 and optional remark; attempts are recorded in `irp_actions`.
 Direct NIC IRP authentication, payload encryption, and CMS signing remain
 delegated to the GSP.
 
+## Portal retry queue
+
+Failed e-way and e-invoice portal operations are queued for durable retry
+(GST → E-way bill → **Portal retry queue**). Five operations are tracked:
+e-way submit, e-way cancel, e-way Part B update, e-invoice submit and
+e-invoice cancel. When an immediate call is rejected or the endpoint is
+unreachable, the exact request payload is stored in `portal_retry_queue` and
+scheduled with backoff: 1 minute, 5 minutes, 15 minutes, 1 hour, then every
+6 hours. After **8** failed attempts the entry becomes **abandoned** with the
+last portal error shown in the queue card.
+
+The desktop retries due entries quietly every 5 minutes while signed in;
+**Retry all now** resets pending and abandoned entries to attempt zero, sends
+them immediately and reports attempted/submitted/failed/abandoned counts.
+Retries re-read the current GSP/IRP configuration, verify the invoice still
+exists locally, and replay the shared response handling: a successful e-way
+submit updates `eway_submissions`, a successful cancel/Part B update adds a
+new `eway_actions` row, a successful IRP submit updates `irp_submissions`, and
+a successful IRP cancel adds a new `irp_actions` row. A successful manual
+resubmission clears any pending queue entry for that invoice and operation.
+Direct NIC/IRP encryption and signing remain delegated to the GSP.
+
+## Exports, SEZ and bill-to/ship-to
+
+Billing's **Supply** selector supports Regular, Export with IGST, Export under
+LUT/bond, SEZ supply with IGST and SEZ supply under LUT/bond. Regular sales
+keep intra/inter-state GST from the place of supply. Exports fix the place of
+supply at `96` (outside India), clear the buyer GSTIN and reject Indian
+ship-to details; Export with IGST charges IGST at the slab rate while Export
+under LUT is zero-rated. SEZ supplies need the recipient GSTIN on the customer
+and follow the SEZ state for place of supply; SEZ with IGST charges IGST and
+SEZ under LUT is zero-rated. On zero-rated lines the full discounted price is
+the taxable value with no GST back-calculation.
+
+The ship-to GSTIN, name and address fields implement bill-to/ship-to for
+Regular B2B and SEZ invoices: the customer (bill-to) must have a GSTIN, the
+ship-to GSTIN must be 15 letters/digits, and the ship-to state (derived from its
+GSTIN) becomes the expected place of supply. The invoice snapshots
+`supply_type`, `place_of_supply`, `customer_gstin`, `ship_to_gstin`,
+`ship_to_name`, `ship_to_address` and `ship_to_state`; credit notes compute
+zero-rated returns without tax and the snapshot travels in the invoice sync
+payload (older payloads default to `regular`).
+
+**GSTR-1** renders exports under the `exp` section grouped by `exp_typ`
+(`WPAY` for Export with IGST, `WOPAY` for LUT) and SEZ supplies in `b2b` with
+`inv_typ` `S`; regular B2B ship-to keeps `ctin` = bill-to GSTIN and `pos` =
+ship-to state. Exports and SEZ are excluded from `b2cs`/`b2cl`; credit notes
+remain in `cdnr`/`cdnur` (there is no export credit-note section) and HSN
+classifies export/SEZ rows as `hsn_b2b`. **GSTR-3B** excludes export and SEZ
+invoices (and returns against them) from 3.1(a) and the 3.2 split, reporting
+them in new `zero_rated_taxable`/`zero_rated_igst` fields (`sup_details.zero_rated`,
+CSV row `3.1(b)`, net of zero-rated credit notes); `zero_rated_igst` carries
+IGST paid on zero-rated exports/SEZ. **E-invoice** INV-01 uses `SupTyp`
+`EXPWP`/`EXPWOP` for exports (buyer Gstin `URP`) and adds `ShipDtls` when
+ship-to is present; the working e-way payload sets `subSupplyType` `3` with
+`subSupplyDesc` `Export` (otherwise `1`/`Supply`). Port/shipping-bill details
+remain out of scope.
+
 ## Boundaries
 
-- Inter-state IGST and B2CL are supported; no export/SEZ or bill-to/ship-to.
+- Inter-state IGST and B2CL are supported. Exports (with IGST or under LUT) and
+  SEZ supplies (with IGST or under LUT) and B2B bill-to/ship-to are supported on
+  the desktop; the Android bridge/mobile stays Regular-only. Port/shipping-bill
+  details and a separate export credit-note section are not implemented.
 - E-way bill JSON captures Part A and Part B; portal submission, cancel and Part B
   update go through a GSP/middleware adapter, not direct NIC.
 - GSTR-3B ITC covers captured purchase invoices. GSTR-2B/2A reconciliation is
-  file-import only; there is no GSTN download, GSTR-2B statement archive, ITC
-  reversal, or the 3.2/4B tables.
+  file-import only (no GSTN download); imports are archived per month and the
+  ITC reversal register (CGST/SGST/IGST only, no cess) feeds 4(B)/4(D). 3.2
+  splits outward supplies into inter-state and intra-state. There is no
+  tax-paid liability ledger, ITC carry-forward/opening balance or portal
+  submission.
 - GSTR-1 JSON is validated against a pinned third-party schema mirror; GSTN
   portal/offline-utility acceptance is still not tested.
 - GSTR-9 is a working annual summary. GSTR-9C is a working reconciliation: the
@@ -148,8 +246,9 @@ delegated to the GSP.
   year, compares them with local GSTR-9 totals, and exports JSON/CSV with
   differences. It is not a portal-schema GSTR-9C and does not reconcile audited
   P&L expenses or other income. E-way and IRP submission
-  use GSP/middleware adapters; direct NIC/IRP encryption/certification and
-  submission retry are not implemented. E-way cancel/Part B update and e-invoice
-  cancel are implemented against that adapter.
+  use GSP/middleware adapters with a durable retry queue (backoff, attempt
+  cap, manual retry); direct NIC/IRP encryption/certification remains
+  delegated to the GSP. E-way cancel/Part B update and e-invoice cancel are
+  implemented against that adapter.
 - Period is derived from the date range's first month after validating that the
   range stays in one month.

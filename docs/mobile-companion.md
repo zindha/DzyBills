@@ -46,11 +46,25 @@ POST /v1/sales/quote
 POST /v1/sales
 {client_sale_id, payment_mode, lines, customer_id?, loyalty_points?,
  customer_name?, customer_phone?, patient_address?,
- doctor_id?, doctor_name?, prescriber_registration?, prescription_number?}
+ doctor_id?, doctor_name?, prescriber_registration?, prescription_number?,
+ tenders?: [{mode, amount_paise}]}
 -> {ok, client_sale_id, invoice_id, invoice_number, payment_mode,
     total_paise, taxable_paise, cgst_paise, sgst_paise, round_off_paise,
     loyalty_points_earned, loyalty_points_redeemed,
     loyalty_discount_paise, receipt_text, lines}
+
+GET /v1/held-bills
+-> [{id, label, created_at, draft:{customer_id?, customer_name?,
+    customer_phone?, payment_mode_code, loyalty_points,
+    tenders:[{mode_code, amount_paise}],
+    lines:[{medicine_id, units, discount_bp}]}}]
+
+POST /v1/held-bills
+{label, draft:{...same draft as GET...}}
+-> {ok, id}
+
+DELETE /v1/held-bills/{id}
+-> {ok, deleted}   (deleted is false when the bill was already gone)
 
 GET /v1/doctors/search?q=<text>
 -> [{id, name, registration, specialty}]
@@ -73,8 +87,20 @@ POST /v1/stock/scan
 {barcode, qty, batch_no, expiry, mrp_paise, cost_paise}
 -> {ok, medicine_name, message}
 
+GET /v1/medicines/branch-search?q=<text>
+-> [{id, name, pack, mrp_paise, composition, manufacturer}] (branch masters only)
+
+POST /v1/barcodes/register
+{barcode, medicine_id}
+-> {ok, medicine_id, barcode, already_registered, medicine_name}
+
+POST /v1/scan/batch
+{batch_number}
+-> {found, candidates:[{medicine, batch_number, expiry,
+    units_on_hand, mrp_paise, barcodes}]}
+
 POST /v1/bills
-{supplier_hint?, invoice_no_hint?, pages:[
+{supplier_hint?, invoice_no_hint?, client_upload_id?, pages:[
   {image_b64, mime, ocr_text, blocks:[{text, x, y, w, h}]}
 ]}
 -> {upload_id, status}
@@ -87,7 +113,35 @@ Errors: JSON {error, message}, HTTP 400/401/409/413/422/500.
 
 `medicine` has the same shape as a search result. The phone preserves optional `draft_lines` as JSON and shows a count if it is an array; the exact server schema is documented in [mobile bridge](mobile-bridge.md#concrete-draft_lines-schema). Authoritative review happens on the desktop. OCR block coordinates are integer pixels relative to the uploaded, rotated JPEG, with origin at its top left. `image_b64` is standard Base64 without line wrapping, `mime` is `image/jpeg`, and omitted hints are absent rather than JSON null.
 
-401 invalidates the saved device credential and requests pairing again. 413 explains that the image payload is too large and asks the operator to remove pages or recapture them. Other JSON errors show the desktop's message. HTML/proxy errors get a readable generic message. Redirects and automatic network retries are disabled so credentials cannot follow another host and writes are not silently replayed. A timeout on a write may mean the desktop accepted it; check the cart/stock or pending bills before retrying. Phone sales use a device-generated `client_sale_id`: retry the same sale unchanged and the desktop returns the original invoice instead of posting a duplicate. A changed payload with the same id is a 409, and a still-processing id is also 409. Phone returns use the same contract with `client_return_id`; retry returns the original credit note, and stock is restored only once. Purchase uploads still have no idempotency key or query for an upload whose initial response was lost.
+401 invalidates the saved device credential and requests pairing again. 413 explains that the image payload is too large and asks the operator to remove pages or recapture them. Other JSON errors show the desktop's message. HTML/proxy errors get a readable generic message. Redirects and automatic network retries are disabled so credentials cannot follow another host and writes are not silently replayed. A timeout on a write may mean the desktop accepted it; check the cart/stock or pending bills before retrying. Phone sales use a device-generated `client_sale_id`: retry the same sale unchanged and the desktop returns the original invoice instead of posting a duplicate. A changed payload with the same id is a 409, and a still-processing id is also 409. Phone returns use the same contract with `client_return_id`; retry returns the original credit note, and stock is restored only once. Purchase uploads carry a phone-generated `client_upload_id`; retrying the same identity returns the original upload instead of storing duplicate evidence.
+
+## Held bills, split payment and repeat
+
+**Hold this bill for later** parks the current phone cart on the paired
+desktop with a short label, so it can resume on the phone or at the counter
+(desktop billing screen's **Held bills** list). The draft carries customer, doctor,
+payment mode, loyalty and line medicine ids/units only; no price or stock is
+reserved. **Show held bills** lists the branch's parked bills with their line
+and unit counts; **Resume** loads one into the cart, re-quotes it through
+`POST /v1/sales/quote` (fresh FEFO batch, price, offers and stock) and removes
+it from the held list so two operators cannot post it twice. **Delete**
+removes a bill that is no longer needed.
+
+**Split payment** takes several modes in one bill: enter an amount for cash,
+UPI, card and/or credit. At least one amount must be positive, each mode may
+appear once, and the parts must sum exactly to the quoted payable; the first
+non-zero mode (in cash, UPI, card, credit order) becomes the bill's headline
+mode. A credit part requires a selected customer account, exactly like a
+whole credit sale. The phone sends the parts as
+`tenders:[{mode,amount_paise}]` on quote and create, and the desktop applies
+its normal validation (positive parts, unique modes, first mode equal to
+`payment_mode`, exact sum).
+
+After a sale posts (or queues offline), the phone keeps a local copy of the
+cart. **Repeat last bill** reloads those medicines, customer and payment
+mode at today's prices and re-quotes before the operator completes it; the
+copy is cleared on unpair and is never used to skip stock or prescription
+checks.
 
 ## Pairing and security
 
@@ -106,9 +160,50 @@ server-side failure. The queue is capped at 50 writes, keeps the original
 `client_sale_id`/`client_return_id`, and is retried with **Sync pending
 sales/returns**; rejected items do not block later ones and can be discarded
 explicitly. It also retries automatically on app start when the desktop is
-reachable and when Android reports a newly available network. There is no OS
-background worker while the app is closed, Bluetooth printer path, or built-in
-TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+reachable, when Android reports a newly available network, and through a
+WorkManager periodic worker with a connected-network constraint (15-minute
+minimum) even while the app is closed. The worker uses the same queue and client
+identities; transport failures retry and permanent rejections stay for manual
+review. There is no Bluetooth printer path or built-in TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+
+## Stock audit
+
+**Stock audit** on Home counts from the shelf: scan a medicine, read its
+recorded batches (`GET /v1/medicines/{id}/batches`), enter the counted
+units per batch into the basket, scan the next medicine, then submit once
+(`POST /v1/stock/audit`, inventory permission). The desktop posts the same
+transaction as its own stock-audit screen — variances adjust batch stock
+and write movements — and the phone confirms the batch count and net
+variance. Counts are keyed by medicine + batch number, exactly like the
+desktop audit. Unknown barcodes can be registered to a branch medicine
+from this screen too.
+
+## Printing a bill via Bluetooth
+
+On a posted phone sale, **Print via Bluetooth** sends the desktop receipt
+text as ESC/POS to a bonded thermal printer over the standard SPP profile
+(`₹` becomes `Rs.`, glyphs outside the printer code page become `?`, the
+`TOTAL` line is bold, paper is fed and cut). Printers must already be
+paired in Android **Settings → Bluetooth**; the app lists bonded devices,
+asks for the `BLUETOOTH_CONNECT` permission at runtime, and remembers the
+last printer used. Printing never changes the sale — failures only report
+on the phone. Desktop Bluetooth printing is not implemented.
+
+## Sharing bills and payment reminders
+
+Sharing always opens the operator's own WhatsApp or SMS app with the message
+prefilled; the app never sends messages itself and holds no provider
+credentials. On the posted-sale screen, **Share bill on WhatsApp**,
+**Share bill via SMS** and the generic **Share bill…** chooser send the
+desktop-rendered receipt text. When a customer with an outstanding balance
+is selected on the sale screen, **Remind on WhatsApp** / **Remind by SMS**
+prefill the payment-reminder wording (`Hello <name>, this is <pharmacy>.
+Your outstanding balance is ₹…`) addressed to that customer's mobile when
+one is recorded. Indian numbers are normalised to `91…`; without a usable
+number the generic WhatsApp picker link is used. The desktop offers the
+same bill sharing (Billing → **WhatsApp bill**) and reminders (Customers →
+**Remind on WhatsApp**). Hosted WhatsApp Business API / SMS-gateway sending,
+bulk reminders and scheduled auto-reminders are not implemented.
 
 ## Phone returns
 
@@ -123,6 +218,8 @@ sale, edit a credit note, or return more than the remaining paid units.
 ## Capture and OCR
 
 Google code scanner supplies the camera UI; the requested `play-services-mlkit-barcode-scanning` supplies photo barcode recognition. This avoids CameraX and an in-app camera permission. System camera capture uses a private FileProvider URI, and gallery import uses the Android content picker. Scan again can repeat camera scans, and duplicate product scans increment the pending quantity. Sending is explicit.
+
+When a scan matches no medicine, the Sale and Stock screens offer **register this barcode**: search branch medicines, choose the intended master, and the desktop assigns the scanned barcode to it (inventory permission required, duplicate-owned barcodes are rejected, re-registering the same pair reports `already_registered`). Creating a brand-new medicine stays on the desktop, where GST/HSN/schedule/conversion must be confirmed explicitly. A **pack photo** can also be read for its printed batch number: the phone OCRs the photo and only explicitly labelled `Batch`/`B.No` and `EXP`/`Expiry` values are used — on Stock they prefill the batch/expiry fields for the operator to check, and on Sale the batch is looked up on the desktop (`POST /v1/scan/batch`), which returns every in-stock medicine using that batch for the operator to choose from.
 
 Bill pages are decoded sequentially using sample sizes, EXIF rotation is applied, the longest side is limited to 1600 pixels, and JPEG compression bounds each page to 750 KiB. At most five pages are accepted per upload. OCR runs against that exact JPEG so block coordinates match it. Small thumbnails are decoded separately; full page bitmaps are not retained in Compose state. Private bill drafts and upload history survive process restart. Nothing uploads automatically when connectivity returns.
 

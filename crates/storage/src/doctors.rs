@@ -28,6 +28,7 @@ impl Database {
         ensure_doctor_registration(&self.pool, &context.branch_id, draft, None).await?;
         let now = current_timestamp()?;
         let id = Uuid::new_v4().to_string();
+        let mut transaction = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO doctors
                 (id, tenant_id, branch_id, name, registration_number, specialty, phone,
@@ -45,8 +46,20 @@ impl Database {
         .bind(i64::from(draft.is_active))
         .bind(now)
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        let sync_payload = doctor_sync_payload(&id, draft, now);
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "doctor",
+            &id,
+            "create",
+            &sync_payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
         let payload = serde_json::json!({
             "name": draft.name.trim(),
             "commission_bp": draft.commission_bp,
@@ -84,6 +97,7 @@ impl Database {
         let context = self.branch_context().await?;
         ensure_doctor_registration(&self.pool, &context.branch_id, draft, Some(doctor_id)).await?;
         let now = current_timestamp()?;
+        let mut transaction = self.pool.begin().await?;
         let updated = sqlx::query(
             "UPDATE doctors
              SET name = ?, registration_number = ?, specialty = ?, phone = ?,
@@ -99,11 +113,23 @@ impl Database {
         .bind(now)
         .bind(doctor_id)
         .bind(&context.branch_id)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
         if updated.rows_affected() == 0 {
             return Err(StorageError::DoctorNotFound);
         }
+        let sync_payload = doctor_sync_payload(doctor_id, draft, now);
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "doctor",
+            doctor_id,
+            "update",
+            &sync_payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
         let payload = serde_json::json!({
             "name": draft.name.trim(),
             "commission_bp": draft.commission_bp,
@@ -225,17 +251,28 @@ impl Database {
             .await?;
         draft.validate()?;
         let context = self.branch_context().await?;
+        let now = current_timestamp()?;
+        let mut transaction = self.pool.begin().await?;
         let exists: Option<i64> =
             sqlx::query_scalar("SELECT 1 FROM doctors WHERE id = ? AND branch_id = ?")
                 .bind(draft.doctor_id.trim())
                 .bind(&context.branch_id)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *transaction)
                 .await?;
         if exists.is_none() {
             return Err(StorageError::DoctorNotFound);
         }
-        let now = current_timestamp()?;
         let id = Uuid::new_v4().to_string();
+        let reference = draft
+            .reference
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty());
+        let note = draft
+            .note
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty());
         sqlx::query(
             "INSERT INTO doctor_payouts
                 (id, tenant_id, branch_id, doctor_id, amount_paise, mode, reference,
@@ -248,24 +285,12 @@ impl Database {
         .bind(draft.doctor_id.trim())
         .bind(draft.amount.paise())
         .bind(draft.mode.code())
-        .bind(
-            draft
-                .reference
-                .as_deref()
-                .map(str::trim)
-                .filter(|text| !text.is_empty()),
-        )
-        .bind(
-            draft
-                .note
-                .as_deref()
-                .map(str::trim)
-                .filter(|text| !text.is_empty()),
-        )
+        .bind(reference)
+        .bind(note)
         .bind(draft.paid_on.to_iso())
         .bind(actor_user_id)
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
         let payload = serde_json::json!({
             "doctor_id": draft.doctor_id.trim(),
@@ -273,7 +298,7 @@ impl Database {
             "mode": draft.mode.code(),
         });
         audit_doctor(
-            &self.pool,
+            &mut *transaction,
             &context,
             actor_user_id,
             "DOCTOR_PAYOUT",
@@ -282,6 +307,27 @@ impl Database {
             &payload.to_string(),
         )
         .await?;
+        let sync_payload = serde_json::json!({
+            "doctor_id": draft.doctor_id.trim(),
+            "amount_paise": draft.amount.paise(),
+            "mode": draft.mode.code(),
+            "reference": reference,
+            "note": note,
+            "paid_on": draft.paid_on.to_iso(),
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "doctor_payout",
+            &id,
+            "create",
+            &sync_payload,
+            now,
+        )
+        .await?;
+        transaction.commit().await?;
         Ok(id)
     }
 }
@@ -325,15 +371,32 @@ fn map_doctor(row: &sqlx::sqlite::SqliteRow) -> Result<DoctorRecord, StorageErro
     })
 }
 
-async fn audit_doctor(
-    pool: &sqlx::SqlitePool,
+fn doctor_sync_payload(doctor_id: &str, draft: &DoctorDraft, now: i64) -> String {
+    serde_json::json!({
+        "doctor_id": doctor_id,
+        "name": draft.name.trim(),
+        "registration_number": draft.registration_number.trim(),
+        "specialty": draft.specialty.trim(),
+        "phone": draft.phone.trim(),
+        "commission_bp": draft.commission_bp,
+        "is_active": draft.is_active,
+        "created_at": now,
+    })
+    .to_string()
+}
+
+async fn audit_doctor<'e, E>(
+    executor: E,
     context: &super::BranchContext,
     actor_user_id: Option<&str>,
     event_type: &str,
     entity_id: &str,
     now: i64,
     payload: &str,
-) -> Result<(), StorageError> {
+) -> Result<(), StorageError>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
     sqlx::query(
         "INSERT INTO audit_logs
             (id, tenant_id, branch_id, terminal_id, actor_user_id, event_type,
@@ -349,7 +412,7 @@ async fn audit_doctor(
     .bind(entity_id)
     .bind(now)
     .bind(payload)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }
@@ -438,6 +501,7 @@ mod tests {
 
     fn bill(medicine_id: &str) -> InvoiceDraft {
         InvoiceDraft {
+            tenders: Vec::new(),
             customer_id: None,
             customer_name: None,
             customer_phone: None,

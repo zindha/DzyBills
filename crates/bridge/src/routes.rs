@@ -1,6 +1,9 @@
 use std::net::IpAddr;
 
-use dzybills_domain::{BusinessDate, InventoryError, Money, Permission, StockReceipt};
+use dzybills_domain::{
+    BusinessDate, InventoryError, Money, Permission, StockAuditDraft, StockAuditLineDraft,
+    StockReceipt,
+};
 use dzybills_storage::StorageError;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -42,16 +45,18 @@ pub(crate) async fn route(
         .target
         .split_once('?')
         .unwrap_or((&request.target, ""));
-    match (request.method.as_str(), path) {
-        ("GET", "/v1/medicines/search") => {
-            let query = search_query(query)?;
-            let medicines = state
-                .database
-                .search_medicine_catalog(&query, 25, Some(&state.actor))
-                .await
-                .map_err(map_storage)?;
-            Ok(Value::Array(medicines.into_iter().map(|m|json!({"id":m.id.to_string(),"name":m.name,"pack":m.pack,"mrp_paise":m.mrp_paise,"composition":m.composition,"manufacturer":m.manufacturer})).collect()))
+    if query.is_empty() {
+        if let Some(result) = held_bills_route(state, path, request).await {
+            return result;
         }
+    }
+    match (request.method.as_str(), path) {
+        ("GET", "/v1/medicines/search") => catalogue_search(state, query).await,
+        ("GET", "/v1/medicines/branch-search") => branch_search(state, query).await,
+        ("POST", "/v1/barcodes/register") if query.is_empty() => {
+            register_barcode(state, decode(request)?).await
+        }
+        ("POST", "/v1/scan/batch") if query.is_empty() => scan_batch(state, decode(request)?).await,
         ("POST", "/v1/scan") if query.is_empty() => {
             let scan: Scan = decode(request)?;
             if !matches!(scan.mode.as_str(), "sale" | "stock") {
@@ -87,6 +92,20 @@ pub(crate) async fn route(
             crate::sales::doctors(state, &query).await
         }
         ("POST", "/v1/stock/scan") if query.is_empty() => stock(state, decode(request)?).await,
+        ("POST", "/v1/stock/audit") if query.is_empty() => {
+            stock_audit(state, decode(request)?).await
+        }
+        ("GET", path)
+            if query.is_empty()
+                && path.starts_with("/v1/medicines/")
+                && path.ends_with("/batches") =>
+        {
+            medicine_batches(
+                state,
+                &path["/v1/medicines/".len()..path.len() - "/batches".len()],
+            )
+            .await
+        }
         ("POST", "/v1/bills") if query.is_empty() => {
             state
                 .upload_bill(&device, decode::<BillRequest>(request)?)
@@ -96,6 +115,26 @@ pub(crate) async fn route(
             state.bill_status(&device, &path[10..]).await
         }
         _ => Err(BridgeError::BadRequest),
+    }
+}
+
+/// Held-bill endpoints, dispatched before the main match so `route` stays
+/// under the line limit. The caller has already ensured no query string.
+async fn held_bills_route(
+    state: &State,
+    path: &str,
+    request: &Request,
+) -> Option<Result<Value, BridgeError>> {
+    match (request.method.as_str(), path) {
+        ("GET", "/v1/held-bills") => Some(crate::held_bills::list(state).await),
+        ("POST", "/v1/held-bills") => match decode(request) {
+            Ok(body) => Some(crate::held_bills::save(state, body).await),
+            Err(error) => Some(Err(error)),
+        },
+        ("DELETE", path) if path.starts_with("/v1/held-bills/") => {
+            Some(crate::held_bills::delete(state, &path["/v1/held-bills/".len()..]).await)
+        }
+        _ => None,
     }
 }
 
@@ -114,6 +153,29 @@ struct Scan {
 struct Sale {
     barcode: String,
     qty: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BarcodeRegister {
+    barcode: String,
+    medicine_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BatchScan {
+    batch_number: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditRequest {
+    lines: Vec<AuditLineRequest>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditLineRequest {
+    medicine_id: String,
+    batch_number: String,
+    counted_units: i64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -210,14 +272,175 @@ async fn stock(state: &State, scan: Stock) -> Result<Value, BridgeError> {
     )
 }
 
+async fn catalogue_search(state: &State, query: &str) -> Result<Value, BridgeError> {
+    let query = search_query(query)?;
+    let medicines = state
+        .database
+        .search_medicine_catalog(&query, 25, Some(&state.actor))
+        .await
+        .map_err(map_storage)?;
+    Ok(Value::Array(medicines.into_iter().map(|m|json!({"id":m.id.to_string(),"name":m.name,"pack":m.pack,"mrp_paise":m.mrp_paise,"composition":m.composition,"manufacturer":m.manufacturer})).collect()))
+}
+
+async fn branch_search(state: &State, query: &str) -> Result<Value, BridgeError> {
+    let query = search_query(query)?;
+    let medicines = state
+        .database
+        .search_medicines(&query, 8, Some(&state.actor))
+        .await
+        .map_err(map_storage)?;
+    Ok(Value::Array(
+        medicines
+            .into_iter()
+            .map(|m| {
+                json!({"id":m.id,"name":m.name,"pack":format!("{} units/strip; {} strips/box",m.units_per_strip,m.strips_per_box),"mrp_paise":m.nearest_mrp.map_or(0, Money::paise),"composition":m.generic_name.unwrap_or_default(),"manufacturer":m.manufacturer.unwrap_or_default()})
+            })
+            .collect(),
+    ))
+}
+
+async fn register_barcode(state: &State, request: BarcodeRegister) -> Result<Value, BridgeError> {
+    state
+        .authorize_actor(Some(Permission::ManageInventory))
+        .await?;
+    if request.medicine_id.trim().is_empty() || request.medicine_id.chars().count() > 200 {
+        return Err(invalid("medicine_id is required"));
+    }
+    let registered = state
+        .database
+        .register_barcode(
+            request.medicine_id.trim(),
+            &request.barcode,
+            Some(&state.actor),
+        )
+        .await
+        .map_err(map_storage)?;
+    let medicine_name = lookup(state, &registered.barcode)
+        .await?
+        .map(|m| m.name)
+        .unwrap_or_default();
+    Ok(
+        json!({"ok":true,"medicine_id":registered.medicine_id,"barcode":registered.barcode,"already_registered":registered.already_registered,"medicine_name":medicine_name}),
+    )
+}
+
+async fn scan_batch(state: &State, request: BatchScan) -> Result<Value, BridgeError> {
+    let batch_number = request.batch_number.trim();
+    if batch_number.is_empty() || batch_number.chars().count() > 40 {
+        return Err(invalid("batch_number must contain 1 to 40 characters"));
+    }
+    let candidates = state
+        .database
+        .medicines_by_batch_number(batch_number, Some(&state.actor))
+        .await
+        .map_err(map_storage)?;
+    let values: Vec<Value> = candidates
+        .iter()
+        .map(|c| {
+            json!({
+                "medicine": {"id":c.medicine_id,"name":c.medicine_name,"pack":format!("{} units/strip; {} strips/box",c.units_per_strip,c.strips_per_box),"mrp_paise":c.mrp_per_unit.paise(),"composition":c.generic_name.clone().unwrap_or_default(),"manufacturer":c.manufacturer.clone().unwrap_or_default()},
+                "batch_number": c.batch_number,
+                "expiry": c.expiry_date,
+                "units_on_hand": c.units_on_hand,
+                "mrp_paise": c.mrp_per_unit.paise(),
+                "barcodes": c.barcodes,
+            })
+        })
+        .collect();
+    Ok(json!({"found": !values.is_empty(), "candidates": values}))
+}
+
+async fn medicine_batches(state: &State, medicine_id: &str) -> Result<Value, BridgeError> {
+    state
+        .authorize_actor(Some(Permission::ManageInventory))
+        .await?;
+    let medicine_id = medicine_id.trim();
+    if medicine_id.is_empty() || medicine_id.len() > 200 || medicine_id.contains('/') {
+        return Err(invalid("medicine not found in this branch"));
+    }
+    let c = &state.scope;
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM medicines WHERE id = ? AND tenant_id = ? AND branch_id = ? AND is_active = 1",
+    )
+    .bind(medicine_id)
+    .bind(&c.tenant_id)
+    .bind(&c.branch_id)
+    .fetch_optional(state.database.pool())
+    .await?;
+    if exists.is_none() {
+        return Err(invalid("medicine not found in this branch"));
+    }
+    let rows = sqlx::query(
+        "SELECT id, batch_number, expiry_date, units_on_hand, mrp_per_unit_paise
+         FROM batches
+         WHERE medicine_id = ? AND branch_id = ?
+         ORDER BY expiry_date, id",
+    )
+    .bind(medicine_id)
+    .bind(&c.branch_id)
+    .fetch_all(state.database.pool())
+    .await?;
+    let mut batches = Vec::with_capacity(rows.len());
+    for row in &rows {
+        batches.push(json!({
+            "batch_id": row.try_get::<String, _>("id")?,
+            "batch_number": row.try_get::<String, _>("batch_number")?,
+            "expiry": row.try_get::<String, _>("expiry_date")?,
+            "units_on_hand": row.try_get::<i64, _>("units_on_hand")?,
+            "mrp_paise": row.try_get::<i64, _>("mrp_per_unit_paise")?,
+        }));
+    }
+    Ok(Value::Array(batches))
+}
+
+async fn stock_audit(state: &State, request: AuditRequest) -> Result<Value, BridgeError> {
+    state
+        .authorize_actor(Some(Permission::ManageInventory))
+        .await?;
+    if request.lines.is_empty() || request.lines.len() > 500 {
+        return Err(invalid("audit lines must contain 1 to 500 batches"));
+    }
+    let today = state.database.business_date().await.map_err(map_storage)?;
+    let draft = StockAuditDraft {
+        date: today,
+        notes: Some("Phone stock audit".to_owned()),
+        lines: request
+            .lines
+            .iter()
+            .map(|line| StockAuditLineDraft {
+                medicine_id: line.medicine_id.trim().to_owned(),
+                batch_number: line.batch_number.trim().to_owned(),
+                counted_units: line.counted_units,
+            })
+            .collect(),
+    };
+    let record = state
+        .database
+        .create_stock_audit(&draft, Some(&state.actor))
+        .await
+        .map_err(map_storage)?;
+    Ok(json!({
+        "ok": true,
+        "audit_id": record.id,
+        "audit_date": record.audit_date,
+        "line_count": record.line_count,
+        "total_variance": record.total_variance,
+    }))
+}
+
 pub(crate) fn map_storage(error: StorageError) -> BridgeError {
     match error {
         StorageError::Forbidden => BridgeError::Unauthorized,
+        StorageError::DuplicateBarcode(_) => {
+            BridgeError::Conflict("barcode is already assigned to another medicine".to_owned())
+        }
         StorageError::Inventory(InventoryError::QuantityOverflow) => {
             BridgeError::Conflict("batch quantity exceeds the supported range".to_owned())
         }
         StorageError::Inventory(e) => invalid(&e.to_string()),
         StorageError::MedicineNotFound => invalid("medicine is no longer active in this branch"),
+        StorageError::BatchNotFound => invalid("audit batch not found in this branch"),
+        StorageError::HeldBill(error) => invalid(&error.to_string()),
         e => BridgeError::Storage(e),
     }
 }

@@ -106,7 +106,28 @@ impl CloudStore {
             let outcome = if let Some(row) = row {
                 let accepted: String = row.try_get("envelope_json")?;
                 let existing: SyncEvent = serde_json::from_str(&accepted)?;
-                if !same_business_event(&existing, event)? {
+                // Master records legitimately evolve: a later `update`
+                // event for the same entity upserts instead of conflicting.
+                // Promise orders and cash reconciliations evolve the same
+                // way, and an expense delete retires its create. Other
+                // financial entities stay finalized-immutable.
+                let lifecycle_update = existing.event_id != event.event_id
+                    && matches!(
+                        (event.entity_type.as_str(), event.operation.as_str()),
+                        (
+                            "medicine"
+                                | "customer"
+                                | "supplier"
+                                | "doctor"
+                                | "batch"
+                                | "promise_order"
+                                | "cash_reconciliation"
+                                | "stock_transfer",
+                            "update"
+                        ) | ("promise_order" | "cash_reconciliation", "create")
+                            | ("expense", "delete")
+                    );
+                if !same_business_event(&existing, event)? && !lifecycle_update {
                     transaction.rollback().await?;
                     self.record_conflict(event, &accepted, now).await?;
                     return Err(CloudError::Conflict);
@@ -118,7 +139,13 @@ impl CloudStore {
                     });
                     continue;
                 }
-                PushOutcome::AlreadyApplied
+                if lifecycle_update {
+                    materialize::validate(event)?;
+                    materialize::insert(&mut transaction, event).await?;
+                    PushOutcome::Applied
+                } else {
+                    PushOutcome::AlreadyApplied
+                }
             } else {
                 // An existing finalized identity takes precedence over business
                 // revalidation: divergent totals must be retained as a conflict.

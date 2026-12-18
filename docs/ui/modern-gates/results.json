@@ -1,0 +1,51 @@
+﻿[
+    {
+        "gate":  "fmt",
+        "command":  "cargo fmt --all -- --check",
+        "exit":  0,
+        "seconds":  2.05,
+        "target":  "D:\\DzyBills-catalog-target"
+    },
+    {
+        "gate":  "check",
+        "command":  "cargo check --workspace --offline -j1",
+        "exit":  101,
+        "seconds":  163.46,
+        "target":  "D:\\DzyBills-catalog-target"
+    },
+    {
+        "gate":  "test",
+        "command":  "cargo test --workspace --offline -j1",
+        "exit":  101,
+        "seconds":  29.29,
+        "target":  "D:\\DzyBills-catalog-target"
+    },
+    {
+        "gate":  "clippy-domain-storage",
+        "command":  "cargo clippy -p dzybills-domain -p dzybills-storage --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  17.14,
+        "target":  "D:\\DzyBills-catalog-target"
+    },
+    {
+        "gate":  "clippy-cloud",
+        "command":  "cargo clippy -p dzybills-cloud --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  4.04,
+        "target":  "D:\\DzyBills-catalog-target"
+    },
+    {
+        "gate":  "clippy-bridge",
+        "command":  "cargo clippy -p dzybills-bridge --all-targets --offline -j1 -- -D warnings",
+        "exit":  0,
+        "seconds":  10.1,
+        "target":  "D:\\DzyBills-catalog-target"
+    },
+    {
+        "gate":  "build-desktop",
+        "command":  "cargo build -p dzybills-desktop --offline -j1",
+        "exit":  101,
+        "seconds":  53.45,
+        "target":  "D:\\DzyBills-catalog-target"
+    }
+]

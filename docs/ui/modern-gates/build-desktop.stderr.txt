@@ -1,0 +1,26 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+   Compiling sqlx-core v0.8.6
+   Compiling sqlx-sqlite v0.8.6
+   Compiling sqlx v0.8.6
+   Compiling dzybills-domain v0.1.0 (D:\Projects\DzyBills\crates\domain)
+   Compiling dzybills-storage v0.1.0 (D:\Projects\DzyBills\crates\storage)
+   Compiling dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)
+error: failed to run custom build command for `dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)`
+
+Caused by:
+  process didn't exit successfully: `D:\DzyBills-catalog-target\debug\build\dzybills-desktop-c1cef17b1d0d8267\build-script-build` (exit code: 101)
+  --- stderr
+  error: Parse error: expected a top-level item such as a component, a struct, or a global
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:5774:1
+       |
+  5774 | }
+       | ^
+
+
+  thread 'main' (20656) panicked at apps\desktop\build.rs:6:6:
+  failed to compile Slint UI: CompileError(["D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:5774: Parse error: expected a top-level item such as a component, a struct, or a global"])
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

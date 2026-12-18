@@ -138,6 +138,24 @@ Codes map to 400 (`bad_request`), 401 (`unauthorized` or `pairing_rate_limited`)
   per-unit MRP or zero when no such lot exists. Sale needs a batch when no
   unexpired stock is available; stock mode always needs batch input. Unknown
   barcode returns `{found:false,needs_batch:false}`.
+- `GET /v1/medicines/branch-search?q=...`: branch medicine masters via the
+  permission-gated `search_medicines` (Bill or ManageInventory), capped at 8.
+  Returned IDs are branch master IDs, suitable for barcode registration.
+- `POST /v1/barcodes/register`: `{barcode,medicine_id}` assigns a scanned
+  barcode to an existing active branch medicine. Requires ManageInventory
+  (bridge and storage both check). Barcode rules match medicine creation
+  (trimmed, 6–20 ASCII letters/digits, leading zeros kept). Re-registering
+  the same pair returns `already_registered:true`; a barcode owned by
+  another medicine is 409 `conflict`; malformed barcodes and unknown
+  medicines are 422. An audit entry records the assignment. Creating a new
+  medicine remains a desktop-only, explicitly confirmed operation.
+- `POST /v1/scan/batch`: `{batch_number}` (trimmed, 1–40 characters) returns
+  every unexpired, on-hand branch batch with that exact printed batch
+  number, ordered by expiry, as `{found, candidates:[{medicine,
+  batch_number, expiry, units_on_hand, mrp_paise, barcodes}]}`. Batch
+  numbers are manufacturer-scoped and can repeat across medicines, so the
+  phone presents candidates for the operator to choose; nothing is
+  dispensed or received by this lookup alone.
 - `POST /v1/sales/scan`: `{barcode,qty}` validates active medicine, positive whole
   quantity 1–9999, and currently available unexpired stock; inserts a pending
   `mobile_cart_additions` row. Returns `{ok,line_name,qty,message}`. Insufficient
@@ -161,11 +179,31 @@ Codes map to 400 (`bad_request`), 401 (`unauthorized` or `pairing_rate_limited`)
   loyalty result, line summary and rendered receipt text. A credit sale requires
   `customer_id`; a phone bill is subject to the same stock, prescription, offer
   and loyalty rules as the desktop.
+- `GET /v1/held-bills`, `POST /v1/held-bills`, `DELETE /v1/held-bills/{id}`:
+  counter bills parked from the phone or the desktop, under the same
+  `held_bills` rows and **Bill** permission as the desktop counter. `POST`
+  takes `{label, draft}` with the domain `HeldBillDraft` (customer/doctor
+  snapshot, `payment_mode_code`, `loyalty_points`, optional
+  `tenders:[{mode_code,amount_paise}]`, and `lines:[{medicine_id,units,
+  discount_bp}]`). Only medicine ids and units are stored; prices and
+  availability are re-quoted from the desktop when the bill resumes. `GET`
+  returns `{id,label,created_at,draft}` newest first; `DELETE` returns
+  `{ok,deleted}` and is idempotent. Payload size and line counts reuse the
+  storage-held-bill caps; an empty line list or an invalid draft is 422.
 - `GET /v1/customers/search?q=...`: name/mobile prefix search capped at 8, with
   derived outstanding paise and loyalty points. Only active branch customers.
 - `GET /v1/doctors/search?q=...`: active-doctor search by name, registration or
   specialty, capped at 8. Returns `{id,name,registration,specialty}`; requires
   Bill permission like the sale endpoints.
+- `GET /v1/medicines/{id}/batches`: the medicine's recorded batches in the
+  active branch (`[{batch_id, batch_number, expiry, units_on_hand,
+  mrp_paise}]`, earliest expiry first). Requires ManageInventory; an
+  unknown or inactive medicine is 422.
+- `POST /v1/stock/audit`: `{lines:[{medicine_id, batch_number,
+  counted_units}]}` (1–500 lines) records a physical count dated today
+  through the same `create_stock_audit` transaction as the desktop,
+  returning `{audit_id, audit_date, line_count, total_variance}`. Requires
+  ManageInventory; an unknown batch is 422.
 - `POST /v1/stock/scan`: `{barcode,qty,batch_no,expiry,mrp_paise,cost_paise}` calls
   existing `Database::receive_stock` with a `StockReceipt` and the desktop actor.
   Expiry must be exactly `YYYY-MM-DD`; existing rules reject expired lots and
@@ -174,9 +212,13 @@ Codes map to 400 (`bad_request`), 401 (`unauthorized` or `pairing_rate_limited`)
   `units_received`, `units_on_hand`. A top-up uses the actual existing batch and
   writes the existing purchase movement and stock audit entry. Quantity overflow
   is 409, validation errors 422. No purchase invoice is silently fabricated.
-- `POST /v1/bills`: optional `supplier_hint`, `invoice_no_hint`, and required
+- `POST /v1/bills`: optional `supplier_hint`, `invoice_no_hint`,
+  `client_upload_id`, and required
   `pages:[{image_b64,mime,ocr_text,blocks:[{text,x,y,w,h}]}]`. Returns durable
   `{upload_id,status:"needs_review"}` only after files and all DB rows are saved.
+  `client_upload_id` (1–128 ASCII letters/digits/hyphens/underscores) is scoped to
+  the device and terminal; a repeated request returns the original upload and
+  status instead of writing duplicate evidence.
   Images go to `<data_root>\bills\<generated UUID>\page-1.jpg`, etc. Every page
   retains its exact OCR text and block JSON; block coordinates refer to that JPEG.
 - `GET /v1/bills/{upload_id}`: returns `{upload_id,status,message,draft_lines}`
@@ -206,18 +248,33 @@ replaced with an invented quantity, price, medicine, batch, or date.
 | `mrp_paise` | integer or null | Explicitly labelled positive MRP parsed from rupees |
 | `batch_number` | string or null | Valid explicitly labelled manufacturer batch |
 | `expiry_date` | string or null | Valid explicitly labelled exact ISO date |
+| `free_units` | integer or null | Printed scheme/bonus units, never payable |
+| `discount_bp` | integer or null | Printed supplier discount in basis points |
+| `pack_units` | integer or null | Printed units per strip/box |
+| `qty_basis` | string or null | `unit`, `strip` or `box` |
+| `gst_rate_percent` | integer or null | Printed 0/5/12/18 slab |
+| `tax_basis` | string or null | `intra` (CGST+SGST) or `inter` (IGST) |
 | `confidence` | number | Completeness heuristic from 0–1, not a calibrated probability |
 | `needs_review` | boolean | A missing/uncertain mapping or receipt field requires correction |
 
-The parser recognizes `Qty`/`Quantity`, `Cost`/`Rate`, `MRP`, `Batch`/`Batch_no`/
-`Batchno`/`B.no`, and `Exp`/`Expiry`, separated from values by spaces, `:` or `=`.
+The parser has two conservative paths. A supplier table with a detectable column
+header (`Qty`, `Free`, `Rate`, `Disc`, `GST`, `MRP`, `Batch`, `Expiry`, `Pack`) is
+mapped right to left, or position by position when the token count matches the
+header exactly. A shifted or merged OCR row is declined instead of guessed. Without
+an active header, explicitly labelled fields (`Qty:10`, `Rate:100`) are used. Both
+paths recognize `Qty`/`Quantity`, `Free`/`Bonus`, `Cost`/`Rate`/`PTR`,
+`Disc`/`Discount`, `GST`/`Tax`, `Pack`, `MRP`, `Batch`/`Batch_no`/`Batchno`/`B.no`,
+and `Exp`/`Expiry`, separated from values by spaces, `:` or `=`. A printed discount
+reduces the printed taxable rate; a printed pack (`10x10`, `10's`) records the
+quantity basis. Month-only expiry uses the last calendar day of that month.
+
 It matches catalogue names and compositions, links only unique branch name and
 manufacturer matches, and preserves unknown product lines. Composition-only
 suggestions remain unmapped and uncertain. Common invoice/total/header lines are
-skipped. Ambiguous unlabelled column layouts, bonus units, discounts, tax, packs,
-month-only expiry, Tamil handwriting and OCR mistakes need manual review. The parser
-does not invent a month-end date, infer tax, calculate unit conversion from catalogue
-packs, or supply cost from catalogue MRP. All lines, including complete suggestions
+skipped. Ambiguous unlabelled columns, Tamil handwriting and OCR mistakes still
+need manual review. The parser does not infer a missing tax slab, convert a strip
+or box quantity into dispensing units without a printed or master pack, or supply
+cost from catalogue MRP. All lines, including complete suggestions
 with `needs_review:false`, require explicit desktop approval. `needs_review:false`
 means fields were found, not that a purchase is safe to post.
 

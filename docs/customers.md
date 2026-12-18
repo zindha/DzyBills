@@ -122,7 +122,8 @@ the guarantee that a cash invoice creates no ledger entry.
   invoice's loyalty redemption proportionally. Udhaar reduces without appearing
   as an account payment in the day book. All returns with a customer restore
   redeemed points and reverse earned points proportionally.
-- No opening-balance import for shops migrating from Localwell or ShopAid.
-- No ageing report (0–30 / 31–60 / 61+ days).
+- Opening balances can be recorded once per customer for shops migrating from
+  Localwell or ShopAid. The Customers screen shows the 0–30, 31–60 and 61+ day
+  ageing of the unpaid balance; payments settle the oldest debts first.
 - Statements page in 100-entry blocks in the customer screen; there is no
   free-text search or date filter inside the statement.

@@ -21,14 +21,15 @@ The design goal is practical feature parity with established Tamil Nadu pharmacy
 
 | Area | Included |
 |---|---|
-| Billing | Barcode/name search, FEFO batches, GST-inclusive pricing, CGST/SGST/IGST, line discounts, whole-rupee rounding, cash/UPI/card/credit, receipts, reprints |
+| Billing | Barcode/name search, FEFO batches, GST-inclusive pricing, CGST/SGST/IGST, line discounts, whole-rupee rounding, cash/UPI/card/credit, receipts, reprints, persistent held bills (resume after restart), repeat-last-bill and promise orders with in-stock substitutes |
 | Inventory | Medicine master, barcode registry, batch/expiry/cost/MRP, stock movements, rack/bin locations, MRP history, stock audits |
-| Purchasing | Suppliers, purchase orders, purchase bills, GST/ITC capture, supplier payments, supplier returns, medicine CSV import and reference catalogue |
+| Purchasing | Suppliers, purchase orders, purchase bills, distributor bill-file import (CSV/TSV/XLSX into the review draft), GST/ITC capture, supplier payments, supplier returns, medicine CSV import and reference catalogue |
 | Customers | Customer master, credit/udhaar ledger, outstanding statements, payments, credit limits |
 | Clinical | Prescriber master, prescriptions, Schedule H/H1/X enforcement, doctor referral commission and payouts |
 | Compliance | GSTR-1, GSTR-3B, GSTR-9, GSTR-9C working papers, GSTR-2B/2A reconciliation, e-invoice/IRN, e-way bills, HSN/slab reports |
-| Operations | Day book, expenses, cash reconciliation, offers/schemes, free quantity, loyalty, stock transfers, multi-branch administration |
-| Phone | Android sales, quotes, returns, barcode scan, purchase-bill OCR, offline write queue with automatic retry on connectivity, LAN pairing/revocation |
+| Operations | Day book, expenses, cash reconciliation, trading & profit summary (net sales, COGS, margin, expenses by category, net profit; CSV export), offers/schemes, free quantity, loyalty, stock transfers, multi-branch administration |
+| Phone | Android sales, quotes, returns, barcode scan, unknown-barcode registration to a branch medicine, printed batch-number scan from pack photos, purchase-bill OCR, phone stock audit, Bluetooth thermal printing, WhatsApp/SMS bill sharing and payment reminders, offline write queue with automatic retry on connectivity, LAN pairing/revocation |
+| Desktop UI | Native Slint shell with one page scroller: Home, Billing, Inventory, Purchasing, Reports, Masters (stock audit, branches, users), Audit log with stored-payload detail, Sync status/conflicts, and Mobile evidence review |
 | Resilience | Encrypted scheduled backups, recovery key, retention, off-site folder copy, staged restore and rollback |
 | Sync | Local outbox, authenticated LAN/remote sync, reference cloud service, conflict ledger, read-only bootstrap invoice mirror, audit log |
 
@@ -93,7 +94,8 @@ cargo test --workspace --offline
 cargo clippy -p dzybills-domain -p dzybills-storage -p dzybills-cloud -p dzybills-bridge --all-targets --offline -- -D warnings
 ```
 
-Current local result: **423 workspace tests passed**, 0 failed; Android **42 unit tests passed** and the debug APK assembles. Physical printer validation, real Android-device checkout and direct NIC/IRP certification still require hardware or external credentials.
+Current local result: **451 workspace tests passed**, 0 failed; Android **42 unit tests passed** and the debug APK assembles. Physical printer validation, real Android-device checkout and direct NIC/IRP certification still require hardware or external credentials.
+The Step 3b native desktop pass — Masters, Audit, Sync and Mobile — has its own seven-gate record and 310-test baseline in [step3b-verification.md](docs/ui/step3b-verification.md).
 
 ## Documentation
 
@@ -114,6 +116,7 @@ Current local result: **423 workspace tests passed**, 0 failed; Android **42 uni
 | Mobile bridge | [mobile-bridge.md](docs/mobile-bridge.md) |
 | Cloud sync reference | [remote-sync.md](docs/remote-sync.md) |
 | Native UI design | [ui-design.md](docs/ui-design.md) |
+| Accessibility | [accessibility.md](docs/accessibility.md) |
 
 ## Project layout
 
@@ -135,7 +138,6 @@ The ten planned parity sets have working implementations, with the boundaries be
 - Physical ESC/POS, TSPL and ZPL printer validation.
 - Direct NIC/IRP authentication, encryption, CMS signing and portal acceptance.
 - Bluetooth printing and a TLS terminator for the phone bridge.
-- Automatic background sync for the Android offline queue.
 - PostgreSQL runtime/materialization; the reference cloud remains SQLite-only.
 - Broader multi-terminal bootstrap and conflict-resolution operations.
 

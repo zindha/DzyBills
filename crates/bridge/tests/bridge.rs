@@ -58,7 +58,7 @@ impl Fixture {
         token: Option<&str>,
         body: Value,
     ) -> (u16, Value) {
-        let body = if method == "GET" {
+        let body = if method == "GET" || method == "DELETE" {
             String::new()
         } else {
             body.to_string()
@@ -188,6 +188,12 @@ async fn health_is_public_and_all_operational_routes_require_bearer() {
         ("POST", "/v1/stock/scan"),
         ("POST", "/v1/bills"),
         ("GET", "/v1/bills/00000000-0000-0000-0000-000000000000"),
+        ("GET", "/v1/held-bills"),
+        ("POST", "/v1/held-bills"),
+        (
+            "DELETE",
+            "/v1/held-bills/00000000-0000-0000-0000-000000000000",
+        ),
     ] {
         assert_error(
             &f.request(method, path, None, json!({})).await,
@@ -524,6 +530,142 @@ async fn scan_reports_found_unknown_and_missing_batch_truthfully() {
 }
 
 #[tokio::test]
+async fn unknown_barcode_can_be_registered_then_found_and_batch_scan_lists_candidates() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone").await;
+    sqlx::query("INSERT INTO medicines(id,tenant_id,branch_id,name,generic_name,manufacturer,dosage_form,schedule,hsn_code,gst_rate,units_per_strip,strips_per_box,reorder_level_units,created_at,updated_at) VALUES('medicine2','tenant','branch','Ibuprofen 200','Ibuprofen','Acme','Tablet','general','3004',12,10,1,10,0,0)")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+
+    // Unknown before registration.
+    let before = f
+        .request(
+            "POST",
+            "/v1/scan",
+            Some(&token),
+            json!({"barcode":"009999999999","mode":"sale"}),
+        )
+        .await;
+    assert_eq!(before.1["found"], false);
+
+    // Branch search finds the branch master, not catalogue rows.
+    let found = f
+        .request(
+            "GET",
+            "/v1/medicines/branch-search?q=Dolo",
+            Some(&token),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(found.0, 200, "{}", found.1);
+    assert_eq!(found.1.as_array().unwrap().len(), 1);
+    assert_eq!(found.1[0]["id"], "medicine");
+
+    // Register, then the scan resolves; repeat is idempotent.
+    let registered = f
+        .request(
+            "POST",
+            "/v1/barcodes/register",
+            Some(&token),
+            json!({"barcode":"009999999999","medicine_id":"medicine"}),
+        )
+        .await;
+    assert_eq!(registered.0, 200, "{}", registered.1);
+    assert_eq!(registered.1["already_registered"], false);
+    assert_eq!(registered.1["medicine_name"], "Dolo 650");
+    let again = f
+        .request(
+            "POST",
+            "/v1/barcodes/register",
+            Some(&token),
+            json!({"barcode":"009999999999","medicine_id":"medicine"}),
+        )
+        .await;
+    assert_eq!(again.1["already_registered"], true);
+    let after = f
+        .request(
+            "POST",
+            "/v1/scan",
+            Some(&token),
+            json!({"barcode":"009999999999","mode":"sale"}),
+        )
+        .await;
+    assert_eq!(after.1["found"], true);
+    assert_eq!(after.1["medicine"]["id"], "medicine");
+
+    // Barcode owned by another medicine conflicts; malformed is 422.
+    assert_error(
+        &f.request(
+            "POST",
+            "/v1/barcodes/register",
+            Some(&token),
+            json!({"barcode":"001234567890","medicine_id":"medicine2"}),
+        )
+        .await,
+        409,
+        "conflict",
+    );
+    assert_error(
+        &f.request(
+            "POST",
+            "/v1/barcodes/register",
+            Some(&token),
+            json!({"barcode":"123","medicine_id":"medicine"}),
+        )
+        .await,
+        422,
+        "validation_error",
+    );
+    assert_error(
+        &f.request(
+            "POST",
+            "/v1/barcodes/register",
+            None,
+            json!({"barcode":"009999999998","medicine_id":"medicine"}),
+        )
+        .await,
+        401,
+        "unauthorized",
+    );
+
+    f.close().await;
+}
+
+#[tokio::test]
+async fn batch_scan_lists_stocked_candidates_and_empty_for_unknown() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone").await;
+    assert_eq!(f.stock(&token, 10).await.0, 200);
+    let by_batch = f
+        .request(
+            "POST",
+            "/v1/scan/batch",
+            Some(&token),
+            json!({"batch_number":"B-01"}),
+        )
+        .await;
+    assert_eq!(by_batch.0, 200, "{}", by_batch.1);
+    assert_eq!(by_batch.1["found"], true);
+    assert_eq!(by_batch.1["candidates"].as_array().unwrap().len(), 1);
+    assert_eq!(by_batch.1["candidates"][0]["medicine"]["id"], "medicine");
+    assert_eq!(by_batch.1["candidates"][0]["batch_number"], "B-01");
+    assert_eq!(by_batch.1["candidates"][0]["units_on_hand"], 10);
+    assert_eq!(by_batch.1["candidates"][0]["barcodes"][0], "001234567890");
+    let unknown_batch = f
+        .request(
+            "POST",
+            "/v1/scan/batch",
+            Some(&token),
+            json!({"batch_number":"NOPE99"}),
+        )
+        .await;
+    assert_eq!(unknown_batch.1["found"], false);
+    assert_eq!(unknown_batch.1["candidates"].as_array().unwrap().len(), 0);
+    f.close().await;
+}
+
+#[tokio::test]
 async fn sale_scan_enqueues_a_cart_item_without_posting_and_desktop_consumes_once() {
     let f = Fixture::new().await;
     let token = f.pair("phone").await;
@@ -603,6 +745,98 @@ async fn sale_rejects_unknown_zero_quantity_and_unavailable_stock() {
 }
 
 #[tokio::test]
+async fn held_bills_save_list_and_delete_with_bill_permission() {
+    let f = Fixture::new().await;
+    let token = f.pair("held-phone").await;
+    let draft = json!({
+        "customer_id": null,
+        "customer_name": "Meena",
+        "customer_phone": "9876543210",
+        "patient_address": null,
+        "doctor_id": null,
+        "doctor_name": null,
+        "prescriber_registration_number": null,
+        "prescription_number": null,
+        "place_of_supply_state": null,
+        "payment_mode_code": "cash",
+        "loyalty_points": 0,
+        "tenders": [{"mode_code": "cash", "amount_paise": 250}],
+        "lines": [{"medicine_id": "medicine", "units": 2, "discount_bp": 0}]
+    });
+    let (status, saved) = f
+        .request(
+            "POST",
+            "/v1/held-bills",
+            Some(&token),
+            json!({"label": "  Meena · morning  ", "draft": draft}),
+        )
+        .await;
+    assert_eq!(status, 200, "{saved}");
+    let id = saved["id"].as_str().unwrap().to_owned();
+
+    let (status, list) = f
+        .request("GET", "/v1/held-bills", Some(&token), Value::Null)
+        .await;
+    assert_eq!(status, 200, "{list}");
+    let bills = list.as_array().unwrap();
+    assert_eq!(bills.len(), 1);
+    assert_eq!(bills[0]["id"], id.as_str());
+    assert_eq!(bills[0]["label"], "Meena · morning");
+    assert_eq!(bills[0]["draft"]["customer_name"], "Meena");
+    assert_eq!(bills[0]["draft"]["lines"][0]["medicine_id"], "medicine");
+    assert_eq!(bills[0]["draft"]["lines"][0]["units"], 2);
+    assert_eq!(bills[0]["draft"]["tenders"][0]["amount_paise"], 250);
+
+    let (status, deleted) = f
+        .request(
+            "DELETE",
+            &format!("/v1/held-bills/{id}"),
+            Some(&token),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, 200, "{deleted}");
+    assert_eq!(deleted["deleted"], true);
+    let (status, again) = f
+        .request(
+            "DELETE",
+            &format!("/v1/held-bills/{id}"),
+            Some(&token),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(again["deleted"], false);
+    assert_eq!(f.count("held_bills").await, 0);
+
+    let empty_lines =
+        json!({"payment_mode_code":"cash","loyalty_points":0,"tenders":[],"lines":[]});
+    assert_error(
+        &f.request(
+            "POST",
+            "/v1/held-bills",
+            Some(&token),
+            json!({"label": "Draft", "draft": empty_lines}),
+        )
+        .await,
+        422,
+        "validation_error",
+    );
+
+    sqlx::query("UPDATE user_roles SET role_id = 'auditor-role'")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    assert_error(
+        &f.request("GET", "/v1/held-bills", Some(&token), Value::Null)
+            .await,
+        401,
+        "unauthorized",
+    );
+    f.close().await;
+}
+
+#[tokio::test]
 async fn stock_scan_receives_real_batches_movements_and_topups() {
     let f = Fixture::new().await;
     let token = f.pair("phone").await;
@@ -619,6 +853,78 @@ async fn stock_scan_receives_real_batches_movements_and_topups() {
     assert_eq!(movements.len(), 2);
     assert!(movements.iter().all(|m| m.kind_code == "purchase"));
     assert_eq!(movements.iter().map(|m| m.units_delta).sum::<i64>(), 9);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn phone_batches_and_stock_audit_post_variance() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone-audit").await;
+    assert_eq!(f.stock(&token, 10).await.0, 200);
+
+    let batches = f
+        .request(
+            "GET",
+            "/v1/medicines/medicine/batches",
+            Some(&token),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(batches.0, 200, "{}", batches.1);
+    assert_eq!(batches.1.as_array().unwrap().len(), 1);
+    assert_eq!(batches.1[0]["batch_number"], "B-01");
+    assert_eq!(batches.1[0]["expiry"], "2999-12-31");
+    assert_eq!(batches.1[0]["units_on_hand"], 10);
+
+    let unknown_medicine = f
+        .request(
+            "GET",
+            "/v1/medicines/no-such-med/batches",
+            Some(&token),
+            Value::Null,
+        )
+        .await;
+    assert_error(&unknown_medicine, 422, "validation_error");
+
+    let audit = f
+        .request(
+            "POST",
+            "/v1/stock/audit",
+            Some(&token),
+            json!({"lines": [{"medicine_id": "medicine", "batch_number": "B-01", "counted_units": 7}]}),
+        )
+        .await;
+    assert_eq!(audit.0, 200, "{}", audit.1);
+    assert_eq!(audit.1["line_count"], 1);
+    assert_eq!(audit.1["total_variance"], -3);
+    let on_hand: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches")
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(on_hand, 7);
+
+    assert_error(
+        &f.request(
+            "POST",
+            "/v1/stock/audit",
+            Some(&token),
+            json!({"lines": [{"medicine_id": "medicine", "batch_number": "NOPE", "counted_units": 1}]}),
+        )
+        .await,
+        422,
+        "validation_error",
+    );
+    assert_error(
+        &f.request(
+            "POST",
+            "/v1/stock/audit",
+            Some(&token),
+            json!({"lines": []}),
+        )
+        .await,
+        422,
+        "validation_error",
+    );
     f.close().await;
 }
 
@@ -731,6 +1037,94 @@ async fn bill_upload_persists_images_ocr_drafts_and_review_status_without_postin
     );
     assert_eq!(f.count("batches").await, 0);
     assert_eq!(f.count("purchase_bills").await, 0);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn bill_table_evidence_persists_free_discount_gst_and_pack_without_posting() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone").await;
+    let table = "Product Pack Qty Free Rate Disc GST Amount MRP Batch Exp\n\
+                 Dolo 650 10x10 2 1 100.00 10 12 190.00 250.00 B-99 02/27";
+    let (status, result) = f
+        .request(
+            "POST",
+            "/v1/bills",
+            Some(&token),
+            json!({"pages": [page(table)]}),
+        )
+        .await;
+    assert_eq!(status, 200, "{result}");
+    let id = result["upload_id"].as_str().unwrap();
+    let detail = f
+        .database
+        .mobile_bill_upload(id, "owner")
+        .await
+        .unwrap()
+        .unwrap();
+    let line = detail
+        .draft_lines
+        .iter()
+        .find(|line| line.name.starts_with("Dolo"))
+        .expect("table row parsed");
+    assert_eq!(line.qty, Some(2));
+    assert_eq!(line.free_units, Some(1));
+    assert_eq!(line.discount_bp, Some(1_000));
+    assert_eq!(line.gst_rate_percent, Some(12));
+    assert_eq!(line.pack_units, Some(100));
+    assert_eq!(line.qty_basis.as_deref(), Some("box"));
+    // Printed taxable rate less the 10% supplier discount.
+    assert_eq!(line.unit_cost_paise, Some(9_000));
+    assert_eq!(line.mrp_paise, Some(25_000));
+    assert_eq!(line.batch_number.as_deref(), Some("B-99"));
+    assert_eq!(line.expiry_date.as_deref(), Some("2027-02-28"));
+    // Suggestions only: no batch or purchase is posted by upload.
+    assert_eq!(f.count("batches").await, 0);
+    assert_eq!(f.count("purchase_bills").await, 0);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn bill_upload_is_idempotent_for_a_stable_client_identity() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone").await;
+    let fixture = include_str!("fixtures/purchase_ocr.txt");
+    let body = json!({
+        "client_upload_id": "9f6c2be0-a1e2-4b6e-9b74-2afe0b0f6a11",
+        "invoice_no_hint": "INV-77",
+        "pages": [page(fixture)]
+    });
+    let first = f
+        .request("POST", "/v1/bills", Some(&token), body.clone())
+        .await;
+    assert_eq!(first.0, 200, "{}", first.1);
+    let id = first.1["upload_id"].as_str().unwrap().to_owned();
+    // A retried upload with the same identity returns the original evidence.
+    let second = f.request("POST", "/v1/bills", Some(&token), body).await;
+    assert_eq!(second.0, 200, "{}", second.1);
+    assert_eq!(second.1["upload_id"].as_str(), Some(id.as_str()));
+    assert_eq!(f.count("mobile_bill_uploads").await, 1);
+    assert_eq!(f.count("mobile_bill_draft_lines").await, 3);
+    assert_eq!(f.count("batches").await, 0);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn bill_upload_rejects_a_malformed_client_identity() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone").await;
+    for bad in ["../escape", "a b", "", &"x".repeat(129)] {
+        let (status, body) = f
+            .request(
+                "POST",
+                "/v1/bills",
+                Some(&token),
+                json!({"client_upload_id": bad, "pages": [page("Dolo Qty:1 Rate:1 MRP:2 Batch:B Exp:2999-12-31")]}),
+            )
+            .await;
+        assert_eq!(status, 422, "{bad:?}: {body}");
+    }
+    assert_eq!(f.count("mobile_bill_uploads").await, 0);
     f.close().await;
 }
 
@@ -1085,6 +1479,40 @@ async fn phone_quote_and_sale_post_once_with_idempotent_retry() {
         409,
         "conflict",
     );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn phone_sale_accepts_split_tenders_and_rejects_mismatch() {
+    let f = Fixture::new().await;
+    let token = f.pair("phone-split").await;
+    assert_eq!(f.stock(&token, 10).await.0, 200);
+
+    let mut split = sale_payload(Some("phone-split-0001"), 2);
+    split["tenders"] = json!([
+        {"mode": "cash", "amount_paise": 300},
+        {"mode": "upi", "amount_paise": 200},
+    ]);
+    let created = f.request("POST", "/v1/sales", Some(&token), split).await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let recent = f.database.recent_invoices(1).await.unwrap();
+    assert_eq!(
+        recent[0]
+            .tenders
+            .iter()
+            .map(|tender| (tender.mode_code.as_str(), tender.amount.paise()))
+            .collect::<Vec<_>>(),
+        [("cash", 300), ("upi", 200)]
+    );
+
+    let mut mismatch = sale_payload(Some("phone-split-0002"), 2);
+    mismatch["tenders"] = json!([{"mode": "cash", "amount_paise": 499}]);
+    assert_error(
+        &f.request("POST", "/v1/sales", Some(&token), mismatch).await,
+        422,
+        "validation_error",
+    );
+    assert_eq!(f.count("invoices").await, 1);
     f.close().await;
 }
 

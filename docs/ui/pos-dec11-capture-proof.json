@@ -1,0 +1,22 @@
+﻿[
+    {
+        "binary":  "D:\\DzyBills-catalog-target\\debug\\dzybills-desktop.exe",
+        "sha256":  "422B9ECD2286CDEBEE44B693615B81879E15F3AB4F4F45B3725B84160ACFF353",
+        "fixture":  "D:\\DzyBills-temp\\pos-dec11-39ba1c0c25394934a0f53e43e77b8420",
+        "data":  "Fresh isolated synthetic fixture; no bridge start, LAN or firewall changes"
+    },
+    {
+        "file":  "pos-home-125.png",
+        "process":  "dzybills-desktop",
+        "pid":  3808,
+        "hwnd":  12780484,
+        "foreground":  12780484,
+        "width":  1600,
+        "height":  1125,
+        "workingSetBytes":  177635328,
+        "capture":  "PrintWindow client of foreground HWND verified by Win32 PID, UIA PID, process name and title"
+    },
+    {
+        "cleanup":  "Forced closure needed"
+    }
+]

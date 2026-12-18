@@ -1,4 +1,4 @@
-﻿use dzybills_cloud::{CloudStore, serve};
+use dzybills_cloud::{CloudStore, serve};
 use dzybills_domain::{
     BusinessDate, DeviceCredentials, DrugSchedule, InvoiceDraft, MedicineDraft, Money,
     OnboardingDraft, PackConfiguration, PaymentMode, Role, SaleLineDraft, StockReceipt, SyncScope,
@@ -161,6 +161,7 @@ async fn finalized_invoice(db: &Database, owner: &str) {
     .unwrap();
     db.create_invoice(
         &InvoiceDraft {
+            tenders: Vec::new(),
             customer_id: None,
             customer_name: None,
             customer_phone: None,
@@ -182,6 +183,10 @@ async fn finalized_invoice(db: &Database, owner: &str) {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end two-client push/pull/token-refresh scenario stays one flow"
+)]
 fn two_clients_push_materialized_invoice_and_pull_with_token_refresh() {
     let runtime = Runtime::new().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -230,7 +235,8 @@ fn two_clients_push_materialized_invoice_and_pull_with_token_refresh() {
     let report = db
         .run_remote_sync(runtime.handle(), &owner, RemoteSyncAction::Push)
         .unwrap();
-    assert_eq!(report.processed, 1);
+    // Medicine + batch + stock receipt + invoice events are all pending.
+    assert_eq!(report.processed, 4);
     let mut second_scope = scope;
     second_scope.terminal_id = "second-terminal".into();
     let mut second_config = config(&endpoint);
@@ -244,8 +250,17 @@ fn two_clients_push_materialized_invoice_and_pull_with_token_refresh() {
         .unwrap();
     let second = RemoteTransport::new(&second_config, &second_scope).unwrap();
     let page = second.pull(0, 10).unwrap();
-    assert_eq!(page.events.len(), 1);
-    assert_eq!(page.events[0].event.entity_type, "invoice");
+    assert_eq!(page.events.len(), 4);
+    let mut entity_types: Vec<&str> = page
+        .events
+        .iter()
+        .map(|item| item.event.entity_type.as_str())
+        .collect();
+    entity_types.sort_unstable();
+    assert_eq!(
+        entity_types,
+        ["batch", "invoice", "medicine", "stock_receipt"]
+    );
     let values: (i64, i64, i64) = runtime
         .block_on(
             sqlx::query_as("SELECT total_paise, taxable_paise, cgst_paise FROM cloud_invoices")
@@ -253,7 +268,15 @@ fn two_clients_push_materialized_invoice_and_pull_with_token_refresh() {
         )
         .unwrap();
     assert_eq!(values, (60000, 53571, 3214));
-    let rows: (i64, i64) = runtime.block_on(sqlx::query_as("SELECT (SELECT COUNT(*) FROM cloud_invoice_items), (SELECT amount_paise FROM cloud_payments)").fetch_one(store.pool())).unwrap();
+    let medicine_name: String = runtime
+        .block_on(async {
+            sqlx::query_scalar::<_, String>("SELECT name FROM cloud_medicines")
+                .fetch_one(store.pool())
+                .await
+        })
+        .unwrap();
+    assert_eq!(medicine_name, "Paracetamol");
+    let rows: (i64, i64) = runtime.block_on(sqlx::query_as("SELECT (SELECT COUNT(*) FROM cloud_invoice_items), (SELECT COALESCE(SUM(amount_paise), 0) FROM cloud_invoice_tenders)").fetch_one(store.pool())).unwrap();
     assert_eq!(rows, (1, 60000));
     runtime
         .block_on(sqlx::query("UPDATE cloud_sessions SET expires_at=0").execute(store.pool()))
@@ -262,7 +285,7 @@ fn two_clients_push_materialized_invoice_and_pull_with_token_refresh() {
     let report = db
         .run_remote_sync(runtime.handle(), &owner, RemoteSyncAction::Pull)
         .unwrap();
-    assert_eq!(report.processed, 1);
+    assert_eq!(report.processed, 4);
     assert_eq!(report.cursor, page.next_cursor);
     assert_eq!(
         db.run_remote_sync(runtime.handle(), &owner, RemoteSyncAction::Pull)
@@ -314,10 +337,13 @@ fn worker_records_connection_failures_without_marking_pending_events_sent() {
     let pending = runtime
         .block_on(db.pending_sync_events(Some(&owner), 10))
         .unwrap();
-    assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].status, dzybills_domain::SyncStatus::Failed);
-    assert_eq!(pending[0].attempts, 1);
-    assert!(pending[0].sent_at.is_none());
+    // Medicine + batch + stock receipt + invoice events are pending and failed.
+    assert_eq!(pending.len(), 4);
+    assert!(pending.iter().all(|event| {
+        event.status == dzybills_domain::SyncStatus::Failed
+            && event.attempts == 1
+            && event.sent_at.is_none()
+    }));
 }
 
 #[tokio::test]

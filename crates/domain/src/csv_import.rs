@@ -53,7 +53,7 @@ pub enum CsvError {
 /// mismatch, or an invalid value in a row.
 pub fn parse_medicine_csv(text: &str) -> Result<Vec<MedicineDraft>, CsvError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let records = parse_records(text);
+    let records = parse_records(text, ',');
     if records.is_empty() {
         return Err(CsvError::Empty);
     }
@@ -135,7 +135,7 @@ fn parse_count(text: &str, field: &str, row: usize) -> Result<i64, CsvError> {
     })
 }
 
-fn parse_records(text: &str) -> Vec<Vec<String>> {
+pub(crate) fn parse_records(text: &str, delimiter: char) -> Vec<Vec<String>> {
     let mut records = Vec::new();
     let mut record = Vec::new();
     let mut field = String::new();
@@ -153,7 +153,9 @@ fn parse_records(text: &str) -> Vec<Vec<String>> {
                 }
             }
             '"' if field.is_empty() => in_quotes = true,
-            ',' if !in_quotes => record.push(std::mem::take(&mut field)),
+            character if character == delimiter && !in_quotes => {
+                record.push(std::mem::take(&mut field));
+            }
             '\r' if !in_quotes => {
                 if chars.peek() == Some(&'\n') {
                     chars.next();

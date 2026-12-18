@@ -15,10 +15,51 @@ data class Medicine(val id: String, val name: String, val pack: String, val mrpP
     }
 }
 data class ScanLookup(val found: Boolean, val medicine: Medicine?, val needsBatch: Boolean)
+data class BarcodeRegistration(val medicineId: String, val barcode: String, val alreadyRegistered: Boolean, val medicineName: String) {
+    companion object {
+        fun parse(json: JSONObject): BarcodeRegistration {
+            require(json.optBoolean("ok")) { "Desktop did not confirm the barcode registration." }
+            return BarcodeRegistration(json.getString("medicine_id"), json.getString("barcode"),
+                json.optBoolean("already_registered"), json.optString("medicine_name"))
+        }
+    }
+}
+data class BatchCandidate(val medicine: Medicine, val batchNumber: String, val expiry: String, val unitsOnHand: Long, val mrpPaise: Long, val barcodes: List<String>) {
+    companion object {
+        fun parse(json: JSONObject): BatchCandidate {
+            val barcodes = json.optJSONArray("barcodes")
+            return BatchCandidate(Medicine.parse(json.getJSONObject("medicine")), json.getString("batch_number"),
+                json.getString("expiry"), json.optLong("units_on_hand"), json.optLong("mrp_paise"),
+                (0 until (barcodes?.length() ?: 0)).map { barcodes!!.getString(it) })
+        }
+    }
+}
 data class SaleResult(val ok: Boolean, val lineName: String, val qty: Int, val message: String)
 data class StockResult(val ok: Boolean, val medicineName: String, val message: String)
 
 
+data class AuditBatch(val batchId: String, val batchNumber: String, val expiry: String, val unitsOnHand: Int, val mrpPaise: Long) {
+    companion object {
+        fun parse(json: JSONObject) = AuditBatch(json.getString("batch_id"), json.getString("batch_number"),
+            json.getString("expiry"), json.getInt("units_on_hand"), json.optLong("mrp_paise"))
+    }
+}
+data class AuditBasketLine(val medicineId: String, val medicineName: String, val batchNumber: String, val expiry: String, val systemUnits: Int, val countedUnits: Int) {
+    init {
+        require(medicineId.isNotBlank()) { "Choose a medicine first." }
+        require(batchNumber.isNotBlank() && batchNumber.none { it.isISOControl() }) { "Batch number is required." }
+        require(countedUnits >= 0) { "Counted units cannot be negative." }
+    }
+}
+data class AuditReceipt(val auditId: String, val auditDate: String, val lineCount: Int, val totalVariance: Int) {
+    companion object {
+        fun parse(json: JSONObject): AuditReceipt {
+            require(json.optBoolean("ok")) { "Desktop did not confirm the stock audit." }
+            return AuditReceipt(json.getString("audit_id"), json.getString("audit_date"),
+                json.getInt("line_count"), json.getInt("total_variance"))
+        }
+    }
+}
 data class SaleCartLine(val medicineId: String, val name: String, val qty: Int, val mrpPaise: Long)
 data class SaleQuoteLine(
     val medicineId: String, val medicineName: String, val units: Int, val freeUnits: Int,
@@ -130,6 +171,10 @@ object Money {
         return result
     }
     fun display(paise: Long): String = "₹${BigDecimal.valueOf(paise, 2).toPlainString()}"
+
+    /** A plain rupee amount for prefilling an input field. */
+    fun text(paise: Long): String =
+        if (paise % 100 == 0L) (paise / 100).toString() else BigDecimal.valueOf(paise, 2).toPlainString()
 }
 
 

@@ -42,6 +42,26 @@ function AssertReachable($element,[string]$label) {
  [PosNative]::GetClientRect($app.MainWindowHandle,[ref]$client) | Out-Null
  if ($element.Current.IsOffscreen -or $bounds.Width -le 0 -or $bounds.Height -le 0 -or $bounds.Left -lt $origin.X -or $bounds.Top -lt $origin.Y -or $bounds.Right -gt ($origin.X+$client.Right) -or $bounds.Bottom -gt ($origin.Y+$client.Bottom)) { throw "$label is outside the DzyBills client: $bounds" }
 }
+function PageWheel([int]$delta) {
+ $origin=New-Object PosNative+Point
+ [PosNative]::ClientToScreen($app.MainWindowHandle,[ref]$origin) | Out-Null
+ [PosNative]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
+ [PosNative]::SetCursorPos(($origin.X+800),($origin.Y+400)) | Out-Null
+ [PosNative]::mouse_event(0x0800,0,0,$delta,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 300
+}
+function PageTop { PageWheel 12000 }
+function ReachName([string]$name) {
+ PageTop
+ for ($attempt=0; $attempt -lt 20; $attempt++) {
+  $found=@(Elements | Where-Object { $_.Current.Name -eq $name -and -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Width -gt 0 })
+  if ($found.Count -gt 0) {
+   try { AssertReachable $found[0] $name; return $found[0] } catch { }
+  }
+  PageWheel (-360)
+ }
+ throw "Could not reach '$name' through the page scroller"
+}
 try {
  $before=if ($Onboarding) { [pscustomobject]@{rows=0;version=$null;masters=0} } else { CatalogSnapshot }
  $proof.Add([pscustomobject]@{binary=$binary;sha256=(Get-FileHash $binary -Algorithm SHA256).Hash;fixture=$Fixture;initialCatalog=$before;data='Synthetic isolated fixture; no LAN, firewall or production data'})
@@ -81,7 +101,8 @@ try {
  Capture "$RunName-startup-ready-1180x820.png" 1180 820
  $proof.Add([pscustomobject]@{check='Startup catalogue';onboarding=[bool]$Onboarding;signedOut=$signedOut;ready=$ready;result='Ready on Home after screen switches; no Purchasing open or manual Load; tenant masters unchanged'})
  if (-not $StartupOnly -and -not $Onboarding) {
- Press 'Purchase'
+  Press 'Purchasing'
+  PageTop
  Resize 1280 900
  Capture 'pos-runtime-purchasing-empty-1280x900.png' 1280 900
  Resize 1180 820
@@ -103,39 +124,29 @@ try {
  $fields=Edits
  SetEdit $fields[5] '2026-12-15'
  SetEdit $fields[6] 'Isolated eight-line runtime regression'
- foreach ($field in $fields) { AssertReachable $field 'Order/payment edit' }
- foreach ($name in @('Add supplier','Add line','Create order','Clear','Record payment')) {
-  $button=@(Elements | Where-Object { $_.Current.Name -eq $name -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
-  if ($button.Count -ne 1) { throw "Expected one '$name'" }
-  AssertReachable $button[0] $name
- }
+  foreach ($name in @('Add supplier','Add line','Create order','Clear','Record payment')) { $null=ReachName $name }
  Capture 'pos-runtime-orders-lines-1180x820.png' 1180 820
- # Scroll the retained line-list owner, then exercise the fixed footer action.
+  # The modern shell owns the only viewport; scroll its page to the last PO line.
  if (HasName 'No lines yet.') { throw 'PO lines were not added' }
- $lineHeader=@(Elements | Where-Object { $_.Current.Name -eq 'Medicine' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text })
- if ($lineHeader.Count -ne 1) { throw 'Could not locate PO line-list header' }
- $bounds=$lineHeader[0].Current.BoundingRectangle
- $lineTop=$bounds.Bottom
- [PosNative]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
- [PosNative]::SetCursorPos([int]($bounds.Left+20),[int]($lineTop+20)) | Out-Null
- [PosNative]::mouse_event(0x0800,0,0,-720,[UIntPtr]::Zero)
- Start-Sleep -Milliseconds 300
- $lastLine=@(Elements | Where-Object { $_.Current.Name -eq '8' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -and -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Top -ge $lineTop -and $_.Current.BoundingRectangle.Bottom -le ($lineTop+112) })
- if ($lastLine.Count -ne 1) { throw 'Line-list wheel did not reveal the eighth PO line' }
+  $null=ReachName '8'
  Capture 'pos-runtime-orders-scrolled-1180x820.png' 1180 820
  Resize 1280 900
  Capture 'pos-runtime-orders-lines-1280x900.png' 1280 900
- Press 'Create order'
+  $null=ReachName 'Create order'
+  Press 'Create order'
  Capture 'pos-runtime-orders-created-1280x900.png' 1280 900
- for ($switch=0; $switch -lt 3; $switch++) { Press 'Inventory'; Press 'Purchase'; Press 'Purchase bill'; Press 'Purchase orders & suppliers' }
+  for ($switch=0; $switch -lt 3; $switch++) { Press 'Inventory'; Press 'Purchasing'; PageTop; Press 'Purchase bill'; Press 'Purchase orders & suppliers' }
  $after=CatalogSnapshot
  if ($after.rows -ne $ready.rows -or $after.version[0] -ne $ready.version[0] -or $after.masters -ne $ready.masters) { throw 'Screen switches changed catalogue/master state' }
- $proof.Add([pscustomobject]@{check='Purchasing regression';result='Eight PO lines, line-list scrolling, footer reachable at 1180x820, order creation and repeated mode/screen switches without crash';afterSwitches=$after})
+  $proof.Add([pscustomobject]@{check='Purchasing regression';result='Eight PO lines, single page scrolling, all form actions reachable at 1180x820, order creation and repeated mode/screen switches without crash';afterSwitches=$after})
  Press 'Reports'
+ PageTop
  $fields=Edits
  SetEdit $fields[0] '2026-01-01'
  SetEdit $fields[1] '2026-12-31'
+ $null=ReachName 'Load report'
  Press 'Load report'
+ PageTop
  Capture 'pos-runtime-reports-1280x900.png' 1280 900
  Resize 1180 820
  Capture 'pos-runtime-reports-1180x820.png' 1180 820

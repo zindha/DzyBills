@@ -1,0 +1,97 @@
+    Blocking waiting for file lock on build directory
+   Compiling dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)
+error: failed to run custom build command for `dzybills-desktop v0.1.0 (D:\Projects\DzyBills\apps\desktop)`
+
+Caused by:
+  process didn't exit successfully: `D:\DzyBills-catalog-target\debug\build\dzybills-desktop-c1cef17b1d0d8267\build-script-build` (exit code: 101)
+  --- stderr
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2185:17
+       |
+  2185 |                 NavButton { text: I18n.tr("Home", "முகப்பு"); icon: @image-url("icons/layout-dashboard.svg"); selected: screen == 13; clicked => { screen = 13; refresh-home(); } }
+       |                 ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2186:30
+       |
+  2186 |                 if can-bill: NavButton { text: I18n.tr("Billing", "விற்பனை"); icon: @image-url("icons/receipt.svg"); selected: screen == 0; clicked => { screen = 0; load-doctors(); } }
+       |                              ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2187:35
+       |
+  2187 |                 if can-inventory: NavButton { text: I18n.tr("Inventory", "இருப்பு"); icon: @image-url("icons/package.svg"); selected: screen == 1; clicked => { screen = 1; } }
+       |                                   ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2188:35
+       |
+  2188 |                 if can-inventory: NavButton { text: I18n.tr("Transfers", "மாற்றம்"); icon: @image-url("icons/refresh-cw.svg"); selected: screen == 21; clicked => { screen = 21; load-transfers(); } }
+       |                                   ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2189:34
+       |
+  2189 |                 if can-purchase: NavButton { text: I18n.tr("Purchasing", "கொள்முதல்"); icon: @image-url("icons/clipboard-list.svg"); selected: screen == 6; clicked => { screen = 6; open-purchasing(); } }
+       |                                  ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2191:33
+       |
+  2191 |                 if can-reports: NavButton { text: I18n.tr("Prescriptions", "மருந்துச் சீட்டு"); icon: @image-url("icons/stethoscope.svg"); selected: screen == 2; clicked => { screen = 2; } }
+       |                                 ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2192:33
+       |
+  2192 |                 if can-reports: NavButton { text: I18n.tr("Ledger", "கணக்கு"); icon: @image-url("icons/book-open.svg"); selected: screen == 3; clicked => { screen = 3; } }
+       |                                 ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2193:30
+       |
+  2193 |                 if can-bill: NavButton { text: I18n.tr("Returns", "திரும்புதல்"); icon: @image-url("icons/rotate-ccw.svg"); selected: screen == 5; clicked => { screen = 5; } }
+       |                              ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2194:33
+       |
+  2194 |                 if can-reports: NavButton { text: "GST"; icon: @image-url("icons/percent.svg"); selected: screen == 4; clicked => { screen = 4; } }
+       |                                 ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2195:33
+       |
+  2195 |                 if can-reports: NavButton { text: I18n.tr("Reports", "அறிக்கை"); icon: @image-url("icons/file-text.svg"); selected: screen == 10; clicked => { screen = 10; } }
+       |                                 ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2197:53
+       |
+  2197 |                 if can-administer || can-inventory: NavButton {
+       |                                                     ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2215:31
+       |
+  2215 |                 if can-audit: NavButton { text: I18n.tr("Audit", "தணிக்கை"); icon: @image-url("icons/shield-check.svg"); selected: screen == 11; clicked => { screen = 11; } }
+       |                               ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2216:33
+       |
+  2216 |                 if can-reports: NavButton { text: I18n.tr("Print settings", "அச்சு அமைப்புகள்"); icon: @image-url("icons/receipt.svg"); selected: screen == 16; clicked => { screen = 16; PrintUi.load(); } }
+       |                                 ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2217:36
+       |
+  2217 |                 if can-administer: NavButton { text: I18n.tr("Backup", "காப்பு"); icon: @image-url("icons/refresh-cw.svg"); selected: screen == 19; clicked => { screen = 19; backup-load(); } }
+       |                                    ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2218:43
+       |
+  2218 |                 if can-audit || can-sync: NavButton { text: I18n.tr("Sync", "ஒத்திசைவு"); icon: @image-url("icons/refresh-cw.svg"); selected: screen == 12; clicked => { screen = 12; refresh-sync(); } }
+       |                                           ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2219:64
+       |
+  2219 |                 if can-administer || can-bill || can-purchase: NavButton { text: I18n.tr("Mobile", "கைப்பேசி"); icon: @image-url("icons/smartphone.svg"); selected: screen == 15; clicked => { screen = 15; mobile-refresh(); } }
+       |                                                                ^
+  error: Unknown element 'NavButton'
+      --> D:\Projects\DzyBills\apps\desktop\ui\main.slint:2220:17
+       |
+  2220 |                 NavButton { text: I18n.tr("About", "பற்றி"); icon: @image-url("icons/info.svg"); selected: screen == 14; clicked => { screen = 14; } }
+       |                 ^
+
+
+  thread 'main' (9956) panicked at apps\desktop\build.rs:6:6:
+  failed to compile Slint UI: CompileError(["D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2185: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2186: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2187: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2188: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2189: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2191: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2192: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2193: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2194: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2195: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2197: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2215: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2216: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2217: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2218: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2219: Unknown element 'NavButton'", "D:\\Projects\\DzyBills\\apps\\desktop\\ui\\main.slint:2220: Unknown element 'NavButton'"])
+  note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

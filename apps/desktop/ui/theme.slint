@@ -32,12 +32,14 @@ export global ClinicalPalette {
 }
 
 export global Type {
-    out property <length> caption: 12px;
-    out property <length> body: 13px;
-    out property <length> strong: 14px;
-    out property <length> heading: 18px;
+    // Keep the minimum at 12px: Slint's grayscale rasterizer makes 11px text
+    // visibly jagged at 96 DPI. Body/strong gain one pixel for legibility.
+    out property <length> caption: 13px;
+    out property <length> body: 14px;
+    out property <length> strong: 15px;
+    out property <length> heading: 20px;
     out property <length> page: 26px;
-    out property <length> total: 28px;
+    out property <length> total: 30px;
     out property <string> numeric: "Consolas";
 }
 
@@ -79,6 +81,7 @@ export component ActionButton inherits Rectangle {
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: enabled;
+    accessible-description: root.selected ? "Selected" : "";
     accessible-action-default => { if root.enabled { root.clicked(); } }
     label := Text {
         text: root.text;
@@ -227,6 +230,7 @@ export component GridRow inherits Rectangle {
     vertical-stretch: 0;
     background: root.selected || focus.has-focus ? ClinicalPalette.selected-row : touch.has-hover ? ClinicalPalette.subtle : root.alternate ? ClinicalPalette.row-alt : ClinicalPalette.surface;
     forward-focus: focus;
+    accessible-role: list-item;
     touch := TouchArea { clicked => { focus.focus(); root.activated(); } }
     focus := FocusScope {
         width: 0px; height: 0px;
@@ -275,6 +279,7 @@ export component NavButton inherits Rectangle {
     forward-focus: nav-focus;
     accessible-role: button;
     accessible-label: text;
+    accessible-description: root.selected ? "Current screen" : "";
     accessible-action-default => { root.clicked(); }
     Rectangle { x: 0px; y: 8px; width: 3px; height: 20px; border-radius: 2px; background: root.selected ? ClinicalPalette.accent : transparent; }
     HorizontalLayout { padding-left: 14px; padding-right: 10px; spacing: 10px;

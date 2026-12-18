@@ -68,6 +68,49 @@ The desktop owns its worker handles and joins outstanding work when it closes.
 
 ![Purchase GST and tax type fields](ui/set10-purchase-itc.png)
 
+## Shortbook and purchase orders from shortages
+
+The **Purchase orders & suppliers** tab maintains a **shortbook**: active
+medicines whose unexpired stock is below their configured reorder level.
+Each row shows stock on hand, the reorder level, units sold in the last 30
+days, the suggested quantity — the larger of the top-up to the reorder
+level and the last 30 days of sales — plus the medicine's last supplier and
+unit cost from purchase history. Medicines without a reorder level are not
+listed. **Create purchase orders** groups short items by last supplier and
+creates one ordinary purchase order per supplier (notes: “Auto-created
+from shortbook”) for review in the orders list; items with no purchase
+history are reported as needing a supplier first, and a failure for one
+supplier does not stop the others. Nothing is sent to a supplier
+automatically.
+
+## Importing a distributor bill file
+
+The **Purchase bill** tab can import a bill supplied as a **CSV/TSV** file or
+an **XLSX/XLS/ODS** spreadsheet (first sheet). Enter the file path (or leave
+it blank on first use to create a template at
+`%LOCALAPPDATA%\DzyBills\import\purchase-bill.csv`) and choose **Import bill
+file**. Importing never posts stock: matched lines are added to the normal
+draft for review, and the existing **Post purchase bill** flow — including
+the duplicate supplier-invoice check — still applies.
+
+Columns are matched by header name (case-insensitive), so distributor files
+can use common synonyms: `name`/`product`, `qty`/`quantity`, `rate`/
+`unit cost`/`PTR`, `mrp`, `batch`/`batch no`, `expiry`/`exp`, plus optional
+`manufacturer`, `barcode`, `free qty`, `gst_rate`, `qty_basis`
+(`unit`/`strips`/`boxes`) and `tax_type` (`intra`/`inter`). Required:
+name, quantity, unit cost, MRP, batch, expiry. Money may carry `₹`/`Rs.`
+and thousands separators; expiry may be `YYYY-MM-DD`, `DD/MM/YYYY`,
+`MM/YYYY` or `MM/YY` (month-only values resolve to the month-end).
+
+Matching is conservative: a line is added only when it resolves to exactly
+one active branch medicine — by exact barcode first, otherwise by unique
+name + manufacturer. Ambiguous or unknown rows are listed in the import
+report for manual entry, rows that fail validation are reported by row
+number, and quantity/free-quantity strips or boxes are converted with the
+matched master's pack. When the file omits GST, the master GST rate is used
+in the draft; the operator reviews every line before posting. **PDF bills
+are not imported yet** — use the phone photo/OCR flow for those.
+
 ## Workflow and API
 
 1. Choose a supplier already belonging to the active branch.
@@ -109,8 +152,9 @@ receiving stock that has already expired at posting time. Dates use the existing
 `StockReceipt` rules: a nonempty, bounded ASCII batch identifier made of letters,
 digits, hyphens, slashes, or periods.
 
-Each line total is `units × unit_cost_paise`; the bill total is the sum of line
-totals. Both operations use checked `i64` arithmetic and reject overflow. Batch
+Each line total is `paid_units × unit_cost_paise`, where
+`paid_units = units - free_units`. Scheme free units are received into stock but
+never contribute to the payable total or input tax. Both operations use checked `i64` arithmetic and reject overflow. Batch
 top-ups also check both cumulative received quantity and quantity on hand.
 `total_paise` is the pre-GST goods total; `tax_paise` and `grand_total_paise`
 carry captured input tax and the payable total. This API does not infer

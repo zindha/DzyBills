@@ -16,7 +16,7 @@ import com.dzybills.companion.Screen
 @Composable
 fun PairScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Unit, photo: () -> Unit) {
     val enabled = state.busy == null
-    Text("Connect to your counter", style = MaterialTheme.typography.headlineMedium)
+    Heading("Connect to your counter")
     Text("Open companion pairing on the desktop. Keep both devices on the same trusted Wi-Fi.", style = MaterialTheme.typography.bodyLarge)
     PrimaryAction("Scan desktop QR", enabled, scan)
     SecondaryAction("Read QR from a photo", enabled, photo)
@@ -34,7 +34,7 @@ fun PairScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
 @Composable
 fun HomeScreen(state: CompanionState, model: CompanionViewModel) {
     val enabled = state.busy == null
-    Text("Camera companion", style = MaterialTheme.typography.headlineMedium)
+    Heading("Camera companion")
     ConnectionCard(state)
     SecondaryAction(if (state.connected == false) "Retry connection" else "Check connection", enabled, model::checkConnection)
     if (state.pendingWrites.isNotEmpty()) {
@@ -51,6 +51,7 @@ fun HomeScreen(state: CompanionState, model: CompanionViewModel) {
     }
     HomeAction("Start phone sale", "விற்பனை · Build a bill and post it from this phone", enabled) { model.navigate(Screen.SALE) }
     HomeAction("Add stock", "இருப்பு · Barcode, batch, expiry and cost", enabled) { model.navigate(Screen.STOCK) }
+    HomeAction("Stock audit", "சரிபார்ப்பு · Count batches from the shelf", enabled) { model.navigate(Screen.AUDIT) }
     HomeAction("Scan purchase bill", "பில் · Photograph pages and read text on phone", enabled) { model.navigate(Screen.BILL) }
     HomeAction("Return a sale", "திரும்புதல் · Load an invoice and restore stock", enabled) { model.navigate(Screen.RETURNS) }
     if (state.pages.isNotEmpty()) Text("${state.pages.size} bill page(s) saved on this phone. Open Bill to continue.", style = MaterialTheme.typography.bodyMedium)
@@ -82,7 +83,7 @@ fun ConnectionCard(state: CompanionState) {
 
 @Composable
 fun UploadHistory(state: CompanionState, model: CompanionViewModel) {
-    Text("Recent bill uploads", style = MaterialTheme.typography.titleLarge)
+    Heading("Recent bill uploads", MaterialTheme.typography.titleLarge)
     if (state.uploads.isEmpty()) Text("No bills uploaded yet. Accepted uploads and their desktop status appear here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     else {
         SecondaryAction("Refresh bill status", state.busy == null, model::refreshUploads)
@@ -103,7 +104,7 @@ fun UploadHistory(state: CompanionState, model: CompanionViewModel) {
 fun SettingsScreen(state: CompanionState, model: CompanionViewModel) {
     val enabled = state.busy == null
     var confirmUnpair by remember { mutableStateOf(false) }
-    Text("Paired desktop", style = MaterialTheme.typography.headlineMedium)
+    Heading("Paired desktop")
     ConnectionCard(state)
     Text("To change server URL, unpair and pair with the new desktop.", style = MaterialTheme.typography.bodyMedium)
     OutlinedTextField(value = state.deviceName, onValueChange = model::setDeviceName, enabled = enabled, label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -111,7 +112,7 @@ fun SettingsScreen(state: CompanionState, model: CompanionViewModel) {
     Text("DzyBills Companion ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
     state.session?.expiresAt?.let { Text("Pairing expiry: $it", style = MaterialTheme.typography.bodySmall) }
     HorizontalDivider()
-    Text("Your bill stays in your pharmacy", style = MaterialTheme.typography.titleLarge)
+    Heading("Your bill stays in your pharmacy", MaterialTheme.typography.titleLarge)
     Text("OCR runs on this phone. Images, extracted text and barcode requests go only to the paired desktop. Draft pages are held in private phone storage until accepted or removed.", style = MaterialTheme.typography.bodyLarge)
     Text("English print and numbers work best. Tamil handwriting is not reliably recognized. Review every purchase draft on the desktop.", style = MaterialTheme.typography.bodyMedium)
     Text("Google Play services is needed for camera barcode scanning and may download its scanner module. Pair only over trusted Wi-Fi; HTTP traffic is unencrypted.", style = MaterialTheme.typography.bodyMedium)

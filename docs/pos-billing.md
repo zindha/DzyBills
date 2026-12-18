@@ -47,12 +47,139 @@ The customer card includes a **place of supply** state code; blank uses the sele
 The payment card shows gross before discount, total discount, the existing GST
 split, round-off and net payable. Saving persists the same per-line discounts.
 
-F4 selects payment and arrow keys change it; F8 saves through the existing stock,
-permission and prescription validation. Cash tender/change, Print last bill,
-Hold · session and Clear retain their existing behavior. Hold keeps discounts
-within the current process; it does not reserve stock or persist a held bill.
+## Billing core contract and rounding
 
-The Billing grid uses local 11px cells and 34px rows with a 234px payment card.
+`Database::search_medicines(query: &str, limit: u32, actor_user_id: Option<&str>)`
+returns `Result<Vec<MedicineRecord>, StorageError>`. It trims the query; an empty
+query or zero limit returns no rows. The hard limit is 30. Exact text barcodes
+rank first, case-insensitive name prefixes second, and name substrings third;
+ties sort by name, strength and ID. Barcodes remain strings, so `001234` is
+different from `1234`. `%`, `_` and `\` are literal search characters. Only
+active medicine masters in the active or pinned branch are returned. An explicit
+actor needs `Bill` or `ManageInventory`; permission checks also run for empty
+queries. `None` follows the storage API's trusted internal-caller convention;
+interactive callers must supply their actor ID.
+
+`SaleLineDraft::new(medicine_id, units)` creates a zero-discount line;
+`.with_discount_bp(bp)` sets the requested rate. The public `discount_bp: u16`
+field is validated in `InvoiceDraft::validate` and pricing accepts only
+`0..=10000`: one basis point is 0.01%, and 1000 is 10%.
+
+`quote_invoice` and `create_invoice` both use `sale_line_data` and its FEFO
+allocations. Batch number, expiry, purchase rate and MRP come from the batches
+actually allocated, never from the medicine-list `nearest_*` hints. Retail
+sales rate is the allocated MRP. Wholesale pricing can use its configured PTR,
+with the actual batch MRP still exposed separately. Each `Option` quote field
+is evaluated independently: two distinct batches can have a mixed batch number
+but a common expiry and common prices. `unit_price` is present only when every
+allocated unit price agrees. `schedule_code` / `schedule_name` come from the
+medicine master (for example `h1` / `Schedule H1`); the UI abbreviates the label.
+A quote does not reserve stock, so another sale or receipt can change the next
+checkout's allocations.
+
+For a sale line, amounts are integer paise:
+
+```text
+gross = sum(allocated paid units × allocated sales rate)
+discount = floor((gross × discount_bp + 5000) / 10000)
+net = gross − discount
+taxable = floor((net × 100 + (100 + GST%) / 2) / (100 + GST%))
+GST = net − taxable
+CGST = floor(GST / 2); SGST = GST − CGST
+```
+
+The operations are checked for overflow. Half-paise discounts round upward.
+For a line spanning FEFO batches, cumulative gross determines the cumulative
+rounded discount; each batch receives the difference from the preceding
+cumulative discount. This rounds once per medicine line and preserves the
+result when the line splits into batches. For example, two batches at 105 paise
+each with 10% off have gross 210, discount 21, and net 189; the batch discounts
+are 11 and 10, and their nets 94 and 95. GST is split on each persisted batch's
+net, with an odd tax paise assigned to SGST. Inter-state sales put the tax in
+IGST. Invoice totals sum those batch splits, then round the final net to the
+nearest rupee, with 50 paise rounding upward. `LineTotals`, `QuoteLine` and
+`InvoiceTotals` expose `gross` and `discount`; their `total` remains net.
+
+Migration `0015_line_discounts.sql` adds `discount_bp` (0–10000) and
+`discount_paise` (non-negative) to both `invoices` and `invoice_lines`. Existing
+rows default both values to zero without changing their money totals. Invoice
+lines persist the effective rate and their allocated discount; the header
+stores the common rate or zero when rates differ, plus the exact summed discount.
+`InvoiceRecord` exposes `gross`, `discount`, `discount_bp` and `totals()`;
+`InvoiceLineRecord` exposes `gross`, `discount`, `discount_bp`.
+`InvoiceDetailLine` exposes the original discount fields for return/history reads.
+The header zero-rate sentinel must not be interpreted as a zero discount amount.
+
+Discounted refunds use the original persisted line net, prorated over its paid
+units. Successive credit notes use cumulative differences for net and tax, so
+partial returns together restore the original line amounts, including a FEFO
+rounding remainder. Discounted invoice refunds round the cumulative returned
+net, then subtract previous refunds, preventing per-note rounding from refunding
+more than the original rounded payable. Free scheme units are not refundable;
+loyalty and customer-credit handling remain separate from the line discount.
+Older invoice rows whose saved monetary discount is nonzero but whose rate is
+zero also use that persisted net when returned; they are not refunded at gross.
+
+Receipt structures keep the same fields. The text/thermal renderer derives each
+line's discount as paid quantity times its rate minus its saved net, prints the
+gross multiplication, then shows **Discount** and **Net** for a discounted line.
+
+Cloud invoice replay now groups one medicine's FEFO batch lines in payload
+order and applies the same cumulative discount rounding as local checkout before
+splitting GST on each batch net. A valid cumulative batch discount such as the
+11/10-paise example therefore replays successfully rather than being rejected.
+Customer-return replay continues to validate the supplied net line total and its
+tax split; the local cumulative refund remains exact. The reference cloud service
+still does not materialize a full inventory/accounting reconstruction.
+
+F4 selects payment and arrow keys change it; F8 saves through the existing stock,
+permission and prescription validation. Cash tender/change and Print last bill
+retain their existing behavior.
+
+**Split tender** pays one bill with several modes: tick **Split tender** in
+the payment card and enter the Cash/UPI/Card/Credit amounts; the remaining
+indicator must reach zero before saving. Tender amounts must be positive,
+each mode appears once, and the first tender becomes the bill's payment
+mode. The tenders must sum exactly to the post-loyalty payable or the save
+is rejected with both amounts shown. A credit tender posts only its portion
+to the customer's udhaar ledger (and counts only that portion against a
+wholesale credit limit) and requires a selected customer. Receipts print
+each tender when split. Returns allocate the refund across the original
+tenders proportionally (cumulative rounding), so drawer cash and udhaar
+reversals follow the cash/credit shares. Day-book cash and the payment-split
+report total tenders, not the headline payment mode. Held bills and Repeat
+last bill preserve the split. Phone sales accept the same optional
+`tenders` list through the bridge; the Android UI still offers single-mode
+payment only.
+
+**Hold bill** saves the current cart — lines with discounts, customer,
+patient/prescriber details, referral doctor, payment mode, place of supply
+and loyalty redemption — as a durable branch draft (`held_bills`, migration
+`0044`), then clears the counter. Held bills survive restarting the app and
+appear under **Held bills** on the Billing screen (refreshed when entering
+Billing). **Resume** re-quotes the lines at current stock and MRP through the
+normal FEFO path and restores the entered fields; a medicine that is no
+longer active, or a quote failure, keeps the held bill saved. Resuming
+consumes the draft. **Delete** discards it. Holding never reserves stock.
+
+**Promise orders** record customer demand that cannot be met today
+(Billing → Promise orders panel): enter the medicine name or scan its
+barcode, quantity, and the customer's name/mobile (falling back to the
+bill customer fields), then **Record promise**. When the medicine resolves
+to a branch master, the best in-stock substitute is stored and shown —
+same normalised generic name, with strength and dosage form matching when
+both sides carry them; it is a suggestion to verify, never auto-billed.
+Open promises list newest demand first with **Fulfil** (optionally linked
+to the supplying invoice in storage) and **Cancel** actions. Promises
+reserve no stock and create no invoice; they are branch records for
+follow-up when stock arrives.
+
+**Repeat last bill** (enabled with an empty cart after a save) rebuilds the
+cart from the last completed invoice: paid units per medicine (free scheme
+units excluded), per-line discounts, customer/doctor names and payment
+mode, then re-quotes so current stock and prices apply before saving.
+
+The Billing grid uses local 12px cells and 34px rows with a 234px payment card.
 The **Disc %** header and values share a 56px column so the complete label fits.
 The payment card uses 6px vertical gaps to keep its bottom edge visible at
 1180×820 with three cart lines.

@@ -77,6 +77,7 @@ fn line(id: &str, batch: &str, units: i64, cost: i64, mrp: i64) -> PurchaseBillL
     PurchaseBillLineDraft {
         medicine_id: id.to_owned(),
         units,
+        free_units: 0,
         unit_cost: Money::from_paise(cost),
         mrp: Money::from_paise(mrp),
         batch_number: batch.to_owned(),
@@ -315,7 +316,8 @@ async fn purchase_bill_audit_and_finalized_outbox_share_the_transaction() {
     let before = counts(&db).await;
     let bill = db.post_purchase_bill(&draft, Some(&owner)).await.unwrap();
     let after = counts(&db).await;
-    assert_eq!(after, (1, 2, 2, 2, before.4 + 1, 1));
+    // 2 batch events (one per line) + 1 purchase_bill event.
+    assert_eq!(after, (1, 2, 2, 2, before.4 + 1, before.5 + 3));
     let audit = sqlx::query(
         "SELECT actor_user_id, entity_id, occurred_at, payload_json FROM audit_logs
          WHERE event_type = 'PURCHASE_BILL_POSTED'",
@@ -326,7 +328,8 @@ async fn purchase_bill_audit_and_finalized_outbox_share_the_transaction() {
     assert_eq!(audit.get::<String, _>("entity_id"), bill.id);
     assert_eq!(audit.get::<String, _>("actor_user_id"), owner);
     assert_eq!(audit.get::<i64, _>("occurred_at"), bill.created_at);
-    let events = db.pending_sync_events(Some(&owner), 10).await.unwrap();
+    let mut events = db.pending_sync_events(Some(&owner), 10).await.unwrap();
+    events.retain(|event| event.entity_type == "purchase_bill");
     assert_eq!(events.len(), 1);
     let event = &events[0];
     assert_eq!(event.entity_type, "purchase_bill");
@@ -354,7 +357,9 @@ async fn purchase_bill_finalized_event_syncs_to_cloud_once() {
         .pending_sync_events(Some(&owner), 10)
         .await
         .unwrap()
-        .remove(0);
+        .into_iter()
+        .find(|event| event.entity_type == "purchase_bill")
+        .expect("purchase bill event");
     let scope = SyncScope {
         tenant_id: event.tenant_id.clone(),
         branch_id: event.branch_id.clone(),
@@ -425,7 +430,7 @@ async fn purchase_bill_outbox_failure_rolls_back_audit_stock_and_lines() {
         .await
         .unwrap();
     db.post_purchase_bill(&draft, Some(&owner)).await.unwrap();
-    assert_eq!(counts(&db).await, (1, 2, 2, 3, before.4 + 1, 1));
+    assert_eq!(counts(&db).await, (1, 2, 2, 3, before.4 + 1, before.5 + 3));
 }
 
 #[tokio::test]

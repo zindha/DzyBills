@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 argon2 = { version = "0.5", features = ["std"] }
+base64 = "0.22"
 dzybills-domain = { path = "../domain" }
 flate2 = "1.1.11"
 rand = "0.8"
@@ -17,6 +18,9 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-r
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 [dev-dependencies]
 dzybills-cloud = { path = "../cloud" }

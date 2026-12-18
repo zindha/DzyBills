@@ -375,6 +375,15 @@ pub struct ReceiptLine {
     pub total: Money,
 }
 
+/// One payment portion shown on a split-tender receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceiptTender {
+    /// The payment-mode label, such as `Cash`.
+    pub label: String,
+    /// Amount paid with this mode.
+    pub amount: Money,
+}
+
 /// The details printed on a customer receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipt {
@@ -394,6 +403,9 @@ pub struct Receipt {
     pub doctor: Option<String>,
     /// The payment mode label.
     pub payment_mode: String,
+    /// Split tenders. When more than one is present, each is printed;
+    /// zero or one keeps the single payment-mode line.
+    pub tenders: Vec<ReceiptTender>,
     /// The taxable value.
     pub taxable: Money,
     /// The central GST share.
@@ -510,22 +522,50 @@ pub fn render_receipt_with_options(receipt: &Receipt, settings: &PrintSettings) 
     {
         push_wrapped(&mut out, &format!("Doctor   {doctor}"), width);
     }
-    push_wrapped(
-        &mut out,
-        &format!("Payment  {}", receipt.payment_mode),
-        width,
-    );
+    if receipt.tenders.len() > 1 {
+        for tender in &receipt.tenders {
+            push_wrapped(
+                &mut out,
+                &amount_line(&format!("{}  ", tender.label), tender.amount, width),
+                width,
+            );
+        }
+    } else {
+        push_wrapped(
+            &mut out,
+            &format!("Payment  {}", receipt.payment_mode),
+            width,
+        );
+    }
     separator(&mut out, width);
 
     for line in &receipt.lines {
         push_wrapped(&mut out, &line.name, width);
         let paid_units = line.units.saturating_sub(line.free_units);
         if paid_units > 0 {
+            let gross = paid_units
+                .checked_mul(line.unit_price.paise())
+                .filter(|amount| *amount >= line.total.paise());
+            let printed_amount = gross.map_or(line.total, Money::from_paise);
             push_wrapped(
                 &mut out,
-                &format!("  {} x {} = {}", paid_units, line.unit_price, line.total),
+                &format!(
+                    "  {} x {} = {}",
+                    paid_units, line.unit_price, printed_amount
+                ),
                 width,
             );
+            if let Some(discount) = gross
+                .and_then(|amount| amount.checked_sub(line.total.paise()))
+                .filter(|amount| *amount > 0)
+            {
+                push_wrapped(
+                    &mut out,
+                    &format!("  Discount {}", Money::from_paise(discount)),
+                    width,
+                );
+                push_wrapped(&mut out, &format!("  Net {}", line.total), width);
+            }
         }
         if line.free_units > 0 {
             push_wrapped(
@@ -853,6 +893,16 @@ pub fn render_invoice_html(receipt: &Receipt, settings: &PrintSettings) -> Strin
             html_escape(doctor)
         );
     }
+    if receipt.tenders.len() > 1 {
+        for tender in &receipt.tenders {
+            let _ = write!(
+                meta,
+                "<div><strong>{}</strong> {}</div>",
+                html_escape(&tender.label),
+                tender.amount
+            );
+        }
+    }
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title><style>\
          @page {{ size: {page}; margin: 12mm; }}\
@@ -905,13 +955,14 @@ mod tests {
 
     use super::{
         PrescriptionSheet, PrintMedia, PrintOutput, PrintSettings, PrintSettingsError, Receipt,
-        ReceiptLine, RegisterEntry, encode_receipt_escpos_text, render_invoice_html,
+        ReceiptLine, ReceiptTender, RegisterEntry, encode_receipt_escpos_text, render_invoice_html,
         render_prescription_sheet, render_receipt, render_receipt_escpos,
         render_receipt_with_options,
     };
 
     fn receipt() -> Receipt {
         Receipt {
+            tenders: Vec::new(),
             pharmacy_name: "Dzy Pharmacy".to_owned(),
             address: "12 Anna Salai, Chennai".to_owned(),
             gstin: Some("33ABCDE1234F1Z5".to_owned()),
@@ -953,6 +1004,40 @@ mod tests {
         assert!(text.contains("Batch B-001"));
         assert!(text.contains("TOTAL"));
         assert!(text.contains("₹600.00"));
+    }
+
+    #[test]
+    fn a_split_receipt_prints_each_tender_instead_of_the_single_payment_line() {
+        let single = render_receipt(&receipt());
+        assert!(single.contains("Payment  UPI"), "{single}");
+        let mut receipt = receipt();
+        receipt.tenders = vec![
+            ReceiptTender {
+                label: "Cash".to_owned(),
+                amount: Money::from_paise(25_000),
+            },
+            ReceiptTender {
+                label: "UPI".to_owned(),
+                amount: Money::from_paise(35_000),
+            },
+        ];
+        let text = render_receipt(&receipt);
+        assert!(text.contains("Cash"), "{text}");
+        assert!(text.contains("250.00"), "{text}");
+        assert!(text.contains("UPI"), "{text}");
+        assert!(text.contains("350.00"), "{text}");
+        assert!(!text.contains("Payment  UPI"), "{text}");
+    }
+
+    #[test]
+    fn a_discounted_receipt_prints_gross_discount_and_net_without_false_multiplication() {
+        let mut receipt = receipt();
+        receipt.lines[0].total = Money::from_paise(54_000);
+        let text = render_receipt(&receipt);
+        assert!(text.contains("3 x 200.00 = 600.00"));
+        assert!(text.contains("Discount 60.00"));
+        assert!(text.contains("Net 540.00"));
+        assert!(!text.contains("3 x 200.00 = 540.00"));
     }
 
     #[test]

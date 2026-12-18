@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use dzybills_domain::{
     BusinessDate, EInvoiceData, EInvoiceLine, EwayTransport, GstReturnError, Gstr1CreditNote,
     Gstr1Hsn, Gstr1Invoice, Gstr1Line, Gstr1Report, Gstr3bReport, Gstr9MonthRow, Gstr9RateRow,
-    Gstr9Report, Gstr9cAmounts, Gstr9cReport, Money, Permission, fiscal_year_label,
+    Gstr9Report, Gstr9cAmounts, Gstr9cReport, Money, Permission, SupplyType, fiscal_year_label,
     fiscal_year_start, gst_period, state_code_from_gstin,
 };
 use sqlx::Row;
@@ -58,6 +58,204 @@ impl Gstr9cInput {
 }
 
 #[derive(Default)]
+struct Gstr3bOutward {
+    invoice_count: i64,
+    credit_note_count: i64,
+    taxable: i64,
+    cgst: i64,
+    sgst: i64,
+    igst: i64,
+    total: i64,
+    zero_rated_taxable: i64,
+    zero_rated_igst: i64,
+}
+
+#[derive(Default)]
+struct Gstr3bItc {
+    taxable: i64,
+    cgst: i64,
+    sgst: i64,
+    igst: i64,
+}
+
+#[derive(Default)]
+struct Gstr3bSplit {
+    taxable: i64,
+    cgst: i64,
+    sgst: i64,
+    igst: i64,
+}
+
+async fn gstr3b_books(
+    database: &Database,
+    branch_id: &str,
+    from: &str,
+    to: &str,
+) -> Result<(Gstr3bOutward, Gstr3bItc), StorageError> {
+    let sales = sqlx::query(
+        "SELECT CASE WHEN supply_type = 'regular' THEN 0 ELSE 1 END AS zero_rated,
+                COUNT(*) AS invoice_count,
+                COALESCE(SUM(taxable_paise), 0) AS taxable,
+                COALESCE(SUM(cgst_paise), 0) AS cgst,
+                COALESCE(SUM(sgst_paise), 0) AS sgst,
+                COALESCE(SUM(igst_paise), 0) AS igst,
+                COALESCE(SUM(total_paise), 0) AS total
+         FROM invoices
+         WHERE branch_id = ? AND status = 'completed'
+           AND invoice_date BETWEEN ? AND ?
+         GROUP BY zero_rated",
+    )
+    .bind(branch_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(database.pool())
+    .await?;
+    let itc = sqlx::query(
+        "SELECT COALESCE(SUM(l.taxable_paise), 0) AS taxable,
+                COALESCE(SUM(l.cgst_paise), 0) AS cgst,
+                COALESCE(SUM(l.sgst_paise), 0) AS sgst,
+                COALESCE(SUM(l.igst_paise), 0) AS igst
+         FROM purchase_bill_lines l
+         JOIN purchase_bills b ON b.id = l.purchase_bill_id
+         WHERE b.branch_id = ? AND b.invoice_date BETWEEN ? AND ?",
+    )
+    .bind(branch_id)
+    .bind(from)
+    .bind(to)
+    .fetch_one(database.pool())
+    .await?;
+    let returns = sqlx::query(
+        "SELECT CASE WHEN COALESCE(i.supply_type, 'regular') = 'regular' THEN 0 ELSE 1 END AS zero_rated,
+                COUNT(*) AS credit_note_count,
+                COALESCE(SUM(sr.taxable_paise), 0) AS taxable,
+                COALESCE(SUM(sr.cgst_paise), 0) AS cgst,
+                COALESCE(SUM(sr.sgst_paise), 0) AS sgst,
+                COALESCE(SUM(sr.igst_paise), 0) AS igst,
+                COALESCE(SUM(sr.total_paise), 0) AS total
+         FROM sales_returns sr
+         LEFT JOIN invoices i ON i.id = sr.invoice_id
+         WHERE sr.branch_id = ?
+           AND date(sr.created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
+         GROUP BY zero_rated",
+    )
+    .bind(branch_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(database.pool())
+    .await?;
+    let mut outward = Gstr3bOutward::default();
+    for row in &sales {
+        let zero_rated: i64 = row.try_get("zero_rated")?;
+        outward.invoice_count += row.try_get::<i64, _>("invoice_count")?;
+        if zero_rated == 0 {
+            outward.taxable += row.try_get::<i64, _>("taxable")?;
+            outward.cgst += row.try_get::<i64, _>("cgst")?;
+            outward.sgst += row.try_get::<i64, _>("sgst")?;
+            outward.igst += row.try_get::<i64, _>("igst")?;
+            outward.total += row.try_get::<i64, _>("total")?;
+        } else {
+            outward.zero_rated_taxable += row.try_get::<i64, _>("taxable")?;
+            outward.zero_rated_igst += row.try_get::<i64, _>("igst")?;
+        }
+    }
+    for row in &returns {
+        let zero_rated: i64 = row.try_get("zero_rated")?;
+        outward.credit_note_count += row.try_get::<i64, _>("credit_note_count")?;
+        if zero_rated == 0 {
+            outward.taxable -= row.try_get::<i64, _>("taxable")?;
+            outward.cgst -= row.try_get::<i64, _>("cgst")?;
+            outward.sgst -= row.try_get::<i64, _>("sgst")?;
+            outward.igst -= row.try_get::<i64, _>("igst")?;
+            outward.total -= row.try_get::<i64, _>("total")?;
+        } else {
+            outward.zero_rated_taxable -= row.try_get::<i64, _>("taxable")?;
+            outward.zero_rated_igst -= row.try_get::<i64, _>("igst")?;
+        }
+    }
+    Ok((
+        outward,
+        Gstr3bItc {
+            taxable: itc.try_get("taxable")?,
+            cgst: itc.try_get("cgst")?,
+            sgst: itc.try_get("sgst")?,
+            igst: itc.try_get("igst")?,
+        },
+    ))
+}
+
+async fn gstr3b_place_split(
+    pool: &sqlx::SqlitePool,
+    branch_id: &str,
+    seller_state: &str,
+    from: &str,
+    to: &str,
+) -> Result<(Gstr3bSplit, Gstr3bSplit), StorageError> {
+    let mut inter = Gstr3bSplit::default();
+    let mut intra = Gstr3bSplit::default();
+    let sales = sqlx::query(
+        "SELECT CASE WHEN place_of_supply = ? THEN 0 ELSE 1 END AS inter,
+                COALESCE(SUM(taxable_paise), 0) AS taxable,
+                COALESCE(SUM(cgst_paise), 0) AS cgst,
+                COALESCE(SUM(sgst_paise), 0) AS sgst,
+                COALESCE(SUM(igst_paise), 0) AS igst
+         FROM invoices
+         WHERE branch_id = ? AND status = 'completed' AND supply_type = 'regular'
+           AND invoice_date BETWEEN ? AND ?
+         GROUP BY inter",
+    )
+    .bind(seller_state)
+    .bind(branch_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    accumulate_split(&mut inter, &mut intra, &sales, 1)?;
+    let returns = sqlx::query(
+        "SELECT CASE WHEN COALESCE(i.place_of_supply, ?) = ? THEN 0 ELSE 1 END AS inter,
+                COALESCE(SUM(r.taxable_paise), 0) AS taxable,
+                COALESCE(SUM(r.cgst_paise), 0) AS cgst,
+                COALESCE(SUM(r.sgst_paise), 0) AS sgst,
+                COALESCE(SUM(r.igst_paise), 0) AS igst
+         FROM sales_returns r
+         LEFT JOIN invoices i ON i.id = r.invoice_id
+         WHERE r.branch_id = ?
+           AND COALESCE(i.supply_type, 'regular') = 'regular'
+           AND date(r.created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?
+         GROUP BY inter",
+    )
+    .bind(seller_state)
+    .bind(seller_state)
+    .bind(branch_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    accumulate_split(&mut inter, &mut intra, &returns, -1)?;
+    Ok((inter, intra))
+}
+
+fn accumulate_split(
+    inter: &mut Gstr3bSplit,
+    intra: &mut Gstr3bSplit,
+    rows: &[sqlx::sqlite::SqliteRow],
+    sign: i64,
+) -> Result<(), StorageError> {
+    for row in rows {
+        let is_inter: i64 = row.try_get("inter")?;
+        let target = if is_inter == 0 {
+            &mut *intra
+        } else {
+            &mut *inter
+        };
+        target.taxable += sign * row.try_get::<i64, _>("taxable")?;
+        target.cgst += sign * row.try_get::<i64, _>("cgst")?;
+        target.sgst += sign * row.try_get::<i64, _>("sgst")?;
+        target.igst += sign * row.try_get::<i64, _>("igst")?;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
 struct RateTotals {
     outward_taxable: i64,
     outward_cgst: i64,
@@ -107,6 +305,7 @@ impl Database {
             "SELECT i.id, i.invoice_number,
                     strftime('%d-%m-%Y', i.invoice_date) AS invoice_date,
                     i.customer_gstin, i.customer_name, i.place_of_supply, i.total_paise,
+                    i.supply_type, i.ship_to_gstin, i.ship_to_name, i.ship_to_address,
                     l.gst_rate,
                     COALESCE(SUM(l.taxable_paise), 0) AS taxable,
                     COALESCE(SUM(l.cgst_paise), 0) AS cgst,
@@ -140,6 +339,7 @@ impl Database {
                 invoices[index].lines.push(line);
             } else {
                 invoice_index.insert(id, invoices.len());
+                let supply_type: String = row.try_get("supply_type")?;
                 invoices.push(Gstr1Invoice {
                     invoice_number: row.try_get("invoice_number")?,
                     invoice_date: row.try_get("invoice_date")?,
@@ -148,6 +348,10 @@ impl Database {
                     place_of_supply: row.try_get("place_of_supply")?,
                     invoice_value: Money::from_paise(row.try_get("total_paise")?),
                     lines: vec![line],
+                    supply_type: SupplyType::from_code(&supply_type).unwrap_or_default(),
+                    ship_to_gstin: row.try_get("ship_to_gstin")?,
+                    ship_to_name: row.try_get("ship_to_name")?,
+                    ship_to_address: row.try_get("ship_to_address")?,
                 });
             }
         }
@@ -205,7 +409,8 @@ impl Database {
 
         let hsn_rows = sqlx::query(
             "SELECT l.hsn_code, l.gst_rate,
-                    CASE WHEN i.customer_gstin IS NULL THEN 0 ELSE 1 END AS b2b,
+                    CASE WHEN i.customer_gstin IS NULL AND i.supply_type = 'regular'
+                         THEN 0 ELSE 1 END AS b2b,
                     COALESCE(SUM(l.units), 0) AS units,
                     COALESCE(SUM(l.taxable_paise), 0) AS taxable,
                     COALESCE(SUM(l.cgst_paise), 0) AS cgst,
@@ -365,11 +570,12 @@ impl Database {
         })
     }
 
-    /// Builds the GSTR-3B summary for a period.
+    /// Builds the GSTR-3B summary for a period, including the 3.2 inter/intra
+    /// split and the 4(B)/4(D) ITC reversal and net figures.
     ///
     /// # Errors
     ///
-    /// Returns range, permission or database errors.
+    /// Returns range, missing-GSTIN or database errors.
     pub async fn gstr3b_report(
         &self,
         from: BusinessDate,
@@ -387,68 +593,54 @@ impl Database {
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty())
             .ok_or(GstReturnError::MissingGstin)?;
-        let row = sqlx::query(
-            "SELECT COUNT(*) AS invoice_count,
-                    COALESCE(SUM(taxable_paise), 0) AS taxable,
-                    COALESCE(SUM(cgst_paise), 0) AS cgst,
-                    COALESCE(SUM(sgst_paise), 0) AS sgst,
-                    COALESCE(SUM(igst_paise), 0) AS igst,
-                    COALESCE(SUM(total_paise), 0) AS total
-             FROM invoices
-             WHERE branch_id = ? AND status = 'completed'
-               AND invoice_date BETWEEN ? AND ?",
+        let period = gst_period(from);
+        let from_iso = from.to_iso();
+        let to_iso = to.to_iso();
+        let (outward, itc) = gstr3b_books(self, &context.branch_id, &from_iso, &to_iso).await?;
+        let seller_state = state_code_from_gstin(Some(gstin.as_str()));
+        let (inter, intra) = gstr3b_place_split(
+            self.pool(),
+            &context.branch_id,
+            &seller_state,
+            &from_iso,
+            &to_iso,
         )
-        .bind(&context.branch_id)
-        .bind(from.to_iso())
-        .bind(to.to_iso())
-        .fetch_one(&self.pool)
         .await?;
-        let itc = sqlx::query(
-            "SELECT COALESCE(SUM(l.taxable_paise), 0) AS taxable,
-                    COALESCE(SUM(l.cgst_paise), 0) AS cgst,
-                    COALESCE(SUM(l.sgst_paise), 0) AS sgst,
-                    COALESCE(SUM(l.igst_paise), 0) AS igst
-             FROM purchase_bill_lines l
-             JOIN purchase_bills b ON b.id = l.purchase_bill_id
-             WHERE b.branch_id = ? AND b.invoice_date BETWEEN ? AND ?",
-        )
-        .bind(&context.branch_id)
-        .bind(from.to_iso())
-        .bind(to.to_iso())
-        .fetch_one(&self.pool)
-        .await?;
-        let returns = sqlx::query(
-            "SELECT COUNT(*) AS credit_note_count,
-                    COALESCE(SUM(taxable_paise), 0) AS taxable,
-                    COALESCE(SUM(cgst_paise), 0) AS cgst,
-                    COALESCE(SUM(sgst_paise), 0) AS sgst,
-                    COALESCE(SUM(igst_paise), 0) AS igst,
-                    COALESCE(SUM(total_paise), 0) AS total
-             FROM sales_returns
-             WHERE branch_id = ?
-               AND date(created_at, 'unixepoch', 'localtime') BETWEEN ? AND ?",
-        )
-        .bind(&context.branch_id)
-        .bind(from.to_iso())
-        .bind(to.to_iso())
-        .fetch_one(&self.pool)
-        .await?;
-        let sales_paise = |key: &str| -> Result<i64, StorageError> { Ok(row.try_get(key)?) };
-        let return_paise = |key: &str| -> Result<i64, StorageError> { Ok(returns.try_get(key)?) };
+        let manual = self.itc_reversal_totals(&period).await?;
+        let blocked = self.gstr2_blocked_unreversed(&period).await?;
+        let reversed_central = manual.cgst.paise() + blocked.cgst.paise();
+        let reversed_state = manual.sgst.paise() + blocked.sgst.paise();
+        let reversed_integrated = manual.igst.paise() + blocked.igst.paise();
         Ok(Gstr3bReport {
             gstin,
-            period: gst_period(from),
-            invoice_count: row.try_get("invoice_count")?,
-            credit_note_count: returns.try_get("credit_note_count")?,
-            taxable: Money::from_paise(sales_paise("taxable")? - return_paise("taxable")?),
-            cgst: Money::from_paise(sales_paise("cgst")? - return_paise("cgst")?),
-            sgst: Money::from_paise(sales_paise("sgst")? - return_paise("sgst")?),
-            igst: Money::from_paise(sales_paise("igst")? - return_paise("igst")?),
-            total: Money::from_paise(sales_paise("total")? - return_paise("total")?),
-            itc_taxable: Money::from_paise(itc.try_get("taxable")?),
-            itc_cgst: Money::from_paise(itc.try_get("cgst")?),
-            itc_sgst: Money::from_paise(itc.try_get("sgst")?),
-            itc_igst: Money::from_paise(itc.try_get("igst")?),
+            period,
+            invoice_count: outward.invoice_count,
+            credit_note_count: outward.credit_note_count,
+            taxable: Money::from_paise(outward.taxable),
+            cgst: Money::from_paise(outward.cgst),
+            sgst: Money::from_paise(outward.sgst),
+            igst: Money::from_paise(outward.igst),
+            total: Money::from_paise(outward.total),
+            itc_taxable: Money::from_paise(itc.taxable),
+            itc_cgst: Money::from_paise(itc.cgst),
+            itc_sgst: Money::from_paise(itc.sgst),
+            itc_igst: Money::from_paise(itc.igst),
+            inter_state_taxable: Money::from_paise(inter.taxable),
+            inter_state_cgst: Money::from_paise(inter.cgst),
+            inter_state_sgst: Money::from_paise(inter.sgst),
+            inter_state_igst: Money::from_paise(inter.igst),
+            intra_state_taxable: Money::from_paise(intra.taxable),
+            intra_state_cgst: Money::from_paise(intra.cgst),
+            intra_state_sgst: Money::from_paise(intra.sgst),
+            intra_state_igst: Money::from_paise(intra.igst),
+            itc_reversed_cgst: Money::from_paise(reversed_central),
+            itc_reversed_sgst: Money::from_paise(reversed_state),
+            itc_reversed_igst: Money::from_paise(reversed_integrated),
+            itc_net_cgst: Money::from_paise(itc.cgst - reversed_central),
+            itc_net_sgst: Money::from_paise(itc.sgst - reversed_state),
+            itc_net_igst: Money::from_paise(itc.igst - reversed_integrated),
+            zero_rated_taxable: Money::from_paise(outward.zero_rated_taxable),
+            zero_rated_igst: Money::from_paise(outward.zero_rated_igst),
         })
     }
 
@@ -886,6 +1078,10 @@ impl Database {
     /// # Errors
     ///
     /// Returns a database error when the invoice cannot be read.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one invoice read assembles seller, buyer, ship-to, supply and line snapshots"
+    )]
     pub async fn einvoice_data(
         &self,
         invoice_number: &str,
@@ -893,8 +1089,9 @@ impl Database {
         let context = self.branch_context().await?;
         let row = sqlx::query(
             "SELECT i.invoice_number, i.customer_gstin, i.customer_name,
-                    i.place_of_supply, i.taxable_paise, i.cgst_paise, i.sgst_paise,
-                    i.igst_paise, i.round_off_paise, i.total_paise,
+                    i.place_of_supply, i.supply_type, i.ship_to_gstin, i.ship_to_name,
+                    i.ship_to_address, i.ship_to_state, i.taxable_paise, i.cgst_paise,
+                    i.sgst_paise, i.igst_paise, i.round_off_paise, i.total_paise,
                     strftime('%d/%m/%Y', i.invoice_date) AS invoice_date,
                     i.invoice_date AS invoice_date_iso,
                     COALESCE(c.name, i.customer_name) AS buyer_name,
@@ -914,8 +1111,14 @@ impl Database {
         let Some(row) = row else {
             return Ok(None);
         };
+        let supply_type: String = row.try_get("supply_type")?;
+        let supply_type = SupplyType::from_code(&supply_type).unwrap_or_default();
         let gstin: Option<String> = row.try_get("customer_gstin")?;
-        let buyer_gstin = gstin.or(row.try_get("buyer_gstin_master")?);
+        let buyer_gstin = if supply_type.is_export() {
+            None
+        } else {
+            gstin.or(row.try_get("buyer_gstin_master")?)
+        };
         let seller_gstin: Option<String> = row.try_get("seller_gstin")?;
         let seller_gstin = seller_gstin.unwrap_or_default();
         let place_of_supply: String = row
@@ -974,6 +1177,11 @@ impl Database {
             invoice_date: row.try_get("invoice_date")?,
             fiscal_year: fiscal_year_label(fiscal_year_start(date)),
             place_of_supply,
+            supply_type,
+            ship_to_gstin: row.try_get("ship_to_gstin")?,
+            ship_to_name: row.try_get("ship_to_name")?,
+            ship_to_address: row.try_get("ship_to_address")?,
+            ship_to_state: row.try_get("ship_to_state")?,
             taxable: Money::from_paise(row.try_get("taxable_paise")?),
             cgst: Money::from_paise(row.try_get("cgst_paise")?),
             sgst: Money::from_paise(row.try_get("sgst_paise")?),
@@ -1072,6 +1280,7 @@ mod tests {
         let completed = database
             .create_invoice(
                 &InvoiceDraft {
+                    tenders: Vec::new(),
                     customer_id: Some(customer_id),
                     customer_name: Some("Buyer Ltd".to_owned()),
                     customer_phone: Some("9876543210".to_owned()),

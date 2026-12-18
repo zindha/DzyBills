@@ -79,6 +79,7 @@ async fn seed() -> Result<()> {
     }
     db.create_invoice(
         &InvoiceDraft {
+            tenders: Vec::new(),
             customer_id: None,
             customer_name: Some("Verification patient".into()),
             customer_phone: None,

@@ -1,5 +1,10 @@
 package com.dzybills.companion.ui
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -7,15 +12,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dzybills.companion.CompanionState
 import com.dzybills.companion.CompanionViewModel
 import com.dzybills.companion.core.Money
+import com.dzybills.companion.core.ShareLinks
+import com.dzybills.companion.core.SplitPayment
 import java.time.LocalDate
 
 @Composable
-fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Unit, photo: () -> Unit) {
+fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Unit, photo: () -> Unit, packPhoto: (String) -> Unit) {
     val enabled = state.busy == null
     val receipt = state.saleReceipt
     var prescriptionOpen by rememberSaveable { mutableStateOf(false) }
@@ -26,7 +34,7 @@ fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
     var prescriberRegistration by rememberSaveable { mutableStateOf("") }
     var prescriptionNumber by rememberSaveable { mutableStateOf("") }
     if (receipt != null) {
-        Text("Sale posted", style = MaterialTheme.typography.headlineSmall)
+        Heading("Sale posted", MaterialTheme.typography.headlineSmall)
         OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(receipt.invoiceNumber, style = MaterialTheme.typography.titleLarge)
@@ -36,14 +44,58 @@ fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
                 Text(receipt.receiptText, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             }
         }
+        val context = LocalContext.current
+        val shareEnabled = enabled && receipt.receiptText.isNotBlank()
+        SecondaryAction("Share bill on WhatsApp", shareEnabled) {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ShareLinks.whatsappUrl(null, receipt.receiptText))))
+            } catch (_: Exception) { model.shareFailed() }
+        }
+        SecondaryAction("Share bill via SMS", shareEnabled) {
+            try {
+                context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(ShareLinks.smsUri(null, receipt.receiptText))))
+            } catch (_: Exception) { model.shareFailed() }
+        }
+        SecondaryAction("Print via Bluetooth", shareEnabled) { model.requestBluetoothPrint(receipt.receiptText) }
+        if (state.printerPermissionNeeded) {
+            val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                model.bluetoothPermissionResult(granted)
+            }
+            LaunchedEffect(Unit) { permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }
+        }
+        if (state.printerPickerOpen) {
+            AlertDialog(onDismissRequest = { model.dismissPrinterPicker() },
+                title = { Text("Choose printer") },
+                text = {
+                    Column {
+                        state.printers.forEach { printer ->
+                            TextButton(onClick = { model.choosePrinter(printer.address) }) { Text(printer.name) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { model.dismissPrinterPicker() }) { Text("Cancel") } })
+        }
+        SecondaryAction("Share bill…", shareEnabled) {
+            try {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, receipt.receiptText)
+                }
+                context.startActivity(Intent.createChooser(send, "Share bill"))
+            } catch (_: Exception) { model.shareFailed() }
+        }
         PrimaryAction("Start a new sale", enabled) { model.newSale() }
         return
     }
-    Text("Phone sale", style = MaterialTheme.typography.headlineSmall)
+    Heading("Phone sale", MaterialTheme.typography.headlineSmall)
     Text("Scan or type each medicine, add it to this phone's bill, then post the sale to the desktop.", style = MaterialTheme.typography.bodyMedium)
+    HeldBillSection(state, model, enabled)
     BarcodeEntry(state, scan, photo) { model.acceptBarcode(it, "sale") }
+    SecondaryAction("Scan batch number from pack photo", enabled) { packPhoto("sale") }
     MedicineMatch(state)
-    if (state.selection.barcode.isNotBlank()) {
+    BatchCandidates(state, model)
+    UnknownBarcodeRegister(state, model, "sale")
+    if (state.selection.barcode.isNotBlank() || state.lookup?.found == true) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { model.changeQty(-1) }, enabled = enabled && state.selection.qty > 1, modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 52.dp)) { Text("−", style = MaterialTheme.typography.titleLarge) }
             Text("Qty ${state.selection.qty}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -52,7 +104,7 @@ fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
         PrimaryAction("Add to phone bill", enabled && state.lookup?.found == true && state.lookup.needsBatch == false, model::addSaleLine)
     }
     HorizontalDivider()
-    Text("Bill lines", style = MaterialTheme.typography.titleLarge)
+    Heading("Bill lines", MaterialTheme.typography.titleLarge)
     if (state.saleLines.isEmpty()) {
         Text("No medicines on this phone bill yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
@@ -77,8 +129,11 @@ fun SaleScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
         OutlinedTextField(value = prescriptionNumber, onValueChange = { prescriptionNumber = it.take(200) }, enabled = enabled, label = { Text("Prescription number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
     }
     val total = state.saleQuote?.payablePaise
+    val splitProblem = total?.let { payable ->
+        if (state.splitPayment) SplitPayment.error(payable, tenderPaise(state), state.saleCustomer != null) else null
+    }
     PrimaryAction(if (total == null) "Complete sale" else "Complete sale · ${Money.display(total)}",
-        enabled && total != null && state.saleLines.isNotEmpty()) {
+        enabled && total != null && state.saleLines.isNotEmpty() && splitProblem == null) {
         model.submitSale(patientName, patientPhone, patientAddress, doctorName, prescriberRegistration, prescriptionNumber)
     }
     SecondaryAction("Clear phone bill", enabled && (state.saleLines.isNotEmpty() || state.saleCustomer != null)) { model.clearSale() }
@@ -140,6 +195,21 @@ private fun CustomerSection(state: CompanionState, model: CompanionViewModel, en
                 TextButton(onClick = { model.selectSaleCustomer(null) }, enabled = enabled) { Text("Remove customer") }
             }
         }
+        if (customer.outstandingPaise > 0) {
+            val context = LocalContext.current
+            val pharmacy = state.session?.tenantName ?: "the pharmacy"
+            val reminder = ShareLinks.reminderText(pharmacy, customer.name, customer.outstandingPaise)
+            SecondaryAction("Remind on WhatsApp", enabled) {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ShareLinks.whatsappUrl(customer.phone, reminder))))
+                } catch (_: Exception) { model.shareFailed() }
+            }
+            SecondaryAction("Remind by SMS", enabled) {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(ShareLinks.smsUri(customer.phone, reminder))))
+                } catch (_: Exception) { model.shareFailed() }
+            }
+        }
     }
 }
 
@@ -174,20 +244,143 @@ private fun DoctorSection(state: CompanionState, model: CompanionViewModel, enab
 
 @Composable
 private fun PaymentSection(state: CompanionState, model: CompanionViewModel, enabled: Boolean) {
-    Text("Payment", style = MaterialTheme.typography.titleLarge)
+    Heading("Payment", MaterialTheme.typography.titleLarge)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("cash" to "Cash", "upi" to "UPI", "card" to "Card", "credit" to "Credit").forEach { (code, label) ->
-            FilterChip(selected = state.paymentMode == code, onClick = { model.setPaymentMode(code) }, enabled = enabled, label = { Text(label) })
+            FilterChip(selected = state.paymentMode == code && !state.splitPayment, onClick = { model.setPaymentMode(code) }, enabled = enabled && !state.splitPayment, label = { Text(label) })
         }
     }
-    if (state.paymentMode == "credit" && state.saleCustomer == null) {
+    if (!state.splitPayment && state.paymentMode == "credit" && state.saleCustomer == null) {
         Text("Credit requires a selected customer account.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Split payment", style = MaterialTheme.typography.bodyLarge)
+            Text("Take part cash, part UPI, card or credit in one bill.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = state.splitPayment, onCheckedChange = model::setSplitPayment, enabled = enabled)
+    }
+    if (state.splitPayment) {
+        val payable = state.saleQuote?.payablePaise ?: 0L
+        val amounts = tenderPaise(state)
+        SplitPayment.MODES.forEach { mode ->
+            OutlinedTextField(
+                value = state.tenderAmounts[mode] ?: "", onValueChange = { model.setTenderAmount(mode, it) },
+                enabled = enabled, label = { Text(modeLabel(mode)) }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+        }
+        if (payable > 0) {
+            val problem = SplitPayment.error(payable, amounts, state.saleCustomer != null)
+            Text(
+                problem ?: "Paid ${Money.display(SplitPayment.total(amounts))} · remaining ${Money.display(SplitPayment.remaining(payable, amounts))}",
+                color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
     if (state.saleCustomer != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = state.loyaltyPoints, onValueChange = model::setLoyaltyPoints, enabled = enabled,
                 label = { Text("Redeem points") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             OutlinedButton(onClick = model::applyLoyaltyPoints, enabled = enabled) { Text("Apply") }
+        }
+    }
+}
+
+private fun tenderPaise(state: CompanionState): Map<String, Long> =
+    state.tenderAmounts.mapValues { (_, text) -> runCatching { Money.paise(text) }.getOrDefault(0L) }
+
+private fun modeLabel(mode: String): String = when (mode) {
+    "cash" -> "Cash"
+    "upi" -> "UPI"
+    "card" -> "Card"
+    else -> "Credit"
+}
+
+@Composable
+private fun HeldBillSection(state: CompanionState, model: CompanionViewModel, enabled: Boolean) {
+    var label by rememberSaveable { mutableStateOf("") }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { model.loadHeldBills() }, enabled = enabled) {
+            Text(if (state.heldBills.isEmpty()) "Show held bills" else "Refresh held bills (${state.heldBills.size})")
+        }
+        if (state.lastBill != null) {
+            TextButton(onClick = { model.repeatLastBill() }, enabled = enabled) { Text("Repeat last bill") }
+        }
+    }
+    state.heldBills.forEach { bill ->
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(bill.label, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${bill.lineCount} line(s) · ${bill.itemCount} unit(s)" +
+                        if (bill.cart.customerName.isNotBlank()) " · ${bill.cart.customerName}" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { model.resumeHeldBill(bill) }, enabled = enabled) { Text("Resume") }
+                    TextButton(onClick = { model.deleteHeldBill(bill.id) }, enabled = enabled) { Text("Delete") }
+                }
+            }
+        }
+    }
+    if (state.saleLines.isNotEmpty()) {
+        SecondaryAction("Hold this bill for later", enabled) { model.setHoldOpen(true) }
+    }
+    if (state.holdOpen) {
+        AlertDialog(
+            onDismissRequest = { model.setHoldOpen(false) },
+            title = { Text("Hold this bill") },
+            text = {
+                OutlinedTextField(value = label, onValueChange = { label = it.take(80) }, enabled = enabled,
+                    label = { Text("Label, such as Meena · morning") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = { model.holdBill(label); label = "" }, enabled = enabled) { Text("Hold bill") }
+            },
+            dismissButton = { TextButton(onClick = { model.setHoldOpen(false) }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun UnknownBarcodeRegister(state: CompanionState, model: CompanionViewModel, mode: String) {
+    if (state.lookup?.found != false || state.selection.barcode.isBlank()) return
+    val enabled = state.busy == null
+    var query by rememberSaveable(state.selection.barcode) { mutableStateOf("") }
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("No medicine matches ${state.selection.barcode}.", style = MaterialTheme.typography.titleMedium)
+            Text("Search this branch's medicines and register the scanned barcode to the right one.", style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(value = query, onValueChange = { query = it.take(100) }, enabled = enabled,
+                label = { Text("Medicine name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            SecondaryAction("Search branch medicines", enabled && query.isNotBlank()) { model.searchBranchMedicines(query) }
+            state.branchMedicines.forEach { medicine ->
+                OutlinedCard(onClick = { model.registerScannedBarcode(medicine.id, mode) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(medicine.name, style = MaterialTheme.typography.titleSmall)
+                        Text(listOf(medicine.manufacturer, medicine.pack).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchCandidates(state: CompanionState, model: CompanionViewModel) {
+    if (state.batchCandidates.isEmpty()) return
+    val enabled = state.busy == null
+    Heading("Medicines using this batch", MaterialTheme.typography.titleMedium)
+    Text("Batch numbers can repeat across makers. Choose the medicine being sold.", style = MaterialTheme.typography.bodyMedium)
+    state.batchCandidates.forEach { candidate ->
+        OutlinedCard(onClick = { model.acceptBatchCandidate(candidate) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text(candidate.medicine.name, style = MaterialTheme.typography.titleSmall)
+                Text("Batch ${candidate.batchNumber} · Exp ${candidate.expiry} · ${candidate.unitsOnHand} unit(s) · ${Money.display(candidate.mrpPaise)}",
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
@@ -222,16 +415,18 @@ private fun MedicineMatch(state: CompanionState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StockScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Unit, photo: () -> Unit) {
+fun StockScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Unit, photo: () -> Unit, packPhoto: (String) -> Unit) {
     val enabled = state.busy == null
-    Text("Receive stock by batch", style = MaterialTheme.typography.headlineSmall)
+    Heading("Receive stock by batch", MaterialTheme.typography.headlineSmall)
     Text("Scan a medicine, then enter the details printed on its pack. Amounts are in rupees.", style = MaterialTheme.typography.bodyMedium)
     BarcodeEntry(state, scan, photo) { model.acceptBarcode(it, "stock") }
+    SecondaryAction("Read batch/expiry from pack photo", enabled) { packPhoto("stock") }
     MedicineMatch(state)
+    UnknownBarcodeRegister(state, model, "stock")
     if (state.lookup?.found == true) {
         var qty by rememberSaveable(state.selection.barcode) { mutableStateOf("1") }
-        var batch by rememberSaveable(state.selection.barcode) { mutableStateOf("") }
-        var expiry by rememberSaveable(state.selection.barcode) { mutableStateOf("") }
+        var batch by rememberSaveable(state.selection.barcode, state.packBatch?.batchNo) { mutableStateOf(state.packBatch?.batchNo ?: "") }
+        var expiry by rememberSaveable(state.selection.barcode, state.packBatch?.expiryIso) { mutableStateOf(state.packBatch?.expiryIso ?: "") }
         var mrp by rememberSaveable(state.selection.barcode) { mutableStateOf(state.lookup.medicine?.mrpPaise?.let { java.math.BigDecimal.valueOf(it, 2).toPlainString() } ?: "") }
         var cost by rememberSaveable(state.selection.barcode) { mutableStateOf("") }
         var attempted by rememberSaveable(state.selection.barcode) { mutableStateOf(false) }
@@ -242,7 +437,7 @@ fun StockScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Un
         val mrpError = runCatching { Money.paise(mrp) }.isFailure
         val costError = runCatching { Money.paise(cost) }.isFailure
         HorizontalDivider()
-        Text("Batch details", style = MaterialTheme.typography.titleLarge)
+        Heading("Batch details", MaterialTheme.typography.titleLarge)
         StockField(qty, { qty = it.take(4) }, "Quantity", enabled, attempted && qtyError, "Use 1 to 9999", KeyboardType.Number)
         StockField(batch, { batch = it.take(100) }, "Batch number", enabled, attempted && batchError, "Batch number is required", KeyboardType.Ascii)
         OutlinedTextField(value = expiry, onValueChange = {}, readOnly = true, enabled = enabled, label = { Text("Expiry (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth(),
@@ -273,11 +468,63 @@ private fun StockField(value: String, onValueChange: (String) -> Unit, label: St
 }
 
 @Composable
+fun AuditScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Unit, photo: () -> Unit) {
+    val enabled = state.busy == null
+    Heading("Stock audit", MaterialTheme.typography.headlineSmall)
+    Text("Scan each medicine on the shelf, enter the counted units for its batches, then submit one audit for everything counted.", style = MaterialTheme.typography.bodyMedium)
+    BarcodeEntry(state, scan, photo) { model.acceptBarcode(it, "stock") }
+    MedicineMatch(state)
+    UnknownBarcodeRegister(state, model, "stock")
+    val medicine = state.lookup?.medicine
+    if (medicine != null && state.lookup?.found == true) {
+        LaunchedEffect(medicine.id) { model.loadAuditBatches(medicine.id) }
+        if (state.auditBatches.isEmpty()) {
+            Text("No batches are recorded for this medicine.", style = MaterialTheme.typography.bodyMedium)
+        }
+        state.auditBatches.forEach { batch ->
+            var counted by rememberSaveable(medicine.id, batch.batchId) { mutableStateOf(batch.unitsOnHand.toString()) }
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Batch ${batch.batchNumber} · Exp ${batch.expiry}", style = MaterialTheme.typography.titleSmall)
+                    Text("System ${batch.unitsOnHand} unit(s) · MRP ${Money.display(batch.mrpPaise)}", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = counted, onValueChange = { counted = it.filter(Char::isDigit).take(7) },
+                            enabled = enabled, label = { Text("Counted units") }, modifier = Modifier.weight(1f), singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        SecondaryAction("Add count", enabled && counted.toIntOrNull() != null) {
+                            model.addAuditCount(batch, medicine.id, medicine.name, counted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    HorizontalDivider()
+    Heading("Counted basket", MaterialTheme.typography.titleLarge)
+    if (state.auditBasket.isEmpty()) {
+        Text("Nothing counted yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        state.auditBasket.forEachIndexed { index, line ->
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${line.medicineName} · ${line.batchNumber}", style = MaterialTheme.typography.titleSmall)
+                        Text("System ${line.systemUnits} → counted ${line.countedUnits} · Exp ${line.expiry}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { model.removeAuditLine(index) }, enabled = enabled) { Text("Remove") }
+                }
+            }
+        }
+        PrimaryAction("Submit stock audit · ${state.auditBasket.size} batch(es)", enabled) { model.submitAudit() }
+    }
+}
+
+@Composable
 fun ReturnScreen(state: CompanionState, model: CompanionViewModel) {
     val enabled = state.busy == null
     val receipt = state.returnReceipt
     if (receipt != null) {
-        Text("Customer return posted", style = MaterialTheme.typography.headlineSmall)
+        Heading("Customer return posted", MaterialTheme.typography.headlineSmall)
         OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(receipt.creditNoteNumber, style = MaterialTheme.typography.titleLarge)
@@ -293,12 +540,12 @@ fun ReturnScreen(state: CompanionState, model: CompanionViewModel) {
     var selectedLine by rememberSaveable { mutableStateOf("") }
     var units by rememberSaveable { mutableStateOf("1") }
     var reason by rememberSaveable { mutableStateOf("") }
-    Text("Return a sale", style = MaterialTheme.typography.headlineSmall)
+    Heading("Return a sale", MaterialTheme.typography.headlineSmall)
     Text("Load a completed invoice from this desktop, choose a line and post the return. The desktop restores stock and issues a credit note. Retry the same return after a connection failure; it is idempotent.", style = MaterialTheme.typography.bodyMedium)
     OutlinedTextField(value = invoice, onValueChange = { invoice = it.take(100) }, enabled = enabled, label = { Text("Invoice number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
     PrimaryAction("Load invoice", enabled && invoice.isNotBlank()) { model.loadReturnInvoice(invoice) }
     if (state.returnLines.isNotEmpty()) {
-        Text("Returnable lines", style = MaterialTheme.typography.titleLarge)
+        Heading("Returnable lines", MaterialTheme.typography.titleLarge)
         state.returnLines.forEach { line ->
             val selected = selectedLine == line.invoiceLineId
             OutlinedCard(onClick = { if (line.returnableUnits > 0) { selectedLine = line.invoiceLineId; units = "1" } },

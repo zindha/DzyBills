@@ -10,8 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.dzybills.companion.CompanionViewModel
 import com.dzybills.companion.R
@@ -19,7 +21,7 @@ import com.dzybills.companion.Screen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodePhoto: (String) -> Unit, onCamera: () -> Unit, onPhoto: () -> Unit) {
+fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodePhoto: (String) -> Unit, onCamera: () -> Unit, onPhoto: () -> Unit, onPackPhoto: (String) -> Unit) {
     val state = model.state
     val enabled = state.busy == null
     val title = when (state.screen) {
@@ -27,6 +29,7 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
         Screen.HOME -> "DzyBills"
         Screen.SALE -> "Phone sale · விற்பனை"
         Screen.STOCK -> "Add stock · இருப்பு"
+        Screen.AUDIT -> "Stock audit · சரிபார்ப்பு"
         Screen.BILL -> "Scan bill · பில்"
         Screen.RETURNS -> "Return a sale · திரும்புதல்"
         Screen.SETTINGS -> "Settings"
@@ -34,7 +37,7 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
     BackHandler(state.screen !in setOf(Screen.PAIR, Screen.HOME)) { if (enabled) model.navigate(Screen.HOME) }
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(title, style = MaterialTheme.typography.titleLarge) }, navigationIcon = {
+            TopAppBar(title = { Heading(title, MaterialTheme.typography.titleLarge) }, navigationIcon = {
                 if (state.screen !in setOf(Screen.PAIR, Screen.HOME)) TextButton(onClick = { model.navigate(Screen.HOME) }, enabled = enabled) { Text("Back") }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
         },
@@ -67,8 +70,9 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
                 when (state.screen) {
                     Screen.PAIR -> PairScreen(state, model, { onScan("pair") }, { onBarcodePhoto("pair") })
                     Screen.HOME -> HomeScreen(state, model)
-                    Screen.SALE -> SaleScreen(state, model, { onScan("sale") }, { onBarcodePhoto("sale") })
-                    Screen.STOCK -> StockScreen(state, model, { onScan("stock") }, { onBarcodePhoto("stock") })
+                    Screen.SALE -> SaleScreen(state, model, { onScan("sale") }, { onBarcodePhoto("sale") }, onPackPhoto)
+                    Screen.STOCK -> StockScreen(state, model, { onScan("stock") }, { onBarcodePhoto("stock") }, onPackPhoto)
+                    Screen.AUDIT -> AuditScreen(state, model, { onScan("stock") }, { onBarcodePhoto("stock") })
                     Screen.BILL -> BillScreen(state, model, onCamera, onPhoto)
                     Screen.RETURNS -> ReturnScreen(state, model)
                     Screen.SETTINGS -> SettingsScreen(state, model)
@@ -77,6 +81,11 @@ fun CompanionApp(model: CompanionViewModel, onScan: (String) -> Unit, onBarcodeP
             }
         }
     }
+}
+
+@Composable
+fun Heading(text: String, style: TextStyle = MaterialTheme.typography.headlineMedium) {
+    Text(text, modifier = Modifier.semantics { heading() }, style = style)
 }
 
 @Composable

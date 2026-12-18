@@ -4,10 +4,10 @@ use dzybills_domain::{
     BusinessDate, CashReconciliation, DayBookEntry, DayBookKind, ExpenseCategory, ExpenseDraft,
     ExpenseMode, ExpenseRecord, Money, PaymentMode, Permission,
 };
-use sqlx::{Row, SqliteConnection};
+use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 use uuid::Uuid;
 
-use super::{Database, StorageError, current_timestamp};
+use super::{BranchContext, Database, StorageError, current_timestamp};
 
 impl Database {
     /// Records a business expense on an open day.
@@ -29,6 +29,11 @@ impl Database {
         let mut transaction = self.pool.begin().await?;
         ensure_day_open(&mut transaction, &context.branch_id, draft.date).await?;
         let id = Uuid::new_v4().to_string();
+        let note = draft
+            .note
+            .as_deref()
+            .map(str::trim)
+            .filter(|note| !note.is_empty());
         sqlx::query(
             "INSERT INTO expenses
                 (id, tenant_id, branch_id, business_date, category, amount_paise,
@@ -42,13 +47,7 @@ impl Database {
         .bind(draft.category.code())
         .bind(draft.amount.paise())
         .bind(draft.mode.code())
-        .bind(
-            draft
-                .note
-                .as_deref()
-                .map(str::trim)
-                .filter(|note| !note.is_empty()),
-        )
+        .bind(note)
         .bind(actor_user_id)
         .bind(now)
         .execute(&mut *transaction)
@@ -74,6 +73,25 @@ impl Database {
             draft.mode.code()
         ))
         .execute(&mut *transaction)
+        .await?;
+        let payload = serde_json::json!({
+            "business_date": draft.date.to_iso(),
+            "category": draft.category.code(),
+            "amount_paise": draft.amount.paise(),
+            "mode": draft.mode.code(),
+            "note": note,
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "expense",
+            &id,
+            "create",
+            &payload,
+            now,
+        )
         .await?;
         transaction.commit().await?;
         Ok(ExpenseRecord {
@@ -139,6 +157,21 @@ impl Database {
         .bind(now)
         .bind(format!(r#"{{"date":"{}"}}"#, date.to_iso()))
         .execute(&mut *transaction)
+        .await?;
+        let payload = serde_json::json!({
+            "business_date": date.to_iso(),
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "expense",
+            expense_id,
+            "delete",
+            &payload,
+            now,
+        )
         .await?;
         transaction.commit().await?;
         Ok(())
@@ -440,47 +473,22 @@ impl Database {
             cash_components(&mut transaction, &context.branch_id, &date.to_iso()).await?;
         let expected = components.expected(opening_cash.paise())?;
         let variance = counted_cash.paise() - expected;
-        let id = Uuid::new_v4().to_string();
-        sqlx::query(
-            "INSERT INTO daily_cash_reconciliations
-                (id, tenant_id, branch_id, ledger_date, opening_cash_paise,
-                 counted_cash_paise, note, reconciled_by_user_id, reconciled_at,
-                 created_at, updated_at, cash_sales_paise, cash_refunds_paise,
-                 cash_expenses_paise, cash_supplier_payments_paise,
-                 expected_cash_paise, variance_paise)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(branch_id, ledger_date) DO UPDATE SET
-                opening_cash_paise = excluded.opening_cash_paise,
-                counted_cash_paise = excluded.counted_cash_paise,
-                note = excluded.note,
-                reconciled_by_user_id = excluded.reconciled_by_user_id,
-                reconciled_at = excluded.reconciled_at,
-                updated_at = excluded.updated_at,
-                cash_sales_paise = excluded.cash_sales_paise,
-                cash_refunds_paise = excluded.cash_refunds_paise,
-                cash_expenses_paise = excluded.cash_expenses_paise,
-                cash_supplier_payments_paise = excluded.cash_supplier_payments_paise,
-                expected_cash_paise = excluded.expected_cash_paise,
-                variance_paise = excluded.variance_paise",
+        let note = note.map(str::trim).filter(|value| !value.is_empty());
+        let (row_id, existed) = upsert_cash_reconciliation(
+            &mut transaction,
+            &context,
+            &CashReconciliationWrite {
+                date,
+                opening_cash_paise: opening_cash.paise(),
+                counted_cash_paise: counted_cash.paise(),
+                note,
+                expected,
+                variance,
+            },
+            actor_user_id,
+            &components,
+            now,
         )
-        .bind(&id)
-        .bind(&context.tenant_id)
-        .bind(&context.branch_id)
-        .bind(date.to_iso())
-        .bind(opening_cash.paise())
-        .bind(counted_cash.paise())
-        .bind(note.map(str::trim).filter(|note| !note.is_empty()))
-        .bind(actor_user_id)
-        .bind(now)
-        .bind(now)
-        .bind(now)
-        .bind(components.sales)
-        .bind(components.refunds)
-        .bind(components.expenses)
-        .bind(components.supplier)
-        .bind(expected)
-        .bind(variance)
-        .execute(&mut *transaction)
         .await?;
         sqlx::query(
             "INSERT INTO audit_logs
@@ -503,9 +511,110 @@ impl Database {
         ))
         .execute(&mut *transaction)
         .await?;
+        let payload = serde_json::json!({
+            "ledger_date": date.to_iso(),
+            "opening_cash_paise": opening_cash.paise(),
+            "counted_cash_paise": counted_cash.paise(),
+            "note": note,
+            "cash_sales_paise": components.sales,
+            "cash_refunds_paise": components.refunds,
+            "cash_expenses_paise": components.expenses,
+            "cash_supplier_payments_paise": components.supplier,
+            "expected_cash_paise": expected,
+            "variance_paise": variance,
+            "reconciled_at": now,
+            "created_at": now,
+        })
+        .to_string();
+        super::sync::enqueue_sync_event(
+            &mut transaction,
+            &context,
+            "cash_reconciliation",
+            &row_id,
+            if existed { "update" } else { "create" },
+            &payload,
+            now,
+        )
+        .await?;
         transaction.commit().await?;
         self.cash_reconciliation(date, None).await
     }
+}
+
+struct CashReconciliationWrite<'a> {
+    date: BusinessDate,
+    opening_cash_paise: i64,
+    counted_cash_paise: i64,
+    note: Option<&'a str>,
+    expected: i64,
+    variance: i64,
+}
+
+async fn upsert_cash_reconciliation(
+    transaction: &mut Transaction<'_, Sqlite>,
+    context: &BranchContext,
+    write: &CashReconciliationWrite<'_>,
+    actor_user_id: Option<&str>,
+    components: &CashComponents,
+    now: i64,
+) -> Result<(String, bool), StorageError> {
+    let existed: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM daily_cash_reconciliations WHERE branch_id = ? AND ledger_date = ?",
+    )
+    .bind(&context.branch_id)
+    .bind(write.date.to_iso())
+    .fetch_optional(&mut **transaction)
+    .await?;
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO daily_cash_reconciliations
+            (id, tenant_id, branch_id, ledger_date, opening_cash_paise,
+             counted_cash_paise, note, reconciled_by_user_id, reconciled_at,
+             created_at, updated_at, cash_sales_paise, cash_refunds_paise,
+             cash_expenses_paise, cash_supplier_payments_paise,
+             expected_cash_paise, variance_paise)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(branch_id, ledger_date) DO UPDATE SET
+            opening_cash_paise = excluded.opening_cash_paise,
+            counted_cash_paise = excluded.counted_cash_paise,
+            note = excluded.note,
+            reconciled_by_user_id = excluded.reconciled_by_user_id,
+            reconciled_at = excluded.reconciled_at,
+            updated_at = excluded.updated_at,
+            cash_sales_paise = excluded.cash_sales_paise,
+            cash_refunds_paise = excluded.cash_refunds_paise,
+            cash_expenses_paise = excluded.cash_expenses_paise,
+            cash_supplier_payments_paise = excluded.cash_supplier_payments_paise,
+            expected_cash_paise = excluded.expected_cash_paise,
+            variance_paise = excluded.variance_paise",
+    )
+    .bind(&id)
+    .bind(&context.tenant_id)
+    .bind(&context.branch_id)
+    .bind(write.date.to_iso())
+    .bind(write.opening_cash_paise)
+    .bind(write.counted_cash_paise)
+    .bind(write.note)
+    .bind(actor_user_id)
+    .bind(now)
+    .bind(now)
+    .bind(now)
+    .bind(components.sales)
+    .bind(components.refunds)
+    .bind(components.expenses)
+    .bind(components.supplier)
+    .bind(write.expected)
+    .bind(write.variance)
+    .execute(&mut **transaction)
+    .await?;
+    let row_id: String = sqlx::query_scalar(
+        "SELECT id FROM daily_cash_reconciliations WHERE branch_id = ? AND ledger_date = ?",
+    )
+    .bind(&context.branch_id)
+    .bind(write.date.to_iso())
+    .fetch_one(&mut **transaction)
+    .await?;
+    Ok((row_id, existed.is_some()))
 }
 
 struct CashComponents {
@@ -532,24 +641,54 @@ async fn cash_components(
     date: &str,
 ) -> Result<CashComponents, StorageError> {
     let cash_sales: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(total_paise), 0) FROM invoices
-         WHERE branch_id = ? AND status = 'completed' AND payment_mode = 'cash'
-           AND date(created_at, 'unixepoch', 'localtime') = ?",
+        "SELECT COALESCE(SUM(t.amount_paise), 0) FROM invoice_tenders t
+         JOIN invoices i ON i.id = t.invoice_id
+         WHERE t.branch_id = ? AND t.mode = 'cash' AND i.status = 'completed'
+           AND date(i.created_at, 'unixepoch', 'localtime') = ?",
     )
     .bind(branch_id)
     .bind(date)
     .fetch_one(&mut *connection)
     .await?;
-    let cash_refunds: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(sr.total_paise), 0) FROM sales_returns sr
+    // Refunds return across the original tenders proportionally, rounded on
+    // the cumulative refund so successive partial returns stay exact.
+    let refund_rows = sqlx::query(
+        "SELECT sr.total_paise, i.total_paise AS invoice_total,
+                COALESCE((SELECT SUM(t.amount_paise) FROM invoice_tenders t
+                          WHERE t.invoice_id = i.id AND t.mode = 'cash'), 0) AS cash_tender,
+                COALESCE((SELECT SUM(sr2.total_paise) FROM sales_returns sr2
+                          WHERE sr2.invoice_id = i.id
+                            AND (sr2.created_at < sr.created_at
+                                 OR (sr2.created_at = sr.created_at AND sr2.id < sr.id))), 0) AS prior_refunded
+         FROM sales_returns sr
          JOIN invoices i ON i.id = sr.invoice_id
-         WHERE sr.branch_id = ? AND i.payment_mode = 'cash'
-           AND date(sr.created_at, 'unixepoch', 'localtime') = ?",
+         WHERE sr.branch_id = ? AND date(sr.created_at, 'unixepoch', 'localtime') = ?
+         ORDER BY sr.created_at, sr.id",
     )
     .bind(branch_id)
     .bind(date)
-    .fetch_one(&mut *connection)
+    .fetch_all(&mut *connection)
     .await?;
+    let mut cash_refunds: i64 = 0;
+    for row in &refund_rows {
+        let this_refund: i64 = row.try_get("total_paise")?;
+        let prior: i64 = row.try_get("prior_refunded")?;
+        let invoice_total: i64 = row.try_get("invoice_total")?;
+        let cash_tender: i64 = row.try_get("cash_tender")?;
+        let share = super::billing::tender_share_cumulative(
+            prior.saturating_add(this_refund),
+            invoice_total,
+            cash_tender,
+        )
+        .saturating_sub(super::billing::tender_share_cumulative(
+            prior,
+            invoice_total,
+            cash_tender,
+        ));
+        cash_refunds = cash_refunds
+            .checked_add(share)
+            .ok_or(StorageError::InventoryInconsistent)?;
+    }
     let cash_expenses: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(amount_paise), 0) FROM expenses
          WHERE branch_id = ? AND mode = 'cash' AND business_date = ?",
@@ -667,6 +806,7 @@ mod tests {
 
     fn cash_bill(medicine_id: &str) -> InvoiceDraft {
         InvoiceDraft {
+            tenders: Vec::new(),
             customer_id: None,
             customer_name: None,
             customer_phone: None,
@@ -700,6 +840,7 @@ mod tests {
                     lines: vec![PurchaseBillLineDraft {
                         medicine_id,
                         units: 1,
+                        free_units: 0,
                         unit_cost: Money::from_paise(100),
                         mrp: Money::from_paise(200),
                         batch_number: "PUR-DAY-BATCH".to_owned(),
@@ -818,7 +959,7 @@ mod tests {
 mod cash_assumption_tests {
     use dzybills_domain::{
         BusinessDate, CustomerDraft, DrugSchedule, InvoiceDraft, MedicineDraft, Money,
-        OnboardingDraft, PackConfiguration, PaymentMode, SaleLineDraft, StockReceipt,
+        OnboardingDraft, PackConfiguration, PaymentMode, SaleLineDraft, StockReceipt, TenderDraft,
     };
 
     use super::Database;
@@ -902,6 +1043,7 @@ mod cash_assumption_tests {
         let credit = database
             .create_invoice(
                 &InvoiceDraft {
+                    tenders: Vec::new(),
                     customer_id: Some(customer_id.clone()),
                     customer_name: Some("Meena".to_owned()),
                     customer_phone: Some("9876543210".to_owned()),
@@ -956,5 +1098,100 @@ mod cash_assumption_tests {
                 .any(|entry| entry.kind.label() == "Customer payment"
                     && entry.mode.as_deref() == Some("Account"))
         );
+    }
+
+    #[tokio::test]
+    async fn split_tender_cash_sales_and_refunds_follow_the_cash_share() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = Database::connect(directory.path().join("test.sqlite"))
+            .await
+            .unwrap();
+        database.onboard(&onboarding()).await.unwrap();
+        let medicine_id = database
+            .create_medicine(&MedicineDraft {
+                name: "Paracetamol 500".to_owned(),
+                generic_name: None,
+                manufacturer: None,
+                strength: None,
+                dosage_form: "Tablet".to_owned(),
+                schedule: DrugSchedule::General,
+                hsn_code: "30049099".to_owned(),
+                gst_rate_percent: 12,
+                pack: PackConfiguration {
+                    units_per_strip: 10,
+                    strips_per_box: 10,
+                },
+                reorder_level_units: 5,
+                barcode: None,
+            })
+            .await
+            .unwrap();
+        database
+            .receive_stock(
+                &medicine_id,
+                &StockReceipt {
+                    batch_number: "B1".to_owned(),
+                    expiry: BusinessDate::parse("2999-12-31").unwrap(),
+                    units: 20,
+                    cost_per_unit: Money::from_paise(100),
+                    mrp_per_unit: Money::from_paise(200),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let date = database.business_date().await.unwrap();
+        let invoice = database
+            .create_invoice(
+                &InvoiceDraft {
+                    tenders: vec![
+                        TenderDraft {
+                            mode: PaymentMode::Cash,
+                            amount: Money::from_paise(1_000),
+                        },
+                        TenderDraft {
+                            mode: PaymentMode::Upi,
+                            amount: Money::from_paise(1_000),
+                        },
+                    ],
+                    customer_id: None,
+                    customer_name: None,
+                    customer_phone: None,
+                    patient_address: None,
+                    doctor_name: None,
+                    prescriber_registration_number: None,
+                    prescription_number: None,
+                    payment_mode: PaymentMode::Cash,
+                    lines: vec![SaleLineDraft::new(&medicine_id, 10)],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let before = database.cash_reconciliation(date, None).await.unwrap();
+        assert_eq!(before.cash_sales, Money::from_paise(1_000));
+        assert_eq!(before.cash_refunds, Money::ZERO);
+
+        let line = database
+            .invoice_by_number(&invoice.invoice.invoice_number)
+            .await
+            .unwrap()
+            .unwrap()
+            .lines
+            .remove(0);
+        database
+            .create_sales_return(
+                &invoice.invoice.invoice_number,
+                &line.id,
+                5,
+                Some("Half returned"),
+                None,
+            )
+            .await
+            .unwrap();
+        let after = database.cash_reconciliation(date, None).await.unwrap();
+        // ₹10.00 refunded in total; half was cash.
+        assert_eq!(after.cash_refunds, Money::from_paise(500));
+        assert_eq!(after.expected_cash, Money::from_paise(500));
     }
 }
