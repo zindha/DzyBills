@@ -4182,6 +4182,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one scenario asserts every effect of a live invoice apply"
+    )]
     async fn remote_invoice_applies_live_with_all_effects() {
         let (_dir, db, owner, medicine) = prepared().await;
         let installation = db.installation().await.unwrap().unwrap();
@@ -4224,14 +4228,14 @@ mod tests {
                 .fetch_one(&db.pool)
                 .await
                 .unwrap();
-        let batch_h1: String =
+        let batch_h: String =
             sqlx::query_scalar("SELECT id FROM batches WHERE batch_number = 'H1'")
                 .fetch_one(&db.pool)
                 .await
                 .unwrap();
 
         let payload = format!(
-            r#"{{"invoice_number":"A/26-27/0001","payment_mode":"cash","taxable_paise":625,"cgst_paise":38,"sgst_paise":37,"igst_paise":0,"round_off_paise":0,"total_paise":700,"discount_bp":0,"discount_paise":0,"tenders":[{{"mode":"cash","amount_paise":500}},{{"mode":"credit","amount_paise":200}}],"doctor_id":"{doctor_id}","doctor_commission_bp":500,"doctor_commission_paise":31,"customer_id":"{customer_id}","customer_name":"Meena","customer_phone":"9876543210","patient_address":"12 Anna Salai","doctor_name":"Dr. Priya","prescriber_registration_number":"TN-DOC-1","prescription_number":"RX-9","fiscal_year":"26-27","invoice_date":"2026-12-01","customer_gstin":null,"place_of_supply":"33","channel":"retail","trade_discount_bp":0,"loyalty_points_earned":6,"loyalty_points_redeemed":2,"loyalty_discount_paise":0,"created_at":100,"lines":[{{"id":"line-live-1","schedule_code":"general","price_source":"mrp","medicine_id":"{medicine}","batch_id":"{batch_a1}","medicine_name":"Paracetamol","hsn_code":"30049099","batch_number":"A1","expiry":"2999-12-31","units":3,"free_units":0,"offer_name":null,"unit_price_paise":200,"discount_bp":0,"discount_paise":0,"gst_rate_percent":12,"taxable_paise":536,"cgst_paise":32,"sgst_paise":32,"igst_paise":0,"total_paise":600,"cost_per_unit_paise":100}},{{"id":"line-live-2","schedule_code":"h","price_source":"mrp","medicine_id":"{scheduled}","batch_id":"{batch_h1}","medicine_name":"Amoxicillin","hsn_code":"30049099","batch_number":"H1","expiry":"2999-12-31","units":1,"free_units":0,"offer_name":null,"unit_price_paise":100,"discount_bp":0,"discount_paise":0,"gst_rate_percent":12,"taxable_paise":89,"cgst_paise":6,"sgst_paise":5,"igst_paise":0,"total_paise":100,"cost_per_unit_paise":80}}]}}"#
+            r#"{{"invoice_number":"A/26-27/0001","payment_mode":"cash","taxable_paise":625,"cgst_paise":38,"sgst_paise":37,"igst_paise":0,"round_off_paise":0,"total_paise":700,"discount_bp":0,"discount_paise":0,"tenders":[{{"mode":"cash","amount_paise":500}},{{"mode":"credit","amount_paise":200}}],"doctor_id":"{doctor_id}","doctor_commission_bp":500,"doctor_commission_paise":31,"customer_id":"{customer_id}","customer_name":"Meena","customer_phone":"9876543210","patient_address":"12 Anna Salai","doctor_name":"Dr. Priya","prescriber_registration_number":"TN-DOC-1","prescription_number":"RX-9","fiscal_year":"26-27","invoice_date":"2026-12-01","customer_gstin":null,"place_of_supply":"33","channel":"retail","trade_discount_bp":0,"loyalty_points_earned":6,"loyalty_points_redeemed":2,"loyalty_discount_paise":0,"created_at":100,"lines":[{{"id":"line-live-1","schedule_code":"general","price_source":"mrp","medicine_id":"{medicine}","batch_id":"{batch_a1}","medicine_name":"Paracetamol","hsn_code":"30049099","batch_number":"A1","expiry":"2999-12-31","units":3,"free_units":0,"offer_name":null,"unit_price_paise":200,"discount_bp":0,"discount_paise":0,"gst_rate_percent":12,"taxable_paise":536,"cgst_paise":32,"sgst_paise":32,"igst_paise":0,"total_paise":600,"cost_per_unit_paise":100}},{{"id":"line-live-2","schedule_code":"h","price_source":"mrp","medicine_id":"{scheduled}","batch_id":"{batch_h}","medicine_name":"Amoxicillin","hsn_code":"30049099","batch_number":"H1","expiry":"2999-12-31","units":1,"free_units":0,"offer_name":null,"unit_price_paise":100,"discount_bp":0,"discount_paise":0,"gst_rate_percent":12,"taxable_paise":89,"cgst_paise":6,"sgst_paise":5,"igst_paise":0,"total_paise":100,"cost_per_unit_paise":80}}]}}"#
         );
         let invoice = typed_event(
             &installation.tenant_id,
@@ -4252,12 +4256,12 @@ mod tests {
             .fetch_one(&db.pool)
             .await
             .unwrap();
-        let on_hand_h1: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches WHERE id = ?")
-            .bind(&batch_h1)
+        let on_hand_h: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches WHERE id = ?")
+            .bind(&batch_h)
             .fetch_one(&db.pool)
             .await
             .unwrap();
-        assert_eq!((on_hand_a1, on_hand_h1), (1, 4));
+        assert_eq!((on_hand_a1, on_hand_h), (1, 4));
 
         let counts: (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM invoices WHERE id = 'invoice-live-1'),
@@ -4270,7 +4274,7 @@ mod tests {
                     (SELECT COUNT(*) FROM customer_ledger_entries WHERE invoice_id = 'invoice-live-1' AND kind = 'credit_purchase' AND amount_paise = 200)",
         )
         .bind(&batch_a1)
-        .bind(&batch_h1)
+        .bind(&batch_h)
         .fetch_one(&db.pool)
         .await
         .unwrap();
@@ -4286,12 +4290,16 @@ mod tests {
             db.apply_remote_event(&invoice, Some(&actor)).await.unwrap(),
             RemoteApplyOutcome::AlreadyApplied
         );
-        let on_hand_a1: i64 = sqlx::query_scalar("SELECT units_on_hand FROM batches WHERE id = ?")
-            .bind(&batch_a1)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-        assert_eq!(on_hand_a1, 1, "re-apply must not decrement twice");
+        let on_hand_after_reapply: i64 =
+            sqlx::query_scalar("SELECT units_on_hand FROM batches WHERE id = ?")
+                .bind(&batch_a1)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            on_hand_after_reapply, 1,
+            "re-apply must not decrement twice"
+        );
     }
 
     #[tokio::test]
@@ -4447,6 +4455,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each ledger writer's emitted event is asserted in one place"
+    )]
     async fn ledger_payment_writers_enqueue_sync_events() {
         let (_dir, db, owner, _medicine) = prepared().await;
         let (customer_id, doctor_id) = live_customer_and_doctor(&db, &owner).await;
@@ -4559,6 +4571,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a two-terminal replay sequence is kept as one readable scenario"
+    )]
     async fn remote_ledger_payments_apply_live() {
         let (_dir, db, owner, _medicine) = prepared().await;
         let installation = db.installation().await.unwrap().unwrap();
@@ -4643,7 +4659,7 @@ mod tests {
         assert_eq!(counts, (1, 1, 1, 1));
 
         // A second terminal's opening balance loses: once per customer.
-        let opening2 = typed_event(
+        let second_opening = typed_event(
             &installation.tenant_id,
             &installation.branch_id,
             "evt-open-2",
@@ -4655,7 +4671,7 @@ mod tests {
             ),
         );
         assert_eq!(
-            db.apply_remote_event(&opening2, Some(&actor))
+            db.apply_remote_event(&second_opening, Some(&actor))
                 .await
                 .unwrap(),
             RemoteApplyOutcome::Applied
@@ -4694,6 +4710,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "daybook and promise writers are asserted together over one fixture"
+    )]
     async fn daybook_and_promise_writers_enqueue_sync_events() {
         let (_dir, db, owner, _medicine) = prepared().await;
         let expense = db
@@ -4824,6 +4844,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pull sequence covers create, delete, update and re-apply"
+    )]
     async fn remote_daybook_and_promise_events_apply_live() {
         let (_dir, db, owner, _medicine) = prepared().await;
         let installation = db.installation().await.unwrap().unwrap();

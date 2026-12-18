@@ -1451,6 +1451,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "create, partial receive, full receive and cancel are asserted in order"
+    )]
     async fn transfer_writers_enqueue_create_receive_and_cancel_events() {
         let (_directory, database, medicine_id, branch_id) = configured().await;
         let installation = database.installation().await.unwrap().unwrap();
@@ -1492,13 +1496,13 @@ mod tests {
             .unwrap();
 
         let events = database.pending_sync_events(None, 50).await.unwrap();
-        let transfers: Vec<_> = events
+        let transfer_events: Vec<_> = events
             .iter()
             .filter(|event| event.entity_type == "stock_transfer")
             .collect();
-        assert_eq!(transfers.len(), 5);
+        assert_eq!(transfer_events.len(), 5);
         let for_transfer = |id: &str| {
-            transfers
+            transfer_events
                 .iter()
                 .filter(|event| event.entity_id == id)
                 .collect::<Vec<_>>()
@@ -1514,11 +1518,10 @@ mod tests {
         assert_eq!(create_payload["to_branch_id"], branch_id.as_str());
         assert_eq!(create_payload["status"], "in_transit");
         assert_eq!(create_payload["lines"][0]["units"], 4);
-        assert_eq!(
+        assert!(
             create_payload["lines"][0]["source_batch_id"]
                 .as_str()
-                .is_some(),
-            true
+                .is_some()
         );
         let partial = first
             .iter()
@@ -1574,7 +1577,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(dest_on_hand, 4);
-        for event in &transfers {
+        for event in &transfer_events {
             event.validate().unwrap();
         }
     }

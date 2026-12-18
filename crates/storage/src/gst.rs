@@ -1186,6 +1186,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one test walks the full IRP cancel queue and retry path"
+    )]
     async fn irp_cancel_failure_queues_and_retries() {
         let (_directory, database) = invoiced_database().await;
         let medicine_id = database.medicines().await.unwrap()[0].id.clone();
@@ -1370,6 +1374,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one end-to-end scenario covers five supply types and every statutory output"
+    )]
     async fn export_sez_and_ship_to_invoices_feed_gst_returns() {
         let (_directory, database) = invoiced_database().await;
         let medicine_id = database.medicines().await.unwrap()[0].id.clone();

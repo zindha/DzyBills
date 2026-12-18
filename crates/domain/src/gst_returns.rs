@@ -1793,14 +1793,14 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&report.json()).unwrap();
         let exp = json["exp"].as_array().unwrap();
         assert_eq!(exp.len(), 2);
-        let wopay = exp
+        let without_payment = exp
             .iter()
             .find(|group| group["exp_typ"] == "WOPAY")
             .unwrap();
-        assert_eq!(wopay["inv"][0]["inum"], "EXP/26-27/0001");
-        assert_eq!(wopay["inv"][0]["itms"][0]["itm_det"]["iamt"], 0.0);
-        let wpay = exp.iter().find(|group| group["exp_typ"] == "WPAY").unwrap();
-        assert_eq!(wpay["inv"][0]["itms"][0]["itm_det"]["iamt"], 12.0);
+        assert_eq!(without_payment["inv"][0]["inum"], "EXP/26-27/0001");
+        assert_eq!(without_payment["inv"][0]["itms"][0]["itm_det"]["iamt"], 0.0);
+        let with_payment = exp.iter().find(|group| group["exp_typ"] == "WPAY").unwrap();
+        assert_eq!(with_payment["inv"][0]["itms"][0]["itm_det"]["iamt"], 12.0);
         assert_eq!(json["b2b"][0]["ctin"], "29SEZAB1234F1Z5");
         assert_eq!(json["b2b"][0]["inv"][0]["inv_typ"], "S");
         assert!(json["b2cs"].as_array().unwrap().is_empty());

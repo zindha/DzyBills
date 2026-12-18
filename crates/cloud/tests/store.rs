@@ -617,6 +617,10 @@ async fn batch_upsert_materializes_and_stock_receipt_passes_through() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one test covers materialization and each rejection for ledger payments"
+)]
 async fn ledger_payments_materialize_and_bad_values_are_rejected() {
     let store = CloudStore::in_memory().await.unwrap();
     let mut payment = common::invoice();
@@ -662,7 +666,7 @@ async fn ledger_payments_materialize_and_bad_values_are_rejected() {
             .push(
                 &common::scope(),
                 std::slice::from_ref(event),
-                200 + index as i64,
+                200 + i64::try_from(index).unwrap(),
             )
             .await
             .unwrap();
@@ -749,6 +753,10 @@ async fn ledger_payments_materialize_and_bad_values_are_rejected() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one test covers materialization and each rejection for daybook and promises"
+)]
 async fn daybook_and_promises_materialize_and_bad_values_are_rejected() {
     let store = CloudStore::in_memory().await.unwrap();
     let mut expense = common::invoice();
@@ -818,7 +826,7 @@ async fn daybook_and_promises_materialize_and_bad_values_are_rejected() {
             .push(
                 &common::scope(),
                 std::slice::from_ref(event),
-                202 + index as i64,
+                202 + i64::try_from(index).unwrap(),
             )
             .await
             .unwrap();
@@ -858,7 +866,7 @@ async fn daybook_and_promises_materialize_and_bad_values_are_rejected() {
             .push(
                 &common::scope(),
                 std::slice::from_ref(event),
-                204 + index as i64,
+                204 + i64::try_from(index).unwrap(),
             )
             .await
             .unwrap();
@@ -918,6 +926,10 @@ async fn daybook_and_promises_materialize_and_bad_values_are_rejected() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one test covers materialization and each rejection for stock transfers"
+)]
 async fn stock_transfers_materialize_and_bad_values_are_rejected() {
     let store = CloudStore::in_memory().await.unwrap();
     let mut create = common::invoice();
