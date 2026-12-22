@@ -1,4 +1,4 @@
-import { ScrollView, VerticalBox, HorizontalBox, Palette, CheckBox, LineEdit, ComboBox, TextEdit } from "std-widgets.slint";
+import { ScrollView, VerticalBox, HorizontalBox, Palette, CheckBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 import { ClinicalPalette, Type, Space, I18n, ActionButton, DataRow, Rule, StatusBadge, Entry, Choice, GridCell, GridRow, GridHeader, SummaryRow, Card, KeyChip, NavButton, PaymentSegment } from "theme.slint";
 
 // Native controls fill this form's allocated bounds. Keep their editing,
@@ -28,27 +28,79 @@ component PurchaseEntry inherits Rectangle {
     }
 }
 
+// Slint 1.9's Fluent ComboBox focuses a popup before AccessKit receives its nodes.
+// Keep focus on a persistent control while the options expand in the form.
 component PurchaseChoice inherits Rectangle {
-    in property <[string]> model <=> chooser.model;
-    in-out property <int> current-index <=> chooser.current-index;
-    in property <bool> enabled <=> chooser.enabled;
-    callback selected <=> chooser.selected;
-    forward-focus: chooser;
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    in property <bool> enabled: true;
+    private property <bool> expanded: false;
+    private property <int> highlight: -1;
+    callback selected(string);
+    forward-focus: keys;
+    accessible-role: combobox;
+    accessible-enabled: keys.enabled;
+    accessible-label: root.expanded ? root.model[root.highlight] : value.text;
+    accessible-action-default => { root.toggle(); }
     min-width: 72px;
-    min-height: Space.control;
-    max-height: Space.control;
+    height: Space.control * (1 + (expanded ? min(6, model.length) : 0));
     horizontal-stretch: 1;
     vertical-stretch: 0;
     background: ClinicalPalette.surface;
-    border-width: 1px;
-    border-color: root.enabled ? ClinicalPalette.control-border : ClinicalPalette.divider;
+    border-width: keys.has-focus ? 2px : 1px;
+    border-color: keys.has-focus ? ClinicalPalette.accent : ClinicalPalette.control-border;
     border-radius: ClinicalPalette.control-radius;
-    chooser := ComboBox { width: 100%; height: 100%; }
-    if chooser.has-focus: Rectangle {
-        background: transparent;
-        border-width: 2px;
-        border-radius: ClinicalPalette.control-radius;
-        border-color: ClinicalPalette.accent;
+
+    function toggle() {
+        if !keys.enabled { return; }
+        keys.focus();
+        root.highlight = max(0, min(root.current-index, root.model.length - 1));
+        root.expanded = !root.expanded;
+    }
+    function choose(index: int) {
+        if !keys.enabled || index < 0 || index >= root.model.length { return; }
+        root.current-index = index;
+        root.expanded = false;
+        root.selected(root.model[index]);
+    }
+    changed model => { root.expanded = false; }
+    keys := FocusScope {
+        enabled: root.enabled && root.model.length > 0;
+        changed has-focus => { if !self.has-focus { root.expanded = false; } }
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.expanded { root.expanded = false; return accept; }
+            if event.text == Key.Return || event.text == " " {
+                if root.expanded { root.choose(root.highlight); } else { root.toggle(); }
+                return accept;
+            }
+            if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                root.highlight = max(0, min(root.model.length - 1, (root.expanded ? root.highlight : root.current-index) + (event.text == Key.DownArrow ? 1 : -1)));
+                if !root.expanded { root.choose(root.highlight); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    value := Text {
+        x: 12px; y: 0px; width: parent.width - 44px; height: Space.control;
+        text: root.current-index >= 0 ? root.model[root.current-index] : "";
+        color: keys.enabled ? ClinicalPalette.ink : ClinicalPalette.disabled-ink;
+        overflow: elide;
+    }
+    Text { x: parent.width - 26px; y: 0px; height: Space.control; text: root.expanded ? "▴" : "▾"; color: ClinicalPalette.muted; }
+    TouchArea { y: 0px; height: Space.control; enabled: keys.enabled; clicked => { root.toggle(); } }
+    if root.expanded: ListView {
+        x: 2px; y: Space.control; width: parent.width - 4px; height: parent.height - Space.control - 2px;
+        viewport-y: -max(0, min(root.highlight - 2, root.model.length - 6)) * Space.control;
+        for option[i] in root.model: Rectangle {
+            height: Space.control;
+            background: i == root.highlight ? ClinicalPalette.selected-row : hit.has-hover ? ClinicalPalette.subtle : ClinicalPalette.surface;
+            accessible-role: list-item;
+            accessible-label: option;
+            accessible-action-default => { root.choose(i); }
+            Text { x: 10px; width: parent.width - 20px; text: option; color: ClinicalPalette.ink; overflow: elide; }
+            hit := TouchArea { clicked => { root.choose(i); } }
+        }
     }
 }
 
@@ -2103,7 +2155,6 @@ export component MainWindow inherits Window {
     in-out property <string> purchase-mrp: "";
     in-out property <string> purchase-tax-rate: "0";
     in-out property <int> purchase-tax-mode: 0;
-    in-out property <string> purchase-line-total: "—";
     in-out property <[PurchaseReceiptView]> purchase-lines: [];
     in-out property <string> purchase-total: "₹0.00";
     in-out property <bool> purchase-create: false;
@@ -2416,7 +2467,7 @@ export component MainWindow inherits Window {
     callback use-purchase-medicine(int);
     callback confirm-purchase-medicine();
     callback cancel-purchase-selection();
-    callback preview-purchase-line();
+    pure callback preview-purchase-line(string, string, string) -> string;
     callback add-purchase-line();
     callback remove-purchase-line(int);
     callback post-purchase-bill();
@@ -4959,7 +5010,7 @@ export component MainWindow inherits Window {
                                 VerticalBox {
                                     preferred-width: 0px;
                                     Text { text: "Quantity * · whole units"; color: ClinicalPalette.muted; font-size: Type.caption; }
-                                    purchase-qty-entry := PurchaseEntry { text <=> purchase-units; enabled: !purchase-busy; edited => { preview-purchase-line(); } accepted => { purchase-batch-entry.focus(); } }
+                                    purchase-qty-entry := PurchaseEntry { text <=> purchase-units; enabled: !purchase-busy; accepted => { purchase-batch-entry.focus(); } }
                                 }
                                 VerticalBox {
                                     preferred-width: 0px;
@@ -4977,7 +5028,7 @@ export component MainWindow inherits Window {
                                 VerticalBox {
                                     preferred-width: 0px;
                                     Text { text: "Taxable unit cost (pre-GST) * · ₹"; color: ClinicalPalette.muted; font-size: Type.caption; }
-                                    purchase-cost-entry := PurchaseEntry { text <=> purchase-cost; enabled: !purchase-busy; edited => { preview-purchase-line(); } accepted => { purchase-mrp-entry.focus(); } }
+                                    purchase-cost-entry := PurchaseEntry { text <=> purchase-cost; enabled: !purchase-busy; accepted => { purchase-mrp-entry.focus(); } }
                                 }
                                 VerticalBox {
                                     preferred-width: 0px;
@@ -4987,7 +5038,7 @@ export component MainWindow inherits Window {
                                 VerticalBox {
                                     preferred-width: 0px;
                                     Text { text: "Line total incl. GST"; color: ClinicalPalette.muted; font-size: Type.caption; }
-                                    Text { text: purchase-line-total; color: ClinicalPalette.ink; font-family: Type.numeric; }
+                                    Text { text: preview-purchase-line(purchase-units, purchase-cost, purchase-tax-rate); color: ClinicalPalette.ink; font-family: Type.numeric; }
                                 }
                             }
                             HorizontalBox { spacing: Space.sm;

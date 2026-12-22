@@ -1396,6 +1396,27 @@ fn update_cash_change(window: &MainWindow, text: &str) {
 }
 
 // Purchase entry helpers keep validation and reference defaults independent of Slint.
+fn purchase_gst_rate(text: &str) -> Option<u8> {
+    match text.trim() {
+        "0" => Some(0),
+        "5" => Some(5),
+        "12" => Some(12),
+        "18" => Some(18),
+        _ => None,
+    }
+}
+
+fn purchase_preview(units: &str, cost: &str, rate: &str) -> Option<Money> {
+    let units = crate::parse_count(units, "Quantity").ok()?;
+    let cost = Money::parse_rupees(cost.trim()).ok()?;
+    if units <= 0 || cost.is_negative() {
+        return None;
+    }
+    let subtotal = i128::from(units.checked_mul(cost.paise())?);
+    let tax = (subtotal * i128::from(purchase_gst_rate(rate)?) + 50) / 100;
+    i64::try_from(subtotal + tax).ok().map(Money::from_paise)
+}
+
 fn purchase_line(
     medicine_id: &str,
     units: &str,
@@ -1409,13 +1430,8 @@ fn purchase_line(
     if cost.trim().is_empty() {
         return Err("Landed unit cost is required; enter 0 for free stock.".to_owned());
     }
-    let gst_rate_percent = match gst_rate.trim() {
-        "0" => 0,
-        "5" => 5,
-        "12" => 12,
-        "18" => 18,
-        _ => return Err("Purchase GST rate must be 0, 5, 12, or 18.".to_owned()),
-    };
+    let gst_rate_percent = purchase_gst_rate(gst_rate)
+        .ok_or_else(|| "Purchase GST rate must be 0, 5, 12, or 18.".to_owned())?;
     let line = PurchaseBillLineDraft {
         medicine_id: medicine_id.to_owned(),
         units: crate::parse_count(units, "Quantity")?,
@@ -1734,37 +1750,10 @@ pub(super) fn install_purchasing(
             callback.cancel_selection(&window);
         }
     });
-    let callback = ui.clone();
-    window.on_preview_purchase_line(move || {
-        let Some(window) = callback.window.upgrade() else {
-            return;
-        };
-        let total = crate::parse_count(&window.get_purchase_units(), "Quantity")
-            .ok()
-            .filter(|units| *units > 0)
-            .zip(
-                Money::parse_rupees(&window.get_purchase_cost())
-                    .ok()
-                    .filter(|cost| !cost.is_negative()),
-            )
-            .and_then(|(units, cost)| {
-                let subtotal = units.checked_mul(cost.paise())?;
-                let rate = window
-                    .get_purchase_tax_rate()
-                    .parse::<i64>()
-                    .ok()
-                    .filter(|rate| (0..=100).contains(rate))
-                    .unwrap_or(0);
-                let tax = (i128::from(subtotal) * i128::from(rate) + 50) / 100;
-                let total = i128::from(subtotal) + tax;
-                i64::try_from(total).ok()
-            })
-            .map(Money::from_paise);
-        window.set_purchase_line_total(
-            total
-                .map_or_else(|| "—".to_owned(), crate::money_text)
-                .into(),
-        );
+    window.on_preview_purchase_line(|units, cost, rate| {
+        purchase_preview(&units, &cost, &rate)
+            .map_or_else(|| "—".to_owned(), crate::money_text)
+            .into()
     });
     let callback = ui.clone();
     window.on_add_purchase_line(move || callback.add_line());
@@ -2106,7 +2095,6 @@ impl PurchasingUi {
         window.set_purchase_expiry("".into());
         window.set_purchase_cost("".into());
         window.set_purchase_mrp("".into());
-        window.set_purchase_line_total("—".into());
         window.set_purchase_error("".into());
     }
 
@@ -2816,6 +2804,21 @@ mod purchase_tests {
     use dzybills_domain::{DrugSchedule, PurchaseBillLineDraft};
     use dzybills_storage::{CatalogMedicine, StorageError};
     use slint::Model;
+
+    #[test]
+    fn purchase_preview_tracks_gst_edits_before_adding_a_line() {
+        for rate in ["0", "5", "12", "18", " 12 "] {
+            let draft =
+                purchase_line("med", "15", "lot", "2029-12-31", "1", "2.28", rate, false).unwrap();
+            assert_eq!(
+                purchase_preview("15", "1", rate),
+                purchase_total(&[draft]).ok()
+            );
+        }
+        for rate in ["", "1", "abc", "100"] {
+            assert_eq!(purchase_preview("15", "1", rate), None);
+        }
+    }
 
     fn row() -> CatalogMedicine {
         CatalogMedicine {
