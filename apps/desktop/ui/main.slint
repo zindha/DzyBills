@@ -1562,6 +1562,325 @@ component PortalRetryPanel inherits Card {
     }
 }
 
+// Slint 1.9.2 inlines every nested element into one Rust initializer per
+// component. The Billing workspace is the largest screen, so its three cards
+// are separate components: each keeps its own (small) initializer instead of
+// one ~1 MiB stack frame for the whole screen.
+component BillCustomerCard inherits Card {
+    in-out property <string> bill-customer;
+    in-out property <string> bill-mobile;
+    in property <string> billing-account-type;
+    in property <bool> bill-needs-prescription;
+    in-out property <string> bill-doctor;
+    in-out property <string> bill-registration;
+    in-out property <string> bill-prescription;
+    in-out property <string> bill-address;
+    in property <[string]> billing-doctor-choices;
+    in-out property <int> billing-doctor-index;
+    in-out property <string> bill-place-of-supply;
+    in-out property <int> bill-supply-type;
+    in-out property <string> bill-ship-to-gstin;
+    in-out property <string> bill-ship-to-name;
+    in-out property <string> bill-ship-to-address;
+    callback recalculate-bill();
+    height: 248px;
+    VerticalBox { padding: 12px; spacing: 6px;
+        HorizontalBox { height: 20px; padding: 0px; spacing: 10px;
+            Text { text: I18n.tr("Customer & prescription", "வாடிக்கையாளர் & மருந்துச் சீட்டு"); color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+            Text { text: "Bill no. · On save"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
+            StatusBadge { text: root.bill-needs-prescription ? "Rx required · H / H1 / X" : "General sale · Rx optional"; warning: root.bill-needs-prescription; }
+        }
+        HorizontalBox { padding: 0px; spacing: 8px;
+            Text { text: I18n.tr("Customer", "வாடிக்கையாளர்"); color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { text <=> root.bill-customer; placeholder-text: "Customer / patient name"; }
+            Text { text: "Mobile"; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { text <=> root.bill-mobile; placeholder-text: "Mobile number"; width: 184px; }
+            StatusBadge { text: root.billing-account-type; warning: root.billing-account-type != "Retail account"; }
+        }
+        HorizontalBox { padding: 0px; spacing: 8px;
+            Text { text: "Doctor"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { text <=> root.bill-doctor; placeholder-text: "Prescribing doctor"; }
+            Text { text: "Reg. No."; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { text <=> root.bill-registration; placeholder-text: "Prescriber registration"; }
+            Text { text: "Rx No."; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { text <=> root.bill-prescription; placeholder-text: "Prescription reference"; }
+        }
+        HorizontalBox { padding: 0px; spacing: 8px;
+            Text { text: "Address"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { text <=> root.bill-address; placeholder-text: "Patient address · required for scheduled medicines"; }
+        }
+        HorizontalBox { padding: 0px; spacing: 8px;
+            Text { text: "Referral"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Choice { model: root.billing-doctor-choices; current-index <=> root.billing-doctor-index; horizontal-stretch: 1; }
+            Text { text: "Doctor master commission applies to this bill"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
+        }
+        HorizontalBox { padding: 0px; spacing: 8px;
+            Text { text: "Place of supply"; width: 96px; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Entry { width: 96px; text <=> root.bill-place-of-supply; placeholder-text: "State code"; accepted => { root.recalculate-bill(); } }
+            Text { text: "Blank = customer GSTIN state, else Tamil Nadu; a different state charges IGST"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+        }
+        HorizontalBox { padding: 0px; spacing: 8px;
+            Text { text: "Supply"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
+            Choice { width: 190px; model: ["Regular", "Export with IGST", "Export under LUT/bond", "SEZ with IGST", "SEZ under LUT/bond"]; current-index <=> root.bill-supply-type; selected(index) => { root.recalculate-bill(); } }
+            Entry { width: 150px; text <=> root.bill-ship-to-gstin; placeholder-text: "Ship-to GSTIN"; accepted => { root.recalculate-bill(); } }
+            Entry { width: 150px; text <=> root.bill-ship-to-name; placeholder-text: "Ship-to name"; accepted => { root.recalculate-bill(); } }
+            Entry { horizontal-stretch: 1; text <=> root.bill-ship-to-address; placeholder-text: "Ship-to address"; accepted => { root.recalculate-bill(); } }
+        }
+    }
+}
+
+component BillItemsCard inherits Card {
+    in property <[BillLine]> bill-lines;
+    in property <int> bill-selected-line;
+    in property <bool> bill-needs-prescription;
+    in property <bool> bill-held;
+    in-out property <string> bill-discount-input;
+    in property <[HeldBillView]> held-bills;
+    in property <[PromiseView]> promises;
+    in-out property <string> promise-name;
+    in-out property <string> promise-qty;
+    in-out property <string> promise-customer;
+    in-out property <string> promise-phone;
+    in property <string> promise-report;
+    callback select-bill-line(int);
+    callback apply-bill-discount(int, string);
+    callback resume-held-bill(string);
+    callback delete-held-bill(string);
+    callback fulfil-promise(string);
+    callback cancel-promise(string);
+    callback record-promise();
+    vertical-stretch: 1;
+    VerticalBox { padding: 8px; spacing: 0px;
+        HorizontalBox { height: 40px; padding: 4px;
+            Text { text: I18n.tr("Bill items", "ரசீது மருந்துகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+            Text { text: root.bill-lines.length == 1 ? "1 line" : root.bill-lines.length + " lines"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
+        }
+        Rectangle { height: 30px; background: ClinicalPalette.grid-header; border-radius: 6px;
+            HorizontalBox { padding: 0px; spacing: 0px;
+                PosCell { text: "#"; width: 22px; strong: true; }
+                PosCell { text: I18n.tr("Medicine", "மருந்து"); horizontal-stretch: 1; strong: true; }
+                PosCell { text: "Sch"; width: 46px; strong: true; }
+                PosCell { text: "Batch"; width: 60px; strong: true; }
+                PosCell { text: "Exp"; width: 42px; strong: true; }
+                PosCell { text: "Qty"; width: 34px; strong: true; numeric: true; }
+                PosCell { text: "Pur ₹"; width: 49px; strong: true; numeric: true; }
+                PosCell { text: "Sale ₹"; width: 49px; strong: true; numeric: true; }
+                PosCell { text: "MRP ₹"; width: 49px; strong: true; numeric: true; }
+                PosCell { text: "Disc %"; width: 56px; strong: true; numeric: true; }
+                PosCell { text: "Disc ₹"; width: 49px; strong: true; numeric: true; }
+                PosCell { text: "Amount ₹"; width: 64px; strong: true; numeric: true; }
+            }
+        }
+        VerticalBox { padding: 0px; spacing: 0px; alignment: start;
+            for line[index] in root.bill-lines: DataRow { height: 34px; selected: index == root.bill-selected-line;
+                accessible-role: button; accessible-label: "Select " + line.name;
+                HorizontalBox { padding: 0px; spacing: 0px;
+                    PosCell { text: index + 1; width: 22px; numeric: true; }
+                    PosCell { text: line.name; horizontal-stretch: 1; strong: true; }
+                    PosCell { text: line.schedule; width: 46px; ink: line.schedule == "Sch X" ? ClinicalPalette.error : line.schedule != "Gen" ? ClinicalPalette.warning : ClinicalPalette.accent; }
+                    PosCell { text: line.batch; width: 60px; }
+                    PosCell { text: line.expiry; width: 42px; numeric: true; }
+                    PosCell { text: line.units; width: 34px; numeric: true; }
+                    PosCell { text: line.purchase; width: 49px; numeric: true; }
+                    PosCell { text: line.sale; width: 49px; numeric: true; }
+                    PosCell { text: line.mrp; width: 49px; numeric: true; }
+                    PosCell { text: line.discount-percent; width: 56px; numeric: true; }
+                    PosCell { text: line.discount; width: 49px; numeric: true; }
+                    PosCell { text: line.total; width: 64px; numeric: true; strong: true; }
+                }
+                row-focus := FocusScope {
+                    width: 0px; height: 0px;
+                    key-pressed(event) => {
+                        if event.text == " " || event.text == "\n" { root.select-bill-line(index); return accept; }
+                        return reject;
+                    }
+                }
+                if row-focus.has-focus: Rectangle {
+                    background: transparent;
+                    border-width: 2px;
+                    border-color: ClinicalPalette.accent;
+                    border-radius: 4px;
+                }
+                TouchArea { clicked => { row-focus.focus(); root.select-bill-line(index); } }
+            }
+            if root.bill-lines.length == 0: Rectangle { height: 120px; background: ClinicalPalette.surface;
+                Text { x: 16px; width: parent.width - 32px; height: 100%; text: I18n.tr("Your bill is empty.\nSearch a medicine or scan a barcode, then press Enter.", "ரசீது காலியாக உள்ளது.\nமருந்தைத் தேடி அல்லது ஸ்கேன் செய்து Enter அழுத்தவும்."); color: ClinicalPalette.muted; vertical-alignment: center; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+        if root.bill-selected-line >= 0 && root.bill-selected-line < root.bill-lines.length: Rectangle {
+            height: 78px; background: ClinicalPalette.subtle; border-radius: 6px;
+            VerticalBox { padding: 8px; spacing: 4px;
+                HorizontalBox { padding: 0px; spacing: 8px;
+                    Text { text: "Line " + (root.bill-selected-line + 1) + " · " + root.bill-lines[root.bill-selected-line].name; color: ClinicalPalette.ink; font-size: 12px; font-weight: 600; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                    Text { text: "Discount %"; color: ClinicalPalette.muted; font-size: 12px; vertical-alignment: center; }
+                    line-discount := Entry { text <=> root.bill-discount-input; width: 72px; placeholder-text: "0–100"; accepted => { root.apply-bill-discount(root.bill-selected-line, self.text); } }
+                    ActionButton { text: "Apply"; clicked => { root.apply-bill-discount(root.bill-selected-line, line-discount.text); } }
+                }
+                Text { text: "Discount ₹" + root.bill-lines[root.bill-selected-line].discount + " · Net ₹" + root.bill-lines[root.bill-selected-line].total + " · Apply or press Enter"; color: ClinicalPalette.muted; font-size: 12px; overflow: elide; }
+                if root.bill-lines[root.bill-selected-line].offer != "": Text { text: "Offer · " + root.bill-lines[root.bill-selected-line].offer; color: ClinicalPalette.accent; font-size: 12px; overflow: elide; }
+            }
+        }
+        Text { height: 30px; text: root.bill-needs-prescription ? "Rx required · verify patient, doctor, registration and prescription." : "GST-inclusive prices · stock allocated by earliest expiry"; color: root.bill-needs-prescription ? ClinicalPalette.warning : ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide;
+        }
+        if root.bill-held: Text { text: I18n.tr("Held · editing a parked bill", "நிறுத்தப்பட்டது · நிறுத்திய ரசீதைத் திருத்துகிறீர்கள்"); color: ClinicalPalette.warning; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
+        if root.held-bills.length > 0: VerticalBox {
+            spacing: 6px;
+            Text { text: I18n.tr("Held bills", "நிறுத்திய ரசீதுகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
+            for held in root.held-bills: HorizontalBox {
+                spacing: 6px;
+                VerticalBox {
+                    horizontal-stretch: 1;
+                    Text { text: held.name; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; overflow: elide; }
+                    Text { text: held.detail; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
+                }
+                ActionButton { text: I18n.tr("Resume", "தொடர்"); clicked => { root.resume-held-bill(held.id); } }
+                ActionButton { text: I18n.tr("Delete", "நீக்கு"); clicked => { root.delete-held-bill(held.id); } }
+            }
+        }
+        VerticalBox {
+            spacing: 6px;
+            Text { text: I18n.tr("Promise orders", "வாக்குறுதி ஆணைகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
+            for promise in root.promises: HorizontalBox {
+                spacing: 6px;
+                VerticalBox {
+                    horizontal-stretch: 1;
+                    Text { text: promise.name; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; overflow: elide; }
+                    Text { text: promise.detail; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
+                }
+                ActionButton { text: I18n.tr("Fulfil", "நிறைவேற்று"); clicked => { root.fulfil-promise(promise.id); } }
+                ActionButton { text: I18n.tr("Cancel", "ரத்து"); clicked => { root.cancel-promise(promise.id); } }
+            }
+            HorizontalBox {
+                spacing: 6px;
+                Entry { text <=> root.promise-name; placeholder-text: "Medicine name or scan barcode"; horizontal-stretch: 1; }
+                Entry { text <=> root.promise-qty; placeholder-text: "Qty"; width: 52px; }
+                ActionButton { text: I18n.tr("Record promise", "வாக்குறுதி பதி"); clicked => { root.record-promise(); } }
+            }
+            HorizontalBox {
+                spacing: 6px;
+                Entry { text <=> root.promise-customer; placeholder-text: "Customer name"; horizontal-stretch: 1; }
+                Entry { text <=> root.promise-phone; placeholder-text: "Mobile"; horizontal-stretch: 1; }
+            }
+            if root.promise-report != "": Text { text: root.promise-report; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+        }
+    }
+}
+
+component BillPaymentCard inherits Card {
+    in property <string> bill-customer;
+    in property <string> bill-mobile;
+    in property <string> bill-address;
+    in property <string> bill-doctor;
+    in property <string> bill-registration;
+    in property <string> bill-prescription;
+    in property <string> bill-gross;
+    in property <string> bill-discount;
+    in property <string> bill-loyalty;
+    in property <string> bill-taxable;
+    in property <string> bill-cgst;
+    in property <string> bill-sgst;
+    in property <string> bill-igst;
+    in property <string> bill-round-off;
+    in property <string> bill-total;
+    in-out property <int> bill-payment;
+    in-out property <bool> bill-split;
+    in-out property <string> bill-tender-cash;
+    in-out property <string> bill-tender-upi;
+    in-out property <string> bill-tender-card;
+    in-out property <string> bill-tender-credit;
+    in property <string> bill-tender-remaining;
+    in-out property <string> billing-customer-query;
+    in property <[string]> billing-customer-choices;
+    in-out property <int> billing-customer-index;
+    in property <string> loyalty-balance;
+    in-out property <string> loyalty-redeem;
+    in-out property <string> cash-tendered;
+    in property <string> cash-change;
+    in property <bool> cash-warning;
+    in property <bool> has-last-bill;
+    in property <bool> bill-has-lines;
+    callback bill-tenders-changed();
+    callback search-billing-customers(string);
+    callback billing-customer-selected(string);
+    callback apply-loyalty-points(string);
+    callback calculate-change(string);
+    callback complete-bill(string, string, string, string, string, string, int, string);
+    callback print-last-bill();
+    callback share-last-bill();
+    callback repeat-last-bill();
+    callback hold-bill();
+    callback clear-bill();
+    public function focus-payment() { payment-mode.focus(); }
+    public function save-bill() { finish-bill.clicked(); }
+    width: 234px;
+    VerticalBox { padding: 12px; spacing: 6px;
+        Text { text: I18n.tr("Payment", "கட்டணம்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
+        VerticalBox { padding: 0px; spacing: 0px;
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "Gross · incl. GST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-gross; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "Discount"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-discount; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "Loyalty"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-loyalty; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "Taxable value"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-taxable; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "CGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-cgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "SGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-sgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "IGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-igst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+            HorizontalBox { height: 20px; padding: 0px; Text { text: "Round-off"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: root.bill-round-off; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
+        }
+        Rectangle { height: 66px; background: ClinicalPalette.accent-soft; border-radius: 8px;
+            VerticalBox { padding: 10px; spacing: 2px;
+                Text { text: I18n.tr("Net payable", "செலுத்த வேண்டியது"); color: ClinicalPalette.accent; font-size: Type.caption; font-weight: 600; }
+                Text { text: root.bill-total; color: ClinicalPalette.accent; font-family: Type.numeric; font-size: Type.total; font-weight: 700; }
+            }
+        }
+        payment-mode := PaymentSegment { current-index <=> root.bill-payment; }
+        CheckBox { text: I18n.tr("Split tender", "பிரித்து செலுத்து"); checked <=> root.bill-split; toggled => { root.bill-tenders-changed(); } }
+        if root.bill-split: VerticalBox {
+            padding: 0px; spacing: 4px;
+            HorizontalBox { spacing: 6px; Text { text: "Cash ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> root.bill-tender-cash; placeholder-text: "0"; horizontal-stretch: 1; edited => { root.bill-tenders-changed(); } } }
+            HorizontalBox { spacing: 6px; Text { text: "UPI ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> root.bill-tender-upi; placeholder-text: "0"; horizontal-stretch: 1; edited => { root.bill-tenders-changed(); } } }
+            HorizontalBox { spacing: 6px; Text { text: "Card ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> root.bill-tender-card; placeholder-text: "0"; horizontal-stretch: 1; edited => { root.bill-tenders-changed(); } } }
+            HorizontalBox { spacing: 6px; Text { text: "Credit ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> root.bill-tender-credit; placeholder-text: "0"; horizontal-stretch: 1; edited => { root.bill-tenders-changed(); } } }
+            if root.bill-tender-remaining != "": Text { text: root.bill-tender-remaining; color: ClinicalPalette.warning; font-size: Type.caption; wrap: word-wrap; }
+        }
+        VerticalBox { padding: 0px; spacing: 4px;
+            Text { text: "Customer · points · required for Credit"; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
+            Entry {
+                text <=> root.billing-customer-query;
+                placeholder-text: "Search customer for points";
+                edited => { root.search-billing-customers(self.text); }
+            }
+            Choice {
+                model: root.billing-customer-choices;
+                current-index <=> root.billing-customer-index;
+                selected(value) => { root.billing-customer-selected(value); }
+            }
+            if root.loyalty-balance != "—": HorizontalBox { spacing: 6px;
+                Text { text: "Points " + root.loyalty-balance; color: ClinicalPalette.accent; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
+                redeem := Entry { width: 52px; text <=> root.loyalty-redeem; placeholder-text: "0"; accepted => { root.apply-loyalty-points(self.text); } }
+                ActionButton { text: "Use"; clicked => { root.apply-loyalty-points(redeem.text); } }
+            }
+        }
+        VerticalBox { padding: 0px; spacing: 4px;
+            Entry { text <=> root.cash-tendered; enabled: root.bill-payment == 0; placeholder-text: "Cash received (₹)"; edited => { root.calculate-change(self.text); } }
+            Text { text: root.bill-payment == 0 ? root.cash-change : "Non-cash payment · exact bill total"; color: root.cash-warning && root.bill-payment == 0 ? ClinicalPalette.warning : ClinicalPalette.accent; font-family: Type.numeric; font-size: Type.caption; wrap: word-wrap; }
+        }
+        VerticalBox { padding: 0px; spacing: 6px;
+            finish-bill := ActionButton {
+                text: I18n.tr("Save · F8", "சேமி · F8"); primary: true; enabled: root.bill-has-lines; horizontal-stretch: 1; min-height: 38px; max-height: 38px;
+                clicked => { root.complete-bill(root.bill-customer, root.bill-mobile, root.bill-address, root.bill-doctor, root.bill-registration, root.bill-prescription, root.bill-payment, root.loyalty-redeem); }
+            }
+            ActionButton { text: I18n.tr("Print last bill", "கடைசி ரசீதை அச்சிடு"); enabled: root.has-last-bill; horizontal-stretch: 1; clicked => { root.print-last-bill(); } }
+            ActionButton { text: I18n.tr("WhatsApp bill", "ரசீதை வாட்ஸ்அப் செய்"); enabled: root.has-last-bill; horizontal-stretch: 1; clicked => { root.share-last-bill(); } }
+            ActionButton { text: I18n.tr("Repeat last bill", "கடைசி ரசீதை மீண்டும்"); enabled: root.has-last-bill && !root.bill-has-lines; horizontal-stretch: 1; clicked => { root.repeat-last-bill(); } }
+            HorizontalBox { padding: 0px; spacing: 6px;
+                ActionButton { text: I18n.tr("Hold bill", "ரசீதை நிறுத்து"); enabled: root.bill-has-lines; horizontal-stretch: 1; clicked => { root.hold-bill(); } }
+                ActionButton { text: I18n.tr("Clear", "அழி"); enabled: root.bill-has-lines; horizontal-stretch: 1; clicked => { root.clear-bill(); } }
+            }
+        }
+        Rectangle { vertical-stretch: 1; background: transparent; }
+        Text { text: "Save checks stock and Rx.\nPrint uses the last saved bill."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+    }
+}
+
 export component MainWindow inherits Window {
     in-out property <bool> installation-exists: false;
     in-out property <bool> authenticated: false;
@@ -3253,62 +3572,34 @@ export component MainWindow inherits Window {
             key-pressed(event) => {
                 if event.text == Key.F2 { bill-barcode.focus(); return accept; }
                 if event.text == Key.F3 { bill-units.focus(); bill-units.select-all(); return accept; }
-                if event.text == Key.F4 { payment-mode.focus(); return accept; }
-                if event.text == Key.F8 && bill-lines.length > 0 { finish-bill.clicked(); return accept; }
+                if event.text == Key.F4 { payment-card.focus-payment(); return accept; }
+                if event.text == Key.F8 && bill-lines.length > 0 { payment-card.save-bill(); return accept; }
                 if event.text == Key.Escape && bill-search-open { bill-search-delay.running = false; bill-search-open = false; bill-search-index = -1; return accept; }
                 return reject;
             }
             VerticalBox {
                 padding: 0px; spacing: 12px;
-                // Slint 1.9.2's unoptimized Rust initializer for this expanded
-                // workspace otherwise needs about 831 KiB. A conditional subtree
-                // constructs the customer card after the workspace initializer
-                // returns, keeping the Windows main-thread stack bounded.
-                if authenticated: Card {
-                    height: 248px;
-                    VerticalBox { padding: 12px; spacing: 6px;
-                        HorizontalBox { height: 20px; padding: 0px; spacing: 10px;
-                            Text { text: I18n.tr("Customer & prescription", "வாடிக்கையாளர் & மருந்துச் சீட்டு"); color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
-                            Text { text: "Bill no. · On save"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
-                            StatusBadge { text: bill-needs-prescription ? "Rx required · H / H1 / X" : "General sale · Rx optional"; warning: bill-needs-prescription; }
-                        }
-                        HorizontalBox { padding: 0px; spacing: 8px;
-                            Text { text: I18n.tr("Customer", "வாடிக்கையாளர்"); color: ClinicalPalette.muted; vertical-alignment: center; }
-                            customer-name := Entry { text <=> bill-customer; placeholder-text: "Customer / patient name"; }
-                            Text { text: "Mobile"; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            customer-phone := Entry { text <=> bill-mobile; placeholder-text: "Mobile number"; width: 184px; }
-                            StatusBadge { text: billing-account-type; warning: billing-account-type != "Retail account"; }
-                        }
-                        HorizontalBox { padding: 0px; spacing: 8px;
-                            Text { text: "Doctor"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            doctor-name := Entry { text <=> bill-doctor; placeholder-text: "Prescribing doctor"; }
-                            Text { text: "Reg. No."; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            prescriber-registration := Entry { text <=> bill-registration; placeholder-text: "Prescriber registration"; }
-                            Text { text: "Rx No."; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            prescription-number := Entry { text <=> bill-prescription; placeholder-text: "Prescription reference"; }
-                        }
-                        HorizontalBox { padding: 0px; spacing: 8px;
-                            Text { text: "Address"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            patient-address := Entry { text <=> bill-address; placeholder-text: "Patient address · required for scheduled medicines"; }
-                        }
-                        HorizontalBox { padding: 0px; spacing: 8px;
-                            Text { text: "Referral"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            Choice { model: billing-doctor-choices; current-index <=> billing-doctor-index; horizontal-stretch: 1; }
-                            Text { text: "Doctor master commission applies to this bill"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
-                        }
-                        HorizontalBox { padding: 0px; spacing: 8px;
-                            Text { text: "Place of supply"; width: 96px; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            Entry { width: 96px; text <=> bill-place-of-supply; placeholder-text: "State code"; accepted => { recalculate-bill(); } }
-                            Text { text: "Blank = customer GSTIN state, else Tamil Nadu; a different state charges IGST"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
-                        }
-                        HorizontalBox { padding: 0px; spacing: 8px;
-                            Text { text: "Supply"; width: 64px; color: ClinicalPalette.muted; vertical-alignment: center; }
-                            Choice { width: 190px; model: ["Regular", "Export with IGST", "Export under LUT/bond", "SEZ with IGST", "SEZ under LUT/bond"]; current-index <=> bill-supply-type; selected(index) => { recalculate-bill(); } }
-                            Entry { width: 150px; text <=> bill-ship-to-gstin; placeholder-text: "Ship-to GSTIN"; accepted => { recalculate-bill(); } }
-                            Entry { width: 150px; text <=> bill-ship-to-name; placeholder-text: "Ship-to name"; accepted => { recalculate-bill(); } }
-                            Entry { horizontal-stretch: 1; text <=> bill-ship-to-address; placeholder-text: "Ship-to address"; accepted => { recalculate-bill(); } }
-                        }
-                    }
+                // Slint 1.9.2 inlines every nested element into one Rust initializer
+                // per component.  The three Billing cards live in their own components
+                // (see the comment above `BillCustomerCard`): keeping each initializer
+                // small avoids the stack overflow that otherwise hits on screen == 0.
+                if authenticated: BillCustomerCard {
+                    bill-customer <=> bill-customer;
+                    bill-mobile <=> bill-mobile;
+                    billing-account-type: billing-account-type;
+                    bill-needs-prescription: bill-needs-prescription;
+                    bill-doctor <=> bill-doctor;
+                    bill-registration <=> bill-registration;
+                    bill-prescription <=> bill-prescription;
+                    bill-address <=> bill-address;
+                    billing-doctor-choices: billing-doctor-choices;
+                    billing-doctor-index <=> billing-doctor-index;
+                    bill-place-of-supply <=> bill-place-of-supply;
+                    bill-supply-type <=> bill-supply-type;
+                    bill-ship-to-gstin <=> bill-ship-to-gstin;
+                    bill-ship-to-name <=> bill-ship-to-name;
+                    bill-ship-to-address <=> bill-ship-to-address;
+                    recalculate-bill => { recalculate-bill(); }
                 }
                 HorizontalBox {
                     padding: 0px; spacing: 12px; vertical-stretch: 1;
@@ -3389,191 +3680,72 @@ export component MainWindow inherits Window {
                             }
                             }
                         }
-                        Card {
-                            vertical-stretch: 1;
-                            VerticalBox { padding: 8px; spacing: 0px;
-                                HorizontalBox { height: 40px; padding: 4px;
-                                    Text { text: I18n.tr("Bill items", "ரசீது மருந்துகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
-                                    Text { text: bill-lines.length == 1 ? "1 line" : bill-lines.length + " lines"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
-                                }
-                                Rectangle { height: 30px; background: ClinicalPalette.grid-header; border-radius: 6px;
-                                    HorizontalBox { padding: 0px; spacing: 0px;
-                                        PosCell { text: "#"; width: 22px; strong: true; }
-                                        PosCell { text: I18n.tr("Medicine", "மருந்து"); horizontal-stretch: 1; strong: true; }
-                                        PosCell { text: "Sch"; width: 46px; strong: true; }
-                                        PosCell { text: "Batch"; width: 60px; strong: true; }
-                                        PosCell { text: "Exp"; width: 42px; strong: true; }
-                                        PosCell { text: "Qty"; width: 34px; strong: true; numeric: true; }
-                                        PosCell { text: "Pur ₹"; width: 49px; strong: true; numeric: true; }
-                                        PosCell { text: "Sale ₹"; width: 49px; strong: true; numeric: true; }
-                                        PosCell { text: "MRP ₹"; width: 49px; strong: true; numeric: true; }
-                                        PosCell { text: "Disc %"; width: 56px; strong: true; numeric: true; }
-                                        PosCell { text: "Disc ₹"; width: 49px; strong: true; numeric: true; }
-                                        PosCell { text: "Amount ₹"; width: 64px; strong: true; numeric: true; }
-                                    }
-                                }
-                                VerticalBox { padding: 0px; spacing: 0px; alignment: start;
-                                    for line[index] in bill-lines: DataRow { height: 34px; selected: index == bill-selected-line;
-                                        accessible-role: button; accessible-label: "Select " + line.name;
-                                        HorizontalBox { padding: 0px; spacing: 0px;
-                                            PosCell { text: index + 1; width: 22px; numeric: true; }
-                                            PosCell { text: line.name; horizontal-stretch: 1; strong: true; }
-                                            PosCell { text: line.schedule; width: 46px; ink: line.schedule == "Sch X" ? ClinicalPalette.error : line.schedule != "Gen" ? ClinicalPalette.warning : ClinicalPalette.accent; }
-                                            PosCell { text: line.batch; width: 60px; }
-                                            PosCell { text: line.expiry; width: 42px; numeric: true; }
-                                            PosCell { text: line.units; width: 34px; numeric: true; }
-                                            PosCell { text: line.purchase; width: 49px; numeric: true; }
-                                            PosCell { text: line.sale; width: 49px; numeric: true; }
-                                            PosCell { text: line.mrp; width: 49px; numeric: true; }
-                                            PosCell { text: line.discount-percent; width: 56px; numeric: true; }
-                                            PosCell { text: line.discount; width: 49px; numeric: true; }
-                                            PosCell { text: line.total; width: 64px; numeric: true; strong: true; }
-                                        }
-                                        row-focus := FocusScope {
-                                            width: 0px; height: 0px;
-                                            key-pressed(event) => {
-                                                if event.text == " " || event.text == "\n" { select-bill-line(index); return accept; }
-                                                return reject;
-                                            }
-                                        }
-                                        if row-focus.has-focus: Rectangle {
-                                            background: transparent;
-                                            border-width: 2px;
-                                            border-color: ClinicalPalette.accent;
-                                            border-radius: 4px;
-                                        }
-                                        TouchArea { clicked => { row-focus.focus(); select-bill-line(index); } }
-                                    }
-                                    if bill-lines.length == 0: Rectangle { height: 120px; background: ClinicalPalette.surface;
-                                        Text { x: 16px; width: parent.width - 32px; height: 100%; text: I18n.tr("Your bill is empty.\nSearch a medicine or scan a barcode, then press Enter.", "ரசீது காலியாக உள்ளது.\nமருந்தைத் தேடி அல்லது ஸ்கேன் செய்து Enter அழுத்தவும்."); color: ClinicalPalette.muted; vertical-alignment: center; horizontal-alignment: center; wrap: word-wrap; }
-                                    }
-                                }
-                                if bill-selected-line >= 0 && bill-selected-line < bill-lines.length: Rectangle {
-                                    height: 78px; background: ClinicalPalette.subtle; border-radius: 6px;
-                                    VerticalBox { padding: 8px; spacing: 4px;
-                                        HorizontalBox { padding: 0px; spacing: 8px;
-                                            Text { text: "Line " + (bill-selected-line + 1) + " · " + bill-lines[bill-selected-line].name; color: ClinicalPalette.ink; font-size: 12px; font-weight: 600; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
-                                            Text { text: "Discount %"; color: ClinicalPalette.muted; font-size: 12px; vertical-alignment: center; }
-                                            line-discount := Entry { text <=> bill-discount-input; width: 72px; placeholder-text: "0–100"; accepted => { apply-bill-discount(bill-selected-line, self.text); } }
-                                            ActionButton { text: "Apply"; clicked => { apply-bill-discount(bill-selected-line, line-discount.text); } }
-                                        }
-                                        Text { text: "Discount ₹" + bill-lines[bill-selected-line].discount + " · Net ₹" + bill-lines[bill-selected-line].total + " · Apply or press Enter"; color: ClinicalPalette.muted; font-size: 12px; overflow: elide; }
-                                        if bill-lines[bill-selected-line].offer != "": Text { text: "Offer · " + bill-lines[bill-selected-line].offer; color: ClinicalPalette.accent; font-size: 12px; overflow: elide; }
-                                    }
-                                }
-                                Text { height: 30px; text: bill-needs-prescription ? "Rx required · verify patient, doctor, registration and prescription." : "GST-inclusive prices · stock allocated by earliest expiry"; color: bill-needs-prescription ? ClinicalPalette.warning : ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide;
-                                }
-                                if held-bills.length > 0: VerticalBox {
-                                    spacing: 6px;
-                                    Text { text: I18n.tr("Held bills", "நிறுத்திய ரசீதுகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
-                                    for held in held-bills: HorizontalBox {
-                                        spacing: 6px;
-                                        VerticalBox {
-                                            horizontal-stretch: 1;
-                                            Text { text: held.name; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; overflow: elide; }
-                                            Text { text: held.detail; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
-                                        }
-                                        ActionButton { text: I18n.tr("Resume", "தொடர்"); clicked => { resume-held-bill(held.id); } }
-                                        ActionButton { text: I18n.tr("Delete", "நீக்கு"); clicked => { delete-held-bill(held.id); } }
-                                    }
-                                }
-                                VerticalBox {
-                                    spacing: 6px;
-                                    Text { text: I18n.tr("Promise orders", "வாக்குறுதி ஆணைகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
-                                    for promise in promises: HorizontalBox {
-                                        spacing: 6px;
-                                        VerticalBox {
-                                            horizontal-stretch: 1;
-                                            Text { text: promise.name; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; overflow: elide; }
-                                            Text { text: promise.detail; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
-                                        }
-                                        ActionButton { text: I18n.tr("Fulfil", "நிறைவேற்று"); clicked => { fulfil-promise(promise.id); } }
-                                        ActionButton { text: I18n.tr("Cancel", "ரத்து"); clicked => { cancel-promise(promise.id); } }
-                                    }
-                                    HorizontalBox {
-                                        spacing: 6px;
-                                        Entry { text <=> promise-name; placeholder-text: "Medicine name or scan barcode"; horizontal-stretch: 1; }
-                                        Entry { text <=> promise-qty; placeholder-text: "Qty"; width: 52px; }
-                                        ActionButton { text: I18n.tr("Record promise", "வாக்குறுதி பதி"); clicked => { record-promise(); } }
-                                    }
-                                    HorizontalBox {
-                                        spacing: 6px;
-                                        Entry { text <=> promise-customer; placeholder-text: "Customer name"; horizontal-stretch: 1; }
-                                        Entry { text <=> promise-phone; placeholder-text: "Mobile"; horizontal-stretch: 1; }
-                                    }
-                                    if promise-report != "": Text { text: promise-report; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-                                }
-                            }
+                        BillItemsCard {
+                            bill-lines: bill-lines;
+                            bill-selected-line: bill-selected-line;
+                            bill-needs-prescription: bill-needs-prescription;
+                            bill-held: bill-held;
+                            bill-discount-input <=> bill-discount-input;
+                            held-bills: held-bills;
+                            promises: promises;
+                            promise-name <=> promise-name;
+                            promise-qty <=> promise-qty;
+                            promise-customer <=> promise-customer;
+                            promise-phone <=> promise-phone;
+                            promise-report: promise-report;
+                            select-bill-line(idx) => { select-bill-line(idx); }
+                            apply-bill-discount(idx, txt) => { apply-bill-discount(idx, txt); }
+                            resume-held-bill(id) => { resume-held-bill(id); }
+                            delete-held-bill(id) => { delete-held-bill(id); }
+                            fulfil-promise(id) => { fulfil-promise(id); }
+                            cancel-promise(id) => { cancel-promise(id); }
+                            record-promise => { record-promise(); }
                         }
                     }
-                    Card {
-                        width: 234px;
-                        VerticalBox { padding: 12px; spacing: 6px;
-                            Text { text: I18n.tr("Payment", "கட்டணம்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
-                            VerticalBox { padding: 0px; spacing: 0px;
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "Gross · incl. GST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-gross; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "Discount"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-discount; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "Loyalty"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-loyalty; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "Taxable value"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-taxable; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "CGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-cgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "SGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-sgst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "IGST"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-igst; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                                HorizontalBox { height: 20px; padding: 0px; Text { text: "Round-off"; color: ClinicalPalette.muted; horizontal-stretch: 1; vertical-alignment: center; } Text { text: bill-round-off; color: ClinicalPalette.ink; font-family: Type.numeric; vertical-alignment: center; } }
-                            }
-                            Rectangle { height: 66px; background: ClinicalPalette.accent-soft; border-radius: 8px;
-                                VerticalBox { padding: 10px; spacing: 2px;
-                                    Text { text: I18n.tr("Net payable", "செலுத்த வேண்டியது"); color: ClinicalPalette.accent; font-size: Type.caption; font-weight: 600; }
-                                    Text { text: bill-total; color: ClinicalPalette.accent; font-family: Type.numeric; font-size: Type.total; font-weight: 700; }
-                                }
-                            }
-                            payment-mode := PaymentSegment { current-index <=> bill-payment; }
-                            CheckBox { text: I18n.tr("Split tender", "பிரித்து செலுத்து"); checked <=> bill-split; toggled => { bill-tenders-changed(); } }
-                            if bill-split: VerticalBox {
-                                padding: 0px; spacing: 4px;
-                                HorizontalBox { spacing: 6px; Text { text: "Cash ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> bill-tender-cash; placeholder-text: "0"; horizontal-stretch: 1; edited => { bill-tenders-changed(); } } }
-                                HorizontalBox { spacing: 6px; Text { text: "UPI ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> bill-tender-upi; placeholder-text: "0"; horizontal-stretch: 1; edited => { bill-tenders-changed(); } } }
-                                HorizontalBox { spacing: 6px; Text { text: "Card ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> bill-tender-card; placeholder-text: "0"; horizontal-stretch: 1; edited => { bill-tenders-changed(); } } }
-                                HorizontalBox { spacing: 6px; Text { text: "Credit ₹"; width: 52px; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; } Entry { text <=> bill-tender-credit; placeholder-text: "0"; horizontal-stretch: 1; edited => { bill-tenders-changed(); } } }
-                                if bill-tender-remaining != "": Text { text: bill-tender-remaining; color: ClinicalPalette.warning; font-size: Type.caption; wrap: word-wrap; }
-                            }
-                            VerticalBox { padding: 0px; spacing: 4px;
-                                Text { text: "Customer · points · required for Credit"; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
-                                Entry {
-                                    text <=> billing-customer-query;
-                                    placeholder-text: "Search customer for points";
-                                    edited => { search-billing-customers(self.text); }
-                                }
-                                Choice {
-                                    model: billing-customer-choices;
-                                    current-index <=> billing-customer-index;
-                                    selected(value) => { billing-customer-selected(value); }
-                                }
-                                if loyalty-balance != "—": HorizontalBox { spacing: 6px;
-                                    Text { text: "Points " + loyalty-balance; color: ClinicalPalette.accent; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
-                                    redeem := Entry { width: 52px; text <=> loyalty-redeem; placeholder-text: "0"; accepted => { apply-loyalty-points(self.text); } }
-                                    ActionButton { text: "Use"; clicked => { apply-loyalty-points(redeem.text); } }
-                                }
-                            }
-                            VerticalBox { padding: 0px; spacing: 4px;
-                                Entry { text <=> root.cash-tendered; enabled: bill-payment == 0; placeholder-text: "Cash received (₹)"; edited => { calculate-change(self.text); } }
-                                Text { text: bill-payment == 0 ? cash-change : "Non-cash payment · exact bill total"; color: cash-warning && bill-payment == 0 ? ClinicalPalette.warning : ClinicalPalette.accent; font-family: Type.numeric; font-size: Type.caption; wrap: word-wrap; }
-                            }
-                            VerticalBox { padding: 0px; spacing: 6px;
-                                finish-bill := ActionButton {
-                                    text: I18n.tr("Save · F8", "சேமி · F8"); primary: true; enabled: bill-lines.length > 0; horizontal-stretch: 1; min-height: 38px; max-height: 38px;
-                                    clicked => { complete-bill(bill-customer, bill-mobile, bill-address, bill-doctor, bill-registration, bill-prescription, payment-mode.current-index, loyalty-redeem); }
-                                }
-                                ActionButton { text: I18n.tr("Print last bill", "கடைசி ரசீதை அச்சிடு"); enabled: has-last-bill; horizontal-stretch: 1; clicked => { print-last-bill(); } }
-                                ActionButton { text: I18n.tr("WhatsApp bill", "ரசீதை வாட்ஸ்அப் செய்"); enabled: has-last-bill; horizontal-stretch: 1; clicked => { share-last-bill(); } }
-                                ActionButton { text: I18n.tr("Repeat last bill", "கடைசி ரசீதை மீண்டும்"); enabled: has-last-bill && bill-lines.length == 0; horizontal-stretch: 1; clicked => { repeat-last-bill(); } }
-                                HorizontalBox { padding: 0px; spacing: 6px;
-                                    ActionButton { text: I18n.tr("Hold bill", "ரசீதை நிறுத்து"); enabled: bill-lines.length > 0; horizontal-stretch: 1; clicked => { hold-bill(); } }
-                                    ActionButton { text: I18n.tr("Clear", "அழி"); enabled: bill-lines.length > 0; horizontal-stretch: 1; clicked => { clear-bill(); } }
-                                }
-                            }
-                            Rectangle { vertical-stretch: 1; background: transparent; }
-                            Text { text: "Save checks stock and Rx.\nPrint uses the last saved bill."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-                        }
+                    payment-card := BillPaymentCard {
+                        bill-customer: bill-customer;
+                        bill-mobile: bill-mobile;
+                        bill-address: bill-address;
+                        bill-doctor: bill-doctor;
+                        bill-registration: bill-registration;
+                        bill-prescription: bill-prescription;
+                        bill-gross: bill-gross;
+                        bill-discount: bill-discount;
+                        bill-loyalty: bill-loyalty;
+                        bill-taxable: bill-taxable;
+                        bill-cgst: bill-cgst;
+                        bill-sgst: bill-sgst;
+                        bill-igst: bill-igst;
+                        bill-round-off: bill-round-off;
+                        bill-total: bill-total;
+                        bill-payment <=> bill-payment;
+                        bill-split <=> bill-split;
+                        bill-tender-cash <=> bill-tender-cash;
+                        bill-tender-upi <=> bill-tender-upi;
+                        bill-tender-card <=> bill-tender-card;
+                        bill-tender-credit <=> bill-tender-credit;
+                        bill-tender-remaining: bill-tender-remaining;
+                        billing-customer-query <=> billing-customer-query;
+                        billing-customer-choices: billing-customer-choices;
+                        billing-customer-index <=> billing-customer-index;
+                        loyalty-balance: loyalty-balance;
+                        loyalty-redeem <=> loyalty-redeem;
+                        cash-tendered <=> cash-tendered;
+                        cash-change: cash-change;
+                        cash-warning: cash-warning;
+                        has-last-bill: has-last-bill;
+                        bill-has-lines: bill-lines.length > 0;
+                        bill-tenders-changed => { bill-tenders-changed(); }
+                        search-billing-customers(q) => { search-billing-customers(q); }
+                        billing-customer-selected(val) => { billing-customer-selected(val); }
+                        apply-loyalty-points(pts) => { apply-loyalty-points(pts); }
+                        calculate-change(amt) => { calculate-change(amt); }
+                        complete-bill(a, b, c, d, e, f, g, h) => { complete-bill(a, b, c, d, e, f, g, h); }
+                        print-last-bill => { print-last-bill(); }
+                        share-last-bill => { share-last-bill(); }
+                        repeat-last-bill => { repeat-last-bill(); }
+                        hold-bill => { hold-bill(); }
+                        clear-bill => { clear-bill(); }
                     }
                 }
                 HorizontalBox { height: 22px; padding: 0px; spacing: 6px;
