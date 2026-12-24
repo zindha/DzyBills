@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Connection, Row, SqliteConnection};
 
 use super::{Database, StorageError};
 
@@ -27,6 +27,24 @@ pub struct BackupInspection {
 }
 
 impl Database {
+    /// Migrates an inspected, disposable staged copy and revokes recovery state.
+    /// Call after all other staged writes, before moving the main file alone.
+    ///
+    /// # Errors
+    /// Returns an error if the file cannot be isolated from its WAL, migrated,
+    /// reset or closed. Leave the live installation untouched on any error.
+    pub async fn prepare_staged_restore(path: &Path) -> Result<(), StorageError> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(false)
+            .foreign_keys(true)
+            .busy_timeout(std::time::Duration::ZERO);
+        let mut connection = SqliteConnection::connect_with(&options).await?;
+        let result = prepare_database(&mut connection).await;
+        connection.close().await?;
+        result
+    }
+
     /// Writes a consistent snapshot of the live database to a new file.
     ///
     /// `VACUUM INTO` captures WAL-backed changes without stopping the app. The
@@ -56,6 +74,45 @@ impl Database {
                 .await?,
         )
     }
+}
+
+async fn prepare_database(connection: &mut SqliteConnection) -> Result<(), StorageError> {
+    // Leaving WAL mode requires an exclusive checkpoint. Keep all subsequent
+    // writes in the main file, including migrations and the new installation ID.
+    let mode: String = sqlx::query_scalar("PRAGMA journal_mode = DELETE")
+        .fetch_one(&mut *connection)
+        .await?;
+    if !mode.eq_ignore_ascii_case("delete") {
+        return Err(StorageError::Backup(
+            "could not leave staged WAL mode".to_owned(),
+        ));
+    }
+
+    let mut tx = connection.begin().await?;
+    super::MIGRATOR.run_direct(&mut *tx).await?;
+    sqlx::raw_sql(
+        "DELETE FROM recovery_pending;
+         DELETE FROM recovery_backup_codes;
+         DELETE FROM recovery_factors;
+         DELETE FROM recovery_attempts;
+         DELETE FROM support_requests;
+         DELETE FROM support_consumed;
+         DELETE FROM support_enrollments;",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let rotated = sqlx::query(
+        "UPDATE support_installation SET installation_id = lower(hex(randomblob(16))) WHERE singleton = 1",
+    )
+    .execute(&mut *tx)
+    .await?;
+    if rotated.rows_affected() != 1 {
+        return Err(StorageError::Backup(
+            "missing support installation".to_owned(),
+        ));
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Opens a backup read-only and validates its integrity and core tables.
@@ -190,5 +247,193 @@ mod tests {
         let path = directory.path().join("not-a-backup.sqlite");
         std::fs::write(&path, b"not sqlite").unwrap();
         assert!(inspect_backup(&path).await.is_err());
+    }
+
+    async fn business_rows(db: &Database) -> (String, String, String, String, String) {
+        sqlx::query_as(
+            "SELECT u.id, u.password_hash, t.id, r.role_id, c.name FROM users u
+            JOIN tenants t ON t.id = u.tenant_id JOIN user_roles r ON r.user_id = u.id
+            JOIN customers c ON c.tenant_id = t.id WHERE u.username = 'owner'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .unwrap()
+    }
+
+    async fn seed_shop(db: &Database) {
+        db.onboard(&onboarding()).await.unwrap();
+        sqlx::query("INSERT INTO customers (id, tenant_id, branch_id, name, phone, is_active, created_at, updated_at)
+                     SELECT 'customer', tenant_id, branch_id, 'Sample Customer', '', 1, 1, 1 FROM users")
+            .execute(db.pool()).await.unwrap();
+    }
+
+    async fn seed_recovery(db: &Database) {
+        sqlx::raw_sql("INSERT INTO recovery_pending SELECT id, X'01', 123 FROM users;
+            INSERT INTO recovery_factors SELECT id, X'02', 1 FROM users;
+            INSERT INTO recovery_backup_codes SELECT id, 0, 'sample-hash' FROM users;
+            INSERT INTO recovery_attempts VALUES ('global', 1, 1);
+            INSERT INTO support_enrollments SELECT tenant_id, 'key', installation_id, zeroblob(32), id, 1
+                FROM users CROSS JOIN support_installation;
+            INSERT INTO support_requests SELECT 'pending', tenant_id, 'key', X'03', 123 FROM users;
+            INSERT INTO support_consumed VALUES ('approval', 'prior', 1);")
+            .execute(db.pool()).await.unwrap();
+    }
+
+    async fn assert_recovery_rows(db: &Database, count: i64) {
+        for table in [
+            "recovery_pending",
+            "recovery_factors",
+            "recovery_backup_codes",
+            "recovery_attempts",
+            "support_enrollments",
+            "support_requests",
+            "support_consumed",
+        ] {
+            let rows: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+            assert_eq!(rows, count, "{table}");
+        }
+    }
+
+    async fn installation(db: &Database) -> String {
+        sqlx::query_scalar("SELECT installation_id FROM support_installation WHERE singleton = 1")
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn restore_revokes_recovery_only_on_the_staged_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Database::connect(dir.path().join("source.sqlite"))
+            .await
+            .unwrap();
+        seed_shop(&source).await;
+        seed_recovery(&source).await;
+        let staged = dir.path().join("staged.sqlite");
+        source.backup_to(&staged).await.unwrap();
+        Database::prepare_staged_restore(&staged).await.unwrap();
+        let restored = Database::connect_existing(&staged).await.unwrap();
+        assert_recovery_rows(&restored, 0).await;
+        assert_recovery_rows(&source, 1).await;
+        assert_ne!(installation(&restored).await, installation(&source).await);
+        assert_eq!(business_rows(&restored).await, business_rows(&source).await);
+        restored
+            .authenticate("owner", "correct-horse")
+            .await
+            .unwrap();
+    }
+
+    async fn legacy_shop(dir: &tempfile::TempDir) -> Database {
+        let pool = super::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                super::SqliteConnectOptions::new()
+                    .filename(dir.path().join("old.sqlite"))
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap();
+        let mut legacy = sqlx::migrate!("./migrations");
+        legacy.migrations.to_mut().retain(|m| m.version <= 50);
+        legacy.run(&pool).await.unwrap();
+        let source = Database {
+            pool,
+            pinned_context: None,
+        };
+        seed_shop(&source).await;
+        source
+    }
+
+    #[tokio::test]
+    async fn failed_restore_migration_keeps_the_original_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = legacy_shop(&dir).await;
+        // Conflict in migration 52 after migration 51 has already run.
+        sqlx::query("CREATE TABLE support_installation (legacy TEXT)")
+            .execute(source.pool())
+            .await
+            .unwrap();
+        let staged = dir.path().join("staged.sqlite");
+        source.backup_to(&staged).await.unwrap();
+        assert!(matches!(
+            Database::prepare_staged_restore(&staged).await,
+            Err(crate::StorageError::Migration(_))
+        ));
+        assert_eq!(inspect_backup(&staged).await.unwrap().schema_version, 50);
+    }
+
+    #[tokio::test]
+    async fn restore_migrates_a_pre_recovery_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = legacy_shop(&dir).await;
+        let staged = dir.path().join("staged.sqlite");
+        source.backup_to(&staged).await.unwrap();
+        assert_eq!(inspect_backup(&staged).await.unwrap().schema_version, 50);
+        Database::prepare_staged_restore(&staged).await.unwrap();
+        assert!(inspect_backup(&staged).await.unwrap().schema_version >= 52);
+        let restored = Database::connect_existing(&staged).await.unwrap();
+        assert_eq!(business_rows(&restored).await, business_rows(&source).await);
+        assert_recovery_rows(&restored, 0).await;
+        assert_eq!(installation(&restored).await.len(), 32);
+    }
+
+    #[tokio::test]
+    async fn restore_rejects_busy_wal_and_makes_the_main_file_self_contained() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged.sqlite");
+        let db = Database::connect(&staged).await.unwrap();
+        seed_shop(&db).await;
+        seed_recovery(&db).await;
+        let old_id = installation(&db).await;
+        let writer = db.pool().begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(Database::prepare_staged_restore(&staged).await.is_err());
+        writer.rollback().await.unwrap();
+        db.pool().close().await;
+
+        Database::prepare_staged_restore(&staged).await.unwrap();
+        let installed = dir.path().join("installed.sqlite");
+        std::fs::rename(staged, &installed).unwrap();
+        let restored = Database::connect_existing(installed).await.unwrap();
+        assert_ne!(installation(&restored).await, old_id);
+        assert_recovery_rows(&restored, 0).await;
+    }
+
+    #[tokio::test]
+    async fn interrupted_restore_rolls_back_recovery_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Database::connect(dir.path().join("source.sqlite"))
+            .await
+            .unwrap();
+        seed_shop(&source).await;
+        seed_recovery(&source).await;
+        sqlx::query(
+            "CREATE TRIGGER interrupt BEFORE UPDATE ON support_installation
+                     BEGIN SELECT RAISE(ABORT, 'restore interrupted'); END",
+        )
+        .execute(source.pool())
+        .await
+        .unwrap();
+        let staged = dir.path().join("staged.sqlite");
+        source.backup_to(&staged).await.unwrap();
+        assert!(
+            Database::prepare_staged_restore(&staged)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("restore interrupted")
+        );
+        let rolled_back = Database::connect_existing(&staged).await.unwrap();
+        assert_recovery_rows(&rolled_back, 1).await;
+        assert_eq!(
+            installation(&rolled_back).await,
+            installation(&source).await
+        );
+        assert_eq!(
+            business_rows(&rolled_back).await,
+            business_rows(&source).await
+        );
     }
 }

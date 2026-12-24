@@ -1,0 +1,100 @@
+import { HorizontalBox, VerticalBox, ScrollView } from "std-widgets.slint";
+import { ActionButton, ClinicalPalette, Entry, I18n, Type } from "theme.slint";
+
+export global SupportUi {
+    callback manage();
+    callback import-approval();
+    callback enroll();
+    callback export-request();
+    callback reviewed();
+    callback apply();
+    callback cancel();
+    in-out property <bool> open;
+    in-out property <bool> available;
+    in-out property <bool> admin;
+    in-out property <bool> creating;
+    in-out property <bool> confirmed;
+    in-out property <string> details;
+    in-out property <string> message;
+    in-out property <string> username;
+    in-out property <string> display-name;
+    in-out property <string> branch;
+    in-out property <string> roles;
+    in-out property <string> password;
+    in-out property <string> confirmation;
+    public function clear() {
+        open = false;
+        available = false;
+        admin = false;
+        creating = false;
+        confirmed = false;
+        details = "";
+        message = "";
+        username = "";
+        display-name = "";
+        branch = "";
+        roles = "";
+        password = "";
+        confirmation = "";
+    }
+}
+
+component Note inherits Text {
+    color: ClinicalPalette.ink;
+    font-size: Type.body;
+    wrap: word-wrap;
+}
+
+export component SupportRecovery inherits Rectangle {
+    background: ClinicalPalette.surface;
+    VerticalBox {
+        padding: 24px; spacing: 12px;
+        HorizontalBox {
+            padding: 0px;
+            Note { text: I18n.tr("DzyBills support", "DzyBills உதவி"); font-size: Type.heading; font-weight: 600; horizontal-stretch: 1; }
+            ActionButton { text: I18n.tr("Cancel", "ரத்து செய்"); clicked => { SupportUi.cancel(); } }
+        }
+        if !SupportUi.available: Note {
+            text: I18n.tr("Support recovery is unavailable. This release has no active trusted support key. Contact DzyBills for a signed update.", "உதவி மூலம் மீட்க முடியாது. இந்தப் பதிப்பில் நம்பகமான செயலிலுள்ள விசை இல்லை. கையொப்பமிட்ட புதுப்பிப்புக்கு DzyBills ஐத் தொடர்புகொள்ளவும்.");
+        }
+        if SupportUi.message != "": Note { text: SupportUi.message; font-weight: 600; }
+        if SupportUi.available: ScrollView {
+            VerticalBox {
+                padding: 8px; spacing: 12px;
+                Note { text: I18n.tr("Keep request and approval files private. Verify the shop, installation and key with DzyBills.", "கோரிக்கை மற்றும் ஒப்புதல் கோப்புகளைப் பாதுகாக்கவும். கடை, நிறுவல் மற்றும் விசையை DzyBills உடன் சரிபார்க்கவும்."); }
+                Note { text: SupportUi.details; wrap: char-wrap; }
+                if SupportUi.admin: VerticalBox {
+                    padding: 0px; spacing: 10px;
+                    Note { text: I18n.tr("Administrator password for enrollment or export", "பதிவு அல்லது ஏற்றுமதிக்கான நிர்வாகி கடவுச்சொல்"); }
+                    Entry { input-type: password; text <=> SupportUi.password; }
+                    ActionButton { text: I18n.tr("Opt in and enroll this installation", "ஒப்புதல் அளித்து நிறுவலைப் பதிவு செய்"); enabled: SupportUi.password != ""; clicked => { SupportUi.enroll(); } }
+                    HorizontalBox {
+                        padding: 0px; alignment: start;
+                        ActionButton { text: I18n.tr("Reset password", "கடவுச்சொல் மாற்றம்"); selected: !SupportUi.creating; clicked => { SupportUi.creating = false; } }
+                        ActionButton { text: I18n.tr("Create user", "பயனரை உருவாக்கு"); selected: SupportUi.creating; clicked => { SupportUi.creating = true; } }
+                    }
+                    Entry { placeholder-text: I18n.tr("Username", "பயனர்பெயர்"); text <=> SupportUi.username; }
+                    if SupportUi.creating: VerticalBox {
+                        padding: 0px;
+                        Entry { placeholder-text: I18n.tr("Display name", "காட்சிப் பெயர்"); text <=> SupportUi.display-name; }
+                        Entry { placeholder-text: I18n.tr("Branch code", "கிளைக் குறியீடு"); text <=> SupportUi.branch; }
+                        Note { text: I18n.tr("Role codes, separated by commas", "பங்குக் குறியீடுகளை காற்புள்ளியால் பிரிக்கவும்") + ": OWNER, MANAGER, PHARMACIST, CASHIER, AUDITOR"; }
+                        Entry { placeholder-text: I18n.tr("Role codes", "பங்குக் குறியீடுகள்"); text <=> SupportUi.roles; }
+                    }
+                    ActionButton { primary: true; text: I18n.tr("Export request…", "கோரிக்கையை ஏற்றுமதி செய்…"); enabled: SupportUi.password != "" && SupportUi.username != ""; clicked => { SupportUi.export-request(); } }
+                }
+                if !SupportUi.admin && SupportUi.details != "" && !SupportUi.confirmed: ActionButton {
+                    text: I18n.tr("I verified these details", "விவரங்களைச் சரிபார்த்தேன்"); clicked => { SupportUi.reviewed(); }
+                }
+                if SupportUi.confirmed: VerticalBox {
+                    padding: 0px;
+                    Note { text: I18n.tr("New password (at least 8 characters)", "புதிய கடவுச்சொல் (குறைந்தது 8 எழுத்துகள்)"); }
+                    Entry { input-type: password; text <=> SupportUi.password; }
+                    Note { text: I18n.tr("Confirm new password", "புதிய கடவுச்சொல்லை உறுதிசெய்"); }
+                    Entry { input-type: password; text <=> SupportUi.confirmation; }
+                    ActionButton { primary: true; text: I18n.tr("Apply approval", "ஒப்புதலைப் பயன்படுத்து"); enabled: SupportUi.password != "" && SupportUi.confirmation != ""; clicked => { SupportUi.apply(); } }
+                }
+            }
+        }
+    }
+}

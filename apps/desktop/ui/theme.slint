@@ -67,9 +67,8 @@ export component ActionButton inherits Rectangle {
     in property <bool> tab: false;
     in property <bool> enabled: true;
     callback clicked;
-    min-width: label.preferred-width + (root.tab ? 16px : 20px);
-    min-height: Space.control;
-    max-height: Space.control;
+    min-width: label.preferred-width + 2 * Space.lg;
+    height: Space.control;
     horizontal-stretch: 0;
     vertical-stretch: 0;
     border-radius: ClinicalPalette.control-radius;
@@ -223,8 +222,9 @@ export component GridRow inherits Rectangle {
     in property <bool> selected: false;
     in property <bool> alternate: false;
     callback activated;
-    min-height: root.matches ? 28px : 0px;
-    max-height: root.matches ? 28px : 0px;
+    in property <bool> has-action: false;
+    min-height: !root.matches ? 0px : root.has-action ? Space.control + Space.xs : 28px;
+    max-height: self.min-height;
     visible: root.matches;
     clip: true;
     vertical-stretch: 0;
@@ -309,10 +309,10 @@ export component PaymentSegment inherits Rectangle {
             return reject;
         }
     }
-    HorizontalLayout { padding: 3px; spacing: 2px;
+    HorizontalLayout { padding: 2px; spacing: 2px;
         for mode[index] in ["Cash", "UPI", "Card", "Credit"]: ActionButton {
             text: mode; selected: index == root.current-index;
-            min-width: 0px; horizontal-stretch: 1; min-height: 30px; max-height: 30px;
+            min-width: 0px; horizontal-stretch: 1;
             clicked => { root.current-index = index; }
         }
     }

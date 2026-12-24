@@ -1,0 +1,95 @@
+import { HorizontalBox, VerticalBox } from "std-widgets.slint";
+import { ActionButton, ClinicalPalette, Entry, I18n, Rule, Type } from "theme.slint";
+
+export global RecoveryUi {
+    callback begin-recovery-enrollment(string);
+    callback confirm-recovery-enrollment(string);
+    callback replace-backup-codes(string);
+    callback disable-account-recovery(string);
+    callback leave();
+    in-out property <string> input;
+    in-out property <string> manual-key;
+    in-out property <image> qr;
+    private property <image> empty-image;
+    in-out property <string> codes;
+    in-out property <bool> rejected;
+    in-out property <bool> unavailable;
+    in-out property <bool> disabled;
+
+    public function clear() {
+        input = "";
+        manual-key = "";
+        qr = empty-image;
+        codes = "";
+        rejected = false;
+        unavailable = false;
+        disabled = false;
+    }
+}
+
+component Note inherits Text {
+    font-size: Type.body;
+    color: ClinicalPalette.ink;
+    wrap: word-wrap;
+}
+
+export component AccountSecurity inherits Rectangle {
+    background: ClinicalPalette.surface;
+    border-radius: ClinicalPalette.panel-radius;
+    vertical-stretch: 0;
+    private property <bool> confirming: RecoveryUi.manual-key != "";
+    private property <bool> showing-codes: RecoveryUi.codes != "";
+    private property <bool> ready: RecoveryUi.input != "";
+    VerticalBox {
+        padding: 24px; spacing: 16px;
+        Note { text: I18n.tr("Offline password recovery", "இணையமின்றிக் கடவுச்சொல் மீட்பு"); font-size: Type.heading; font-weight: 600; }
+        Rule {}
+        if !root.confirming && !root.showing-codes: VerticalBox {
+            padding: 0px; spacing: 12px;
+            Note { text: I18n.tr("Use an authenticator app to recover your password. Confirming a new setup replaces your old authenticator and backup codes.", "கடவுச்சொல்லை மீட்க அங்கீகாரச் செயலியைப் பயன்படுத்தவும். புதிய அமைப்பை உறுதிசெய்தால் பழைய செயலியும் மாற்றுக் குறியீடுகளும் செல்லாது."); }
+            Note { text: I18n.tr("After restoring under another Windows profile, you may need a backup code and a new setup.", "வேறு Windows கணக்கில் மீட்டமைத்தால் மாற்றுக் குறியீடும் புதிய அமைப்பும் தேவைப்படலாம்."); color: ClinicalPalette.muted; }
+            Note { text: I18n.tr("Current password", "தற்போதைய கடவுச்சொல்"); }
+            Entry { text <=> RecoveryUi.input; input-type: InputType.password; }
+            HorizontalBox {
+                padding: 0px; alignment: start;
+                ActionButton { primary: true; enabled: root.ready; text: I18n.tr("Set up authenticator", "செயலியை அமை"); clicked => { RecoveryUi.begin-recovery-enrollment(RecoveryUi.input); } }
+            }
+            Rule {}
+            Note { text: I18n.tr("Replacing codes invalidates all previous codes. Disabling recovery removes both the authenticator and backup codes.", "குறியீடுகளை மாற்றினால் பழையவை அனைத்தும் செல்லாது. மீட்பை நிறுத்தினால் செயலியும் மாற்றுக் குறியீடுகளும் நீக்கப்படும்."); }
+            HorizontalBox {
+                padding: 0px; alignment: start;
+                ActionButton { enabled: root.ready; text: I18n.tr("Replace backup codes", "மாற்றுக் குறியீடுகளைப் புதுப்பி"); clicked => { RecoveryUi.replace-backup-codes(RecoveryUi.input); } }
+                ActionButton { enabled: root.ready; text: I18n.tr("Disable recovery", "மீட்பை நிறுத்து"); clicked => { RecoveryUi.disable-account-recovery(RecoveryUi.input); } }
+            }
+        }
+        if root.confirming: HorizontalBox {
+            padding: 0px; spacing: 24px;
+            Image { source: RecoveryUi.qr; width: 248px; height: 248px; image-fit: contain; image-rendering: pixelated; }
+            VerticalBox {
+                padding: 0px; spacing: 12px; alignment: center;
+                Note { text: I18n.tr("Scan this QR code in your authenticator app or enter this setup key manually:", "அங்கீகாரச் செயலியில் இந்த QR குறியீட்டை ஸ்கேன் செய்யவும் அல்லது இந்த விசையை உள்ளிடவும்:"); }
+                Note { text: RecoveryUi.manual-key; font-family: Type.numeric; font-size: 18px; wrap: char-wrap; }
+                Note { text: I18n.tr("Enter the six-digit code from the app within 10 minutes.", "10 நிமிடங்களுக்குள் செயலியில் உள்ள ஆறு இலக்கக் குறியீட்டை உள்ளிடவும்."); }
+                Entry { text <=> RecoveryUi.input; input-type: InputType.password; }
+                HorizontalBox {
+                    padding: 0px; alignment: start;
+                    ActionButton { enabled: root.ready; primary: true; text: I18n.tr("Confirm setup", "அமைப்பை உறுதிசெய்"); clicked => { RecoveryUi.confirm-recovery-enrollment(RecoveryUi.input); } }
+                    ActionButton { text: I18n.tr("Cancel", "ரத்து செய்"); clicked => { RecoveryUi.leave(); } }
+                }
+            }
+        }
+        if root.showing-codes: VerticalBox {
+            padding: 0px; spacing: 16px;
+            Note { text: I18n.tr("Recovery is enabled. Your new backup codes are shown only once. Each works once.", "மீட்பு இயக்கப்பட்டது. புதிய மாற்றுக் குறியீடுகள் இப்போது மட்டுமே காட்டப்படும். ஒவ்வொன்றையும் ஒருமுறை மட்டுமே பயன்படுத்தலாம்."); color: ClinicalPalette.accent; }
+            Note { text: I18n.tr("Select and copy all five codes or write them down. Store them securely outside DzyBills before leaving this page.", "ஐந்து குறியீடுகளையும் தேர்ந்தெடுத்து நகலெடுக்கவும் அல்லது எழுதி வைக்கவும். வெளியேறும் முன் DzyBills செயலிக்கு வெளியே பாதுகாப்பாகச் சேமிக்கவும்."); }
+            TextInput { read-only: true; text: RecoveryUi.codes; font-size: 18px; font-family: Type.numeric; color: ClinicalPalette.ink; height: 136px; }
+            HorizontalBox {
+                padding: 0px; alignment: start;
+                ActionButton { primary: true; text: I18n.tr("I saved my codes", "குறியீடுகளைச் சேமித்தேன்"); clicked => { RecoveryUi.leave(); } }
+            }
+        }
+        if RecoveryUi.disabled: Note { color: ClinicalPalette.accent; text: I18n.tr("Recovery disabled.", "மீட்பு நிறுத்தப்பட்டது."); }
+        if RecoveryUi.unavailable: Note { color: ClinicalPalette.error; text: I18n.tr("Recovery is unavailable. Check your Windows profile and try again.", "மீட்பு கிடைக்கவில்லை. Windows கணக்கைச் சரிபார்த்து மீண்டும் முயலவும்."); }
+        if RecoveryUi.rejected: Note { color: ClinicalPalette.error; text: root.confirming ? I18n.tr("Check the code and retry. If setup expired, cancel and start again.", "குறியீட்டைச் சரிபார்த்து மீண்டும் முயலவும். நேரம் முடிந்தால் ரத்து செய்து மீண்டும் தொடங்கவும்.") : I18n.tr("Check your password and try again later. Replacing codes requires an enrolled authenticator.", "கடவுச்சொல்லைச் சரிபார்த்து பின்னர் முயலவும். குறியீடுகளைப் புதுப்பிக்க முதலில் செயலியை அமைக்கவும்."); }
+    }
+}

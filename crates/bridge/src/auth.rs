@@ -18,6 +18,8 @@ use crate::{BridgeError, State, invalid, now};
 
 /// One-use pairing secret. Debug output deliberately redacts the token.
 pub struct PairingToken {
+    /// Base64url SHA-256 fingerprint of the desktop's public key.
+    pub tls_pin: String,
     /// Show only in the local pairing screen; never log or persist in plaintext.
     pub token: String,
     /// Expiry as Unix seconds, normally five minutes after creation.
@@ -28,19 +30,26 @@ impl fmt::Debug for PairingToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PairingToken")
             .field("token", &"[REDACTED]")
+            .field("tls_pin", &self.tls_pin)
             .field("expires_at", &self.expires_at)
             .finish()
     }
 }
 
 impl PairingToken {
-    /// Builds the exact v1 QR payload using the verified desktop LAN base URL.
+    /// One-time token and desktop key fingerprint for manual entry.
+    #[must_use]
+    pub fn pairing_code(&self) -> String {
+        format!("{}.{}", self.token, self.tls_pin)
+    }
+
+    /// Builds the v2 QR payload using the verified desktop LAN base URL.
     ///
     /// # Errors
-    /// Returns validation error for credentials, paths, queries, fragments or non-HTTP URLs.
+    /// Returns validation error for credentials, paths, queries, fragments or non-HTTPS URLs.
     pub fn qr_payload(&self, base_url: &str) -> Result<String, BridgeError> {
         let base = Url::parse(base_url).map_err(|_| invalid("invalid desktop base URL"))?;
-        if base.scheme() != "http"
+        if base.scheme() != "https"
             || base.host_str().is_none()
             || !base.username().is_empty()
             || base.password().is_some()
@@ -49,13 +58,13 @@ impl PairingToken {
             || base.fragment().is_some()
         {
             return Err(invalid(
-                "use http://<desktop-lan-ip>:<port> without credentials or path",
+                "use https://<desktop-lan-ip>:<port> without credentials or path",
             ));
         }
         let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("v", "1")
+            .append_pair("v", "2")
             .append_pair("url", base_url.trim_end_matches('/'))
-            .append_pair("token", &self.token)
+            .append_pair("token", &self.pairing_code())
             .finish();
         Ok(format!("dzybills://pair?{query}"))
     }
@@ -158,7 +167,11 @@ impl State {
         let c = &self.scope;
         sqlx::query("INSERT INTO mobile_pairing_tokens(token_hash,tenant_id,branch_id,terminal_id,expires_at,created_at) VALUES(?,?,?,?,?,?)")
             .bind(token_hash(&token)).bind(&c.tenant_id).bind(&c.branch_id).bind(&c.terminal_id).bind(expires_at).bind(created).execute(self.database.pool()).await?;
-        Ok(PairingToken { token, expires_at })
+        Ok(PairingToken {
+            token,
+            expires_at,
+            tls_pin: self.tls_pin.clone(),
+        })
     }
 
     pub(crate) async fn pair(&self, request: PairRequest) -> Result<Value, BridgeError> {

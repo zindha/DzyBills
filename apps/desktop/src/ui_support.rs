@@ -1110,14 +1110,18 @@ mod mobile_review_tests {
 }
 
 pub(super) fn normalize_lan_url(input: &str, port: u16) -> Result<String, String> {
+    lan_endpoint(input, port).map(|endpoint| format!("https://{endpoint}"))
+}
+
+pub(super) fn lan_endpoint(input: &str, port: u16) -> Result<std::net::SocketAddrV4, String> {
     let invalid = || {
-        "Use this desktop's private LAN IPv4 address, optionally http://<IPv4>:<port>, without a path, credentials, query or fragment. The port must match the listener.".to_owned()
+        "Use this desktop's private LAN IPv4 address, optionally https://<IPv4>:<port>, without a path, credentials, query or fragment. The port must match the listener.".to_owned()
     };
     if port == 0 {
         return Err(invalid());
     }
     let input = input.trim();
-    let authority = input.strip_prefix("http://").unwrap_or(input);
+    let authority = input.strip_prefix("https://").unwrap_or(input);
     let authority = authority.strip_suffix('/').unwrap_or(authority);
     let (host, advertised_port) = if let Some((host, value)) = authority.split_once(':') {
         (host, value.parse::<u16>().map_err(|_| invalid())?)
@@ -1128,7 +1132,7 @@ pub(super) fn normalize_lan_url(input: &str, port: u16) -> Result<String, String
     if !address.is_private() || advertised_port != port {
         return Err(invalid());
     }
-    Ok(format!("http://{address}:{port}"))
+    Ok(std::net::SocketAddrV4::new(address, port))
 }
 
 pub(super) fn mobile_expiry_label(expires_at: i64, now: i64) -> String {
@@ -1194,19 +1198,19 @@ mod mobile_tests {
 
     #[test]
     fn lan_url_normalizes_private_ipv4_and_matches_the_listener_port() {
-        for value in [" 192.168.1.12 ", "http://192.168.1.12:7345/"] {
+        for value in [" 192.168.1.12 ", "https://192.168.1.12:7345/"] {
             assert_eq!(
                 normalize_lan_url(value, 7345).unwrap(),
-                "http://192.168.1.12:7345"
+                "https://192.168.1.12:7345"
             );
         }
         assert_eq!(
             normalize_lan_url("10.2.0.8:8000", 8000).unwrap(),
-            "http://10.2.0.8:8000"
+            "https://10.2.0.8:8000"
         );
         assert_eq!(
             normalize_lan_url("172.16.0.9", 7345).unwrap(),
-            "http://172.16.0.9:7345"
+            "https://172.16.0.9:7345"
         );
     }
 
@@ -1221,8 +1225,8 @@ mod mobile_tests {
             "169.254.1.2",
             "172.32.0.1",
             "192.168.1.12:8000",
-            "https://192.168.1.12",
-            "http://user@192.168.1.12",
+            "http://192.168.1.12",
+            "https://user@192.168.1.12",
             "192.168.1.12/path",
             "192.168.1.12?x=1",
             "192.168.1.12#x",
@@ -1237,14 +1241,18 @@ mod mobile_tests {
     #[test]
     fn pairing_display_preserves_the_bridge_contract_and_url_encoding() {
         let pairing = dzybills_bridge::PairingToken {
+            tls_pin: "A".repeat(43),
             token: "one+time/token".to_owned(),
             expires_at: 500,
         };
         assert_eq!(
-            mobile_pairing_payload(&pairing, "http://192.168.1.12:7345").unwrap(),
-            "dzybills://pair?v=1&url=http%3A%2F%2F192.168.1.12%3A7345&token=one%2Btime%2Ftoken"
+            mobile_pairing_payload(&pairing, "https://192.168.1.12:7345").unwrap(),
+            format!(
+                "dzybills://pair?v=2&url=https%3A%2F%2F192.168.1.12%3A7345&token=one%2Btime%2Ftoken.{}",
+                pairing.tls_pin
+            )
         );
-        assert!(mobile_pairing_payload(&pairing, "https://192.168.1.12:7345").is_err());
+        assert!(mobile_pairing_payload(&pairing, "http://192.168.1.12:7345").is_err());
     }
 
     #[test]

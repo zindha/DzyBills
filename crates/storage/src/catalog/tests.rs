@@ -274,9 +274,10 @@ async fn actors(database: &Database) {
          INSERT INTO roles VALUES ('manager-role', 'tenant', 'MANAGER', 'Manager', 0);
          INSERT INTO roles VALUES ('pharmacist-role', 'tenant', 'PHARMACIST', 'Pharmacist', 0);
          INSERT INTO roles VALUES ('cashier-role', 'tenant', 'CASHIER', 'Cashier', 0);
-         INSERT INTO users VALUES ('manager', 'tenant', 'branch', 'manager', 'Manager', 'unused', 1, 0, 0);
-         INSERT INTO users VALUES ('pharmacist', 'tenant', 'branch', 'pharmacist', 'Pharmacist', 'unused', 1, 0, 0);
-         INSERT INTO users VALUES ('cashier', 'tenant', 'branch', 'cashier', 'Cashier', 'unused', 1, 0, 0);
+         INSERT INTO users (id,tenant_id,branch_id,username,display_name,password_hash,is_active,created_at,updated_at) VALUES
+             ('manager', 'tenant', 'branch', 'manager', 'Manager', 'unused', 1, 0, 0),
+             ('pharmacist', 'tenant', 'branch', 'pharmacist', 'Pharmacist', 'unused', 1, 0, 0),
+             ('cashier', 'tenant', 'branch', 'cashier', 'Cashier', 'unused', 1, 0, 0);
          INSERT INTO user_roles VALUES ('manager', 'manager-role', 0);
          INSERT INTO user_roles VALUES ('pharmacist', 'pharmacist-role', 0);
          INSERT INTO user_roles VALUES ('cashier', 'cashier-role', 0);",

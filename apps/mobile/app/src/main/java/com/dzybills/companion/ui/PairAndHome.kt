@@ -23,12 +23,12 @@ fun PairScreen(state: CompanionState, model: CompanionViewModel, scan: () -> Uni
     HorizontalDivider()
     Text("Or enter pairing details", style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(value = state.baseUrl, onValueChange = model::setPairUrl, enabled = enabled, modifier = Modifier.fillMaxWidth(), label = { Text("Desktop URL") },
-        placeholder = { Text("http://192.168.1.12:8787") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        placeholder = { Text("https://192.168.1.12:7345") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
     OutlinedTextField(value = state.pairingToken, onValueChange = model::setPairToken, enabled = enabled, modifier = Modifier.fillMaxWidth(), label = { Text("One-time pairing token") },
         singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
     OutlinedTextField(value = state.deviceName, onValueChange = model::setDeviceName, enabled = enabled, modifier = Modifier.fillMaxWidth(), label = { Text("This phone's name") }, singleLine = true)
     PrimaryAction("Pair with desktop", enabled && state.baseUrl.isNotBlank() && state.pairingToken.isNotBlank() && state.deviceName.isNotBlank(), model::pair)
-    Text("Check the URL against the desktop before pairing. HTTP is suitable only on a trusted LAN.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Scan directly from your desktop or copy the full code including the fingerprint after the dot. Check the HTTPS address before pairing.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -115,7 +115,7 @@ fun SettingsScreen(state: CompanionState, model: CompanionViewModel) {
     Heading("Your bill stays in your pharmacy", MaterialTheme.typography.titleLarge)
     Text("OCR runs on this phone. Images, extracted text and barcode requests go only to the paired desktop. Draft pages are held in private phone storage until accepted or removed.", style = MaterialTheme.typography.bodyLarge)
     Text("English print and numbers work best. Tamil handwriting is not reliably recognized. Review every purchase draft on the desktop.", style = MaterialTheme.typography.bodyMedium)
-    Text("Google Play services is needed for camera barcode scanning and may download its scanner module. Pair only over trusted Wi-Fi; HTTP traffic is unencrypted.", style = MaterialTheme.typography.bodyMedium)
+    Text("Google Play services is needed for camera barcode scanning and may download its scanner module. Pair over trusted Wi-Fi using the HTTPS code shown on your desktop.", style = MaterialTheme.typography.bodyMedium)
     SecondaryAction("Unpair this phone", enabled) { confirmUnpair = true }
     if (confirmUnpair) AlertDialog(onDismissRequest = { confirmUnpair = false }, title = { Text("Unpair this phone?") },
         text = { Text("This removes its local device token, saved bill pages and upload history. Revoke the device on desktop if needed.") },

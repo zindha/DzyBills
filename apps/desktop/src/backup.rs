@@ -713,6 +713,9 @@ pub(crate) fn apply_staged_restore(
     } else {
         None
     };
+    runtime
+        .block_on(Database::prepare_staged_restore(&staged))
+        .map_err(|error| format!("Could not prepare staged database: {error}"))?;
     let (previous, moved_sidecars) = move_live_database_aside(database_path, data_root)?;
     let mut installed_evidence: Option<(PathBuf, Option<PathBuf>)> = None;
     if let Some(target) = evidence_target.as_ref() {
@@ -1258,6 +1261,30 @@ mod tests {
         .unwrap();
         assert_eq!(marker.tenant_name.as_deref(), Some("Source Pharmacy"));
         assert!(pending_restore(&data_root).is_some());
+
+        // A busy staged database must leave the live file and marker intact for retry.
+        let staged = runtime
+            .block_on(Database::connect_existing(
+                data_root.join("restore/dzybills.sqlite"),
+            ))
+            .unwrap();
+        let writer = runtime
+            .block_on(staged.pool().begin_with("BEGIN IMMEDIATE"))
+            .unwrap();
+        let error = apply_staged_restore(&live_path, &runtime).unwrap_err();
+        assert!(error.contains("prepare staged database"), "{error}");
+        assert!(pending_restore(&data_root).is_some());
+        assert_eq!(
+            runtime
+                .block_on(dzybills_storage::inspect_backup(&live_path))
+                .unwrap()
+                .tenant_name
+                .as_deref(),
+            Some("Old Pharmacy")
+        );
+        runtime.block_on(writer.rollback()).unwrap();
+        runtime.block_on(staged.pool().close());
+
         let previous = apply_staged_restore(&live_path, &runtime).unwrap();
         assert!(previous.is_some());
         assert!(pending_restore(&data_root).is_none());
@@ -1265,6 +1292,12 @@ mod tests {
         let restored = runtime.block_on(Database::connect(&live_path)).unwrap();
         let installation = runtime.block_on(restored.installation()).unwrap().unwrap();
         assert_eq!(installation.pharmacy_name, "Source Pharmacy");
+        assert_ne!(
+            runtime
+                .block_on(restored.support_installation_id())
+                .unwrap(),
+            runtime.block_on(source.support_installation_id()).unwrap()
+        );
         runtime.block_on(restored.pool().close());
         runtime.block_on(source.pool().close());
         assert!(cancel_pending_restore(&data_root).is_ok());

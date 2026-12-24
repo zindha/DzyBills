@@ -39,10 +39,13 @@ use dzybills_storage::{
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::runtime::Runtime;
 
+mod account_security;
 mod backup;
 mod backup_crypto;
+mod forgot_password;
 mod printer;
 mod remote_ui;
+mod support_recovery;
 mod ui_support;
 
 slint::include_modules!();
@@ -129,6 +132,7 @@ fn main() -> Result<()> {
     let billing_customers: Rc<RefCell<Vec<CustomerOutstanding>>> =
         Rc::new(RefCell::new(Vec::new()));
     let sync_conflicts: Rc<RefCell<Vec<SyncConflict>>> = Rc::new(RefCell::new(Vec::new()));
+    account_security::install(&window, &database, &runtime, &session_user);
     let remote_worker = remote_ui::install(&window, &database, &runtime, &session_user);
     let purchasing_worker = ui_support::install_purchasing(
         &window,
@@ -148,6 +152,21 @@ fn main() -> Result<()> {
         &medicines,
         &suppliers,
     )?;
+
+    forgot_password::install(&window, &database, &runtime, &session_user, &session_roles);
+    let support_user = Rc::clone(&session_user);
+    let support_roles = Rc::clone(&session_roles);
+    support_recovery::install(
+        &window,
+        &database,
+        &runtime,
+        &session_user,
+        &session_roles,
+        move |window| {
+            forgot_password::clear_session(window, &support_user, &support_roles);
+            window.set_approval_completed(true);
+        },
+    );
 
     if let Some(installation) = runtime
         .block_on(database.installation())
@@ -322,11 +341,13 @@ fn main() -> Result<()> {
     let callback_user = Rc::clone(&session_user);
     let callback_roles = Rc::clone(&session_roles);
     window.on_login(move |username, password| {
-        let result =
-            callback_runtime.block_on(callback_database.authenticate(&username, &password));
         let Some(window) = weak_window.upgrade() else {
             return;
         };
+        window.global::<ForgotPasswordUi>().set_completed(false);
+        window.set_approval_completed(false);
+        let result =
+            callback_runtime.block_on(callback_database.authenticate(&username, &password));
 
         match result {
             Ok(user) => {
@@ -6147,6 +6168,9 @@ fn main() -> Result<()> {
     });
 
     let result = window.run();
+    window.global::<SupportUi>().invoke_cancel();
+    window.global::<ForgotPasswordUi>().invoke_cancel();
+    window.global::<RecoveryUi>().invoke_leave();
     drop(clock_timer);
     drop(portal_retry_timer);
     drop(mobile_worker);
@@ -6253,7 +6277,7 @@ async fn quote_bill_addition(
 struct MobileUiState {
     generation: u64,
     actor: Option<String>,
-    desired_port: Option<u16>,
+    desired_endpoint: Option<std::net::SocketAddrV4>,
     pairing_expiry: Option<i64>,
     pending: Vec<MobileCartAddition>,
     // Keep IDs after clearing/posting a cart too: acknowledgement retry must never
@@ -6272,9 +6296,9 @@ struct MobileActor {
 enum MobileAction {
     Configure {
         actor: MobileActor,
-        restart_port: Option<u16>,
+        restart_endpoint: Option<std::net::SocketAddrV4>,
     },
-    Start(u16),
+    Start(std::net::SocketAddrV4),
     Stop,
     Pair(String),
     Refresh,
@@ -6927,7 +6951,7 @@ fn install_mobile(
         window.set_mobile_url("".into());
         window.set_mobile_scope("Capturing active branch and terminal…".into());
         window.set_mobile_status(
-            if state.desired_port.is_some() {
+            if state.desired_endpoint.is_some() {
                 "Restarting…"
             } else {
                 "Stopping…"
@@ -6940,19 +6964,19 @@ fn install_mobile(
             bill: window.get_can_bill(),
             purchase: window.get_can_purchase(),
         };
-        let restart_port = if actor.administer && actor.id.is_some() {
-            state.desired_port
+        let restart_endpoint = if actor.administer && actor.id.is_some() {
+            state.desired_endpoint
         } else {
             None
         };
-        state.desired_port = restart_port;
+        state.desired_endpoint = restart_endpoint;
         send_mobile(
             &window,
             &sender,
             state.generation,
             MobileAction::Configure {
                 actor,
-                restart_port,
+                restart_endpoint,
             },
         );
     });
@@ -6976,16 +7000,13 @@ fn install_mobile(
             .ok()
             .filter(|port| *port > 0)
             .ok_or_else(|| "Port must be a whole number from 1 to 65535.".to_owned())
-            .and_then(|port| {
-                ui_support::normalize_lan_url(&window.get_mobile_address(), port)
-                    .map(|url| (port, url))
-            });
+            .and_then(|port| ui_support::lan_endpoint(&window.get_mobile_address(), port));
         match attempt {
-            Ok((port, url)) => {
+            Ok(endpoint) => {
                 let mut state = callback_state.borrow_mut();
-                state.desired_port = Some(port);
+                state.desired_endpoint = Some(endpoint);
                 clear_mobile_pairing(&window, &mut state);
-                window.set_mobile_url(url.into());
+                window.set_mobile_url(format!("https://{endpoint}").into());
                 window.set_mobile_busy(true);
                 window.set_mobile_error("".into());
                 window.set_mobile_status("Starting…".into());
@@ -6993,7 +7014,7 @@ fn install_mobile(
                     &window,
                     &sender,
                     state.generation,
-                    MobileAction::Start(port),
+                    MobileAction::Start(endpoint),
                 );
             }
             Err(message) => window.set_mobile_error(message.into()),
@@ -7012,7 +7033,7 @@ fn install_mobile(
             return;
         }
         let mut state = callback_state.borrow_mut();
-        state.desired_port = None;
+        state.desired_endpoint = None;
         clear_mobile_pairing(&window, &mut state);
         window.set_mobile_busy(true);
         window.set_mobile_status("Stopping…".into());
@@ -7301,7 +7322,7 @@ fn install_mobile(
                     window.set_mobile_message("".into());
                     window.set_mobile_error(message.into());
                     if !window.get_mobile_running() {
-                        state.desired_port = None;
+                        state.desired_endpoint = None;
                         window.set_mobile_status("Error · stopped".into());
                     }
                 }
@@ -7431,7 +7452,7 @@ impl DesktopBridge {
         Ok(())
     }
 
-    async fn start(&mut self, port: u16) -> Result<(), String> {
+    async fn start(&mut self, endpoint: std::net::SocketAddrV4) -> Result<(), String> {
         if self.bridge.is_some() {
             return Err(
                 "The LAN bridge is already running. Stop it before starting again.".to_owned(),
@@ -7446,7 +7467,8 @@ impl DesktopBridge {
             .as_deref()
             .ok_or_else(|| "Sign in before starting the bridge.".to_owned())?;
         let mut config = BridgeConfig::new(&self.path, actor);
-        config.port = port;
+        config.port = endpoint.port();
+        config.advertised_ip = *endpoint.ip();
         let bridge = start_bridge(config)
             .await
             .map_err(|error| format!("Could not start LAN bridge: {error}"))?;
@@ -7526,21 +7548,21 @@ impl DesktopBridge {
         match action {
             MobileAction::Configure {
                 actor,
-                restart_port,
+                restart_endpoint,
             } => {
                 let stopped = self.stop().await;
                 self.actor = actor;
                 self.capture_scope().await?;
                 stopped?;
-                if let Some(port) = restart_port {
-                    self.start(port).await?;
+                if let Some(endpoint) = restart_endpoint {
+                    self.start(endpoint).await?;
                 } else {
                     self.emit(MobileUpdate::Stopped);
                 }
                 self.poll(true).await?;
             }
-            MobileAction::Start(port) => {
-                self.start(port).await?;
+            MobileAction::Start(endpoint) => {
+                self.start(endpoint).await?;
                 self.poll(true).await?;
             }
             MobileAction::Stop => {
@@ -7564,7 +7586,7 @@ impl DesktopBridge {
                 let payload = ui_support::mobile_pairing_payload(&pairing, &url)?;
                 let (size, modules) = ui_support::mobile_qr_modules(&payload)?;
                 self.emit(MobileUpdate::Pairing {
-                    token: pairing.token,
+                    token: pairing.pairing_code(),
                     expires_at: pairing.expires_at,
                     payload,
                     size,

@@ -11,6 +11,8 @@ dzybills-domain = { path = "../domain" }
 dzybills-storage = { path = "../storage" }
 image = { version = "0.24.9", default-features = false, features = ["jpeg"] }
 rand = "0.8"
+rcgen = { version = "0.13.2", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

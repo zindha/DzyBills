@@ -30,6 +30,10 @@ mod promise_orders;
 mod purchasing;
 #[cfg(test)]
 mod purchasing_bill_tests;
+mod recovery;
+pub mod recovery_crypto;
+#[cfg(test)]
+mod recovery_tests;
 mod remote_settings;
 mod remote_transport;
 mod remote_worker;
@@ -82,6 +86,7 @@ pub use purchasing::{
     PurchaseBillLineRecord, PurchaseBillRecord, PurchaseOrderLineRecord, PurchaseOrderRecord,
     SupplierPaymentRecord, SupplierRecord,
 };
+pub use recovery::{RecoveryEnrollment, support};
 pub use remote_settings::{RemoteSyncConfig, RemoteSyncSettings};
 pub use remote_transport::RemoteTransport;
 pub use remote_worker::{RemoteSyncAction, RemoteSyncReport};
@@ -132,6 +137,12 @@ pub enum StorageError {
     /// The username or password did not match an active account.
     #[error("username or password is incorrect")]
     AuthenticationFailed,
+    /// Generic rejection for invalid, inactive, expired, replayed or throttled recovery.
+    #[error("account recovery could not be verified")]
+    RecoveryRejected,
+    /// Enrollment could not securely generate or protect credentials.
+    #[error("secure account recovery setup is unavailable")]
+    RecoveryUnavailable,
     /// The local clock returned a value that cannot be stored.
     #[error("system clock returned an unsupported timestamp")]
     InvalidTimestamp,
@@ -1001,7 +1012,7 @@ mod tests {
 
     use super::{Database, StorageError};
 
-    fn valid_draft() -> OnboardingDraft {
+    pub(super) fn valid_draft() -> OnboardingDraft {
         OnboardingDraft {
             pharmacy_name: "Dzy Pharmacy".to_owned(),
             proprietor_name: "Kumar".to_owned(),
