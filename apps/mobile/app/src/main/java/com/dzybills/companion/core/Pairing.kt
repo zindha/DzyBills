@@ -2,8 +2,10 @@ package com.dzybills.companion.core
 
 import java.net.URI
 import java.net.URLDecoder
+import java.util.Base64
 
-data class Pairing(val baseUrl: String, val token: String) {
+class Pairing private constructor(val baseUrl: String, val token: String, val pin: String) {
+    val code: String get() = "$token.$pin"
     companion object {
         fun parse(raw: String): Pairing {
             require(raw.length <= 8192) { "Pairing QR is too long." }
@@ -21,21 +23,30 @@ data class Pairing(val baseUrl: String, val token: String) {
                     query[key] = URLDecoder.decode(pair[1], "UTF-8")
                 }
             } catch (_: Exception) { throw IllegalArgumentException("Invalid or duplicate pairing parameters.") }
-            require(query["v"] == "1") { "This pairing QR version is not supported. Use a v1 desktop QR." }
+            require(query["v"] == "2") { "Update the desktop and scan a new HTTPS pairing code." }
             return manual(query["url"] ?: "", query["token"] ?: "")
         }
 
         fun manual(baseUrl: String, token: String): Pairing {
             val clean = token.trim()
             require(clean.isNotBlank() && clean.length <= 4096 && clean.none { it.isISOControl() }) { "Enter a valid one-time pairing token." }
-            return Pairing(validateBaseUrl(baseUrl), clean)
+            val secret = clean.substringBefore('.')
+            val pin = clean.substringAfter('.', "")
+            require(secret.isNotBlank() && validPin(pin)) { "Copy the entire code, including the desktop fingerprint after the dot." }
+            return Pairing(validateBaseUrl(baseUrl), secret, pin)
         }
 
+        fun validPin(pin: String): Boolean = pin.matches(Regex("[A-Za-z0-9_-]{43}")) &&
+            Base64.getUrlEncoder().withoutPadding().encodeToString(Base64.getUrlDecoder().decode(pin)) == pin
+
+        fun sameEndpoint(previous: String, current: String): Boolean =
+            previous == current || (previous.startsWith("http://") && previous.replaceFirst("http://", "https://") == current)
+
         fun validateBaseUrl(raw: String): String {
-            val uri = try { URI(raw.trim()) } catch (_: Exception) { throw IllegalArgumentException("Enter the desktop URL, for example http://192.168.1.12:8787.") }
-            require(uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+            val uri = try { URI(raw.trim()) } catch (_: Exception) { throw IllegalArgumentException("Enter the desktop URL, for example https://192.168.1.12:7345.") }
+            require(uri.scheme?.lowercase() == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
                 uri.path in listOf("", "/") && uri.query == null && uri.fragment == null && (uri.port == -1 || uri.port in 1..65535)) {
-                "Use an HTTP(S) desktop URL with a host and optional port, without a path, query, or password."
+                "Use an HTTPS desktop URL with a host and optional port, without a path, query, or password."
             }
             return URI(uri.scheme.lowercase(), null, uri.host.lowercase(), uri.port, "", null, null).toASCIIString()
         }

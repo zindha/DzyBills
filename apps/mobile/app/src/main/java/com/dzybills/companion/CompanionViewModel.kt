@@ -94,7 +94,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
     init {
         val session = runCatching { store.readSession() }.getOrElse {
             store.forgetCredential()
-            state = state.copy(error = "Saved pairing could not be unlocked. Pair this phone again.")
+            state = state.copy(error = "Update the desktop and scan a new HTTPS pairing code to reconnect.")
             null
         }
         val pages = runCatching { store.readPages() }.getOrElse {
@@ -179,16 +179,16 @@ class CompanionViewModel(application: Application, private val saved: SavedState
     fun reviewPairing(raw: String) {
         try {
             val pairing = Pairing.parse(raw)
-            state = state.copy(baseUrl = pairing.baseUrl, pairingToken = pairing.token, error = null, notice = "Check this desktop URL, then tap Pair with desktop.")
+            state = state.copy(baseUrl = pairing.baseUrl, pairingToken = pairing.code, error = null, notice = "Check this desktop URL, then tap Pair with desktop.")
         } catch (error: IllegalArgumentException) { state = state.copy(error = error.message ?: "This is not a valid DzyBills pairing QR.") }
     }
 
     fun pair() = operation("Pairing with desktop…") {
         val candidate = Pairing.manual(state.baseUrl, state.pairingToken)
         require(state.deviceName.isNotBlank()) { "Enter a device name." }
-        val paired = io { ApiClient(candidate.baseUrl).pair(candidate.token, store.deviceId, state.deviceName.trim()) }
-        val session = Session(candidate.baseUrl, paired.deviceToken, paired.tenantName, paired.branchName, paired.expiresAt)
-        if (store.lastBaseUrl.isNotBlank() && (store.lastBaseUrl != candidate.baseUrl || store.lastTenantName != paired.tenantName || store.lastBranchName != paired.branchName)) {
+        val paired = io { ApiClient(candidate.baseUrl, candidate.pin).pair(candidate.token, store.deviceId, state.deviceName.trim()) }
+        val session = Session(candidate.baseUrl, candidate.pin, paired.deviceToken, paired.tenantName, paired.branchName, paired.expiresAt)
+        if (store.lastBaseUrl.isNotBlank() && (!Pairing.sameEndpoint(store.lastBaseUrl, candidate.baseUrl) || store.lastTenantName != paired.tenantName || store.lastBranchName != paired.branchName)) {
             saveJob?.cancel()
             io { store.clearAllBillData(); store.clearPendingWrites(); store.saveUploads(emptyList()) }
             state = state.copy(pages = emptyList(), uploads = emptyList(), pendingWrites = emptyList(), acceptedBillId = null, lastBill = null, heldBills = emptyList())
@@ -898,7 +898,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
 
     private fun api(): ApiClient {
         val session = state.session ?: throw IllegalArgumentException("Pair this phone with a desktop first.")
-        return ApiClient(session.baseUrl, session.deviceToken)
+        return ApiClient(session.baseUrl, session.pin, session.deviceToken)
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
@@ -922,6 +922,7 @@ class CompanionViewModel(application: Application, private val saved: SavedState
             } catch (error: IOException) {
                 state = state.copy(connected = false, continuous = false,
                     error = when {
+                        error is javax.net.ssl.SSLException -> "Could not verify the desktop. Check the HTTPS address and scan a fresh code directly from the trusted desktop."
                         saleWrite -> "Connection interrupted. The sale may already be on the desktop. Retry the same sale; its client identity prevents a duplicate."
                         write -> "Connection interrupted. The desktop may already have received this. Check the desktop before sending again. Your unsent bill pages stay here."
                         else -> "Could not reach or save data. Check Wi-Fi, the desktop URL/firewall, and free phone storage, then retry."

@@ -12,9 +12,10 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Synchronous boundary: Android callers dispatch to IO; JVM tests use a real local HTTP server. */
-class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
+/** Synchronous boundary: Android callers dispatch to IO. */
+class ApiClient(baseUrl: String, pin: String, private val deviceToken: String? = null) {
     private val base = Pairing.validateBaseUrl(baseUrl).toHttpUrl()
+    private val client = pinnedClient(pin)
 
     fun pair(token: String, deviceId: String, deviceName: String): PairedDevice {
         val json = JSONObject(call("POST", url("pair"), Requests.pair(token, deviceId, deviceName), authenticate = false))
@@ -128,7 +129,7 @@ class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
                 header("Authorization", "Bearer $deviceToken")
             }
         }.build()
-        CLIENT.newCall(request).execute().use { response ->
+        client.newCall(request).execute().use { response ->
             val source = response.body?.source() ?: throw IOException("Empty desktop response")
             source.request(2L * 1024 * 1024 + 1)
             if (source.buffer.size > 2L * 1024 * 1024) throw IOException("Desktop response is too large")
@@ -159,5 +160,17 @@ class ApiClient(baseUrl: String, private val deviceToken: String? = null) {
         private val CLIENT = OkHttpClient.Builder().connectTimeout(7, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+
+        private var cached: Pair<String, OkHttpClient>? = null
+
+        @Synchronized private fun pinnedClient(pin: String): OkHttpClient {
+            cached?.takeIf { it.first == pin }?.let { return it.second }
+            val trust = DesktopTrust(pin)
+            val context = javax.net.ssl.SSLContext.getInstance("TLS")
+            context.init(null, arrayOf(trust), null)
+            // OkHttp still verifies the URL hostname/IP against the certificate SAN.
+            return CLIENT.newBuilder().sslSocketFactory(context.socketFactory, trust).build()
+                .also { cached = pin to it }
+        }
     }
 }

@@ -2,6 +2,11 @@ package com.dzybills.companion.core
 
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import java.security.MessageDigest
+import java.util.Base64
+import javax.net.ssl.SSLException
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -11,12 +16,32 @@ import org.junit.Test
 class ApiClientTest {
     private lateinit var server: MockWebServer
     private lateinit var api: ApiClient
+    private lateinit var pin: String
     @Before fun start() {
         server = MockWebServer()
-        server.start()
-        api = ApiClient(server.url("/").toString().trimEnd('/'), "device-secret")
+        val identity = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        pin = Base64.getUrlEncoder().withoutPadding().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(identity.certificate.publicKey.encoded))
+        val certificates = HandshakeCertificates.Builder().heldCertificate(identity).build()
+        server.useHttps(certificates.sslSocketFactory(), false)
+        server.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
+        api = ApiClient("https://127.0.0.1:${server.port}", pin, "device-secret")
     }
     @After fun stop() { server.shutdown() }
+
+    @Test fun wrongKeyCannotReceivePairingSecret() {
+        server.enqueue(MockResponse().setBody("{}"))
+        val wrong = ApiClient("https://127.0.0.1:${server.port}", "A".repeat(43))
+        assertThrows(SSLException::class.java) { wrong.pair("once", "id", "Phone") }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun correctPinStillRequiresMatchingAddress() {
+        server.enqueue(MockResponse().setBody("{}"))
+        val wrong = ApiClient("https://localhost:${server.port}", pin, "device-secret")
+        assertThrows(SSLException::class.java) { wrong.health() }
+        assertEquals(0, server.requestCount)
+    }
 
     @Test fun pairingHasNoBearerAndReadsIdentity() {
         server.enqueue(MockResponse().setBody("""{"device_token":"new-token","tenant_name":"Dzy Pharmacy","branch_name":"Main","expires_at":"2027-01-01T00:00:00Z"}"""))

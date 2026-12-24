@@ -40,13 +40,13 @@ apps/desktop        Rust + Slint desktop application
 apps/mobile         Android Kotlin/Compose companion
 crates/domain       Pure business rules, pricing, GST, printing, labels, sync types
 crates/storage      SQLite schema, SQLx migrations, transactions and repositories
-crates/bridge       Authenticated LAN HTTP bridge for the phone companion
+crates/bridge       Authenticated LAN HTTPS bridge for the phone companion
 crates/cloud        Reference cloud sync service and materialization
 ```
 
 - **Desktop:** one native Rust/Slint process. No Electron, Chromium or web view.
 - **Database:** embedded SQLite with versioned migrations; all counter operations are branch-scoped and transactional.
-- **Mobile bridge:** plain HTTP on a trusted LAN, bearer device tokens, idempotent sale/return posting and explicit device revocation.
+- **Mobile bridge:** HTTPS on a trusted LAN, QR-pinned desktop public key, bearer device tokens, idempotent sale/return posting and explicit device revocation.
 - **Cloud:** a testable SQLite reference service today; PostgreSQL DDL exists, but the PostgreSQL runtime is not implemented.
 
 ## Getting started
@@ -112,6 +112,7 @@ The Step 3b native desktop pass — Masters, Audit, Sync and Mobile — has its 
 | Wholesale mode | [wholesale.md](docs/wholesale.md) |
 | Print, ESC/POS and labels | [print-customization.md](docs/print-customization.md) |
 | Backup and restore | [backup-restore.md](docs/backup-restore.md) |
+| Forgot password, authenticator setup and offline support | [offline-account-recovery.md](docs/offline-account-recovery.md) |
 | Phone companion | [mobile-companion.md](docs/mobile-companion.md) |
 | Mobile bridge | [mobile-bridge.md](docs/mobile-bridge.md) |
 | Cloud sync reference | [remote-sync.md](docs/remote-sync.md) |
@@ -137,13 +138,13 @@ The ten planned parity sets have working implementations, with the boundaries be
 
 - Physical ESC/POS, TSPL and ZPL printer validation.
 - Direct NIC/IRP authentication, encryption, CMS signing and portal acceptance.
-- Bluetooth printing and a TLS terminator for the phone bridge.
+- Bluetooth printing.
 - PostgreSQL runtime/materialization; the reference cloud remains SQLite-only.
 - Broader multi-terminal bootstrap and conflict-resolution operations.
 
 ### Security notes
 
-- The phone bridge is **plain LAN HTTP**. Use only a trusted, isolated pharmacy network and do not expose the port to the internet.
+- The phone bridge requires **HTTPS**. Upgrade both apps and scan a fresh desktop QR to reconnect. Protect `%LOCALAPPDATA%\DzyBills\mobile\bridge-key.pk8` and keep the port on a trusted, isolated pharmacy LAN. See [bridge setup](docs/mobile-bridge.md).
 - The local desktop SQLite database is not full-disk encrypted; use OS disk encryption and protect the Windows account.
 - Encrypted backups use AES-256-GCM. The local key is DPAPI-protected, but disaster recovery requires exporting the recovery key and storing it separately from backups.
 - Reference cloud device secrets are stored in plaintext in the local settings database; this is a documented reference-mode limitation, not a production credential vault.

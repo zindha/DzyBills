@@ -9,6 +9,7 @@ license.workspace = true
 argon2 = { version = "0.5", features = ["std"] }
 base64 = "0.22"
 dzybills-domain = { path = "../domain" }
+ed25519-dalek = "2"
 flate2 = "1.1.11"
 rand = "0.8"
 reqwest = { version = "0.13", default-features = false, features = ["json", "blocking", "rustls"] }
@@ -17,6 +18,7 @@ serde_json = "1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "macros", "migrate"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+totp-rs = { version = "5.7.2", features = ["otpauth"] }
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]

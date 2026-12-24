@@ -5,6 +5,7 @@ members = [
     "crates/cloud",
     "crates/bridge",
     "apps/desktop",
+    "tools/recovery-support",
 ]
 resolver = "3"
 

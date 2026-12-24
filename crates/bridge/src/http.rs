@@ -11,6 +11,7 @@ use tokio::{
 };
 
 use crate::{BridgeError, MAX_BODY_BYTES, State, routes};
+use tokio_rustls::{TlsAcceptor, server::TlsStream};
 
 const MAX_HEADER: usize = 16 * 1024;
 const SMALL_BODY: usize = 16 * 1024;
@@ -24,6 +25,7 @@ pub(crate) struct Request {
 
 pub(crate) async fn serve(
     listener: TcpListener,
+    tls: TlsAcceptor,
     state: Arc<State>,
     mut stop: oneshot::Receiver<()>,
 ) -> Result<(), BridgeError> {
@@ -35,7 +37,15 @@ pub(crate) async fn serve(
                 match accepted {
                     Ok((stream,peer)) => {
                         let state=Arc::clone(&state);
-                        tasks.spawn(async move { if handle(stream,peer.ip(),&state).await.is_err() { eprintln!("mobile bridge connection closed before response completed"); } });
+                        if !is_lan_peer(peer.ip()) { continue; }
+                        let tls = tls.clone();
+                        tasks.spawn(async move {
+                            if let Ok(Ok(stream)) = timeout(Duration::from_secs(5), tls.accept(stream)).await {
+                                if handle(stream, peer.ip(), &state).await.is_err() {
+                                    eprintln!("mobile bridge connection closed before response completed");
+                                }
+                            }
+                        });
                     }
                     Err(e)=>break Err(e.into()),
                 }
@@ -53,14 +63,14 @@ pub(crate) async fn serve(
     result
 }
 
-async fn handle(mut stream: TcpStream, peer: IpAddr, state: &State) -> Result<(), BridgeError> {
-    let request = if is_lan_peer(peer) {
-        timeout(Duration::from_secs(15), read_request(&mut stream))
-            .await
-            .unwrap_or(Err(BridgeError::BadRequest))
-    } else {
-        Err(BridgeError::Unauthorized)
-    };
+async fn handle(
+    mut stream: TlsStream<TcpStream>,
+    peer: IpAddr,
+    state: &State,
+) -> Result<(), BridgeError> {
+    let request = timeout(Duration::from_secs(15), read_request(&mut stream))
+        .await
+        .unwrap_or(Err(BridgeError::BadRequest));
     let result = match request {
         Ok(request) => routes::route(state, peer, &request).await,
         Err(e) => Err(e),
@@ -100,7 +110,7 @@ fn is_lan_peer(peer: IpAddr) -> bool {
     }
 }
 
-async fn read_request(stream: &mut TcpStream) -> Result<Request, BridgeError> {
+async fn read_request(stream: &mut TlsStream<TcpStream>) -> Result<Request, BridgeError> {
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     let end = loop {

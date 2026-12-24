@@ -14,12 +14,13 @@ use dzybills_bridge::{BridgeConfig, start_bridge};
 
 let mut config = BridgeConfig::new(existing_desktop_db_path, signed_in_user_id);
 config.port = 7345; // 0 selects an ephemeral port for loopback tests
+config.advertised_ip = "192.168.1.5".parse()?; // defaults to loopback
 // Optional override of %LOCALAPPDATA%\DzyBills\mobile:
 // config.data_root = Some(custom_mobile_data_root);
 let bridge = start_bridge(config).await?;
 let pairing = bridge.create_pairing_token().await?;
-let payload = pairing.qr_payload("http://192.168.1.5:7345")?;
-// Render payload as a QR; also show the URL, one-time token and expiry locally.
+let payload = pairing.qr_payload("https://192.168.1.5:7345")?;
+// Render payload as a QR; show the URL, pairing.pairing_code() and expiry locally.
 let devices = bridge.devices().await?;
 // bridge.revoke_device(&devices[0].id).await?;
 bridge.shutdown().await?;
@@ -37,10 +38,10 @@ bridge.shutdown().await?;
 - `scope() -> &BridgeScope`: `tenant_id`, `branch_id`, `terminal_id`.
 - `create_pairing_token().await -> Result<PairingToken, BridgeError>`:
   `token: String`, `expires_at: i64` (Unix seconds); `qr_payload(base_url)` returns
-  the exact lower-case `dzybills://pair?v=1&url=...&token=...` payload, including
+  the exact lower-case `dzybills://pair?v=2&url=...&token=...` payload, including
   URL encoding. The Android contract uses this scheme spelling. Debug formatting
-  redacts the secret. The helper accepts only a plain HTTP base URL without path,
-  query, fragment, or credentials; this listener does not provide TLS.
+  redacts the secret. Use the HTTPS base URL matching `advertised_ip` and the
+  listener port, without path, query, fragment, or credentials.
 - `devices().await -> Result<Vec<MobileDevice>, BridgeError>`: at most 1000
   scoped device rows, with `id`, `name`, `tenant_id`, `branch_id`, `terminal_id`,
   `created_at`, nullable `last_seen_at`, nullable `revoked_at`, and `expires_at`.
@@ -80,12 +81,20 @@ forwarding, UPnP exposure, or a public reverse proxy. Revoke unknown phones and 
 the bridge when not needed. A normal Windows firewall allow rule is an operator
 setup action; the crate never changes firewall configuration itself.
 
-HTTP v1 is **unencrypted**: pairing secrets, bearer credentials, images, OCR and
-business responses can be read or modified by someone with LAN traffic access.
-Private-address classification does not prove that the peer is on the trusted
-pharmacy LAN. Firewall/network isolation is required. There is no built-in TLS,
-certificate validation, cloud relay, or Internet-safe deployment mode. Android
-accepting HTTPS URLs does not make this listener HTTPS.
+The bridge accepts HTTPS only. TLS handshakes share the eight connection slots
+and have a five-second timeout. Update both apps and scan a fresh QR directly
+from the trusted desktop. The v2 code combines the one-time token, a dot and the
+unpadded base64url SHA-256 digest of the desktop public key (DER SPKI). Android
+checks the key, certificate dates and advertised IP before sending the token.
+API routes remain `/v1`. There is no plaintext fallback.
+
+The desktop generates a self-signed certificate for the selected address on
+startup. Its private key lives in `bridge-key.pk8` under the mobile data root,
+outside the bills directory. The key relies on the Windows user profile's file
+permissions; protect it from other users and never share it with a phone. A
+damaged key stops startup. Restore it from a protected copy, or deliberately
+replace the identity with the bridge stopped and re-pair every phone. If the
+address changes, sync pending work first and re-pair at the new address.
 
 ## Pairing and credentials
 
@@ -363,10 +372,10 @@ The whole screen scrolls at the minimum 1180 × 820 window size.
   stock and purchase endpoints still enforce their stronger permissions.
 - The default port is **7345**. A dedicated desktop worker detects a private LAN
   IPv4 address using a UDP route lookup without sending a datagram. Verify or
-  correct it before starting; either a private IPv4 address or an HTTP base URL
+  correct it before starting; either a private IPv4 address or an HTTPS base URL
   with the matching listener port is accepted. Public, loopback, link-local,
-  credentialed, HTTPS and path/query/fragment URLs are rejected. Stop the bridge
-  to change its address/port. The screen displays the advertised HTTP URL, actual
+  credentialed, HTTP and path/query/fragment URLs are rejected. Stop the bridge
+  to change its address/port. The screen displays the advertised HTTPS URL, actual
   port, pinned tenant/branch/terminal and starting/running/stopping/error state.
 - Start, stop, pairing, revocation, device refresh and all mobile queue database
   work run on one dedicated worker using the application's Tokio runtime. The
@@ -378,7 +387,7 @@ The whole screen scrolls at the minimum 1180 × 820 window size.
   joins this worker after explicit bridge shutdown.
 - **Create pairing code** uses `BridgeHandle::create_pairing_token` and the bridge's
   exact `qr_payload` implementation. Dark modules render as native rectangles
-  with a four-module quiet zone. The URL, selectable one-time token and exact
+  with a four-module quiet zone. The URL, selectable one-time code and exact
   selectable payload remain available for manual pairing. A local countdown hides
   the QR at expiry and tells the operator to generate a new code. The screen
   cannot determine whether an unexpired code has already been consumed; use a new
@@ -419,9 +428,9 @@ leave a pending scan, and the cart itself is not durable. Check the current bill
 and any completed invoice after a crash; this is not crash-safe exactly-once
 processing. No storage, bridge or cloud semantics were changed for this screen.
 
-The persistent warning requires unencrypted HTTP to stay on the trusted Private
+The persistent warning requires the HTTPS listener to stay on the trusted Private
 LAN with a LocalSubnet firewall restriction. The desktop does not create firewall
-rules, prove LAN reachability or make HTTP safe for public networks.
+rules or prove LAN reachability.
 
 ### Desktop evidence review and approved posting (Phase 2)
 
@@ -511,5 +520,5 @@ search/scan, sale queue acknowledgement, real stock receipts/overflow, HTTP fram
 bill image/OCR limits, conservative parsing, status ownership and path safety.
 The OCR fixture includes one fully labelled product, one uncertain line and one
 composition-only suggestion. Real Windows firewall behavior, phone camera/ML Kit,
-physical LAN connectivity, TLS and the separate desktop review screen are outside
+physical LAN connectivity and the separate desktop review screen are outside
 these loopback tests.

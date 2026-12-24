@@ -69,7 +69,7 @@ class PendingWriteWorker(context: Context, params: WorkerParameters) :
         val pending = runCatching { store.readPendingWrites() }.getOrElse { return@withContext Result.retry() }
         if (pending.isEmpty()) return@withContext Result.success()
 
-        val api = ApiClient(session.baseUrl, session.deviceToken)
+        val api = ApiClient(session.baseUrl, session.pin, session.deviceToken)
         var retry = false
         for (write in pending) {
             try {

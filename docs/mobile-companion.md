@@ -6,13 +6,15 @@ The default APK targets ARM phones (`armeabi-v7a` and `arm64-v8a`), compresses O
 
 ## API contract (v1)
 
-Base URL: `http://<desktop-lan-ip>:<port>`. The desktop listener is plain HTTP only and rejects HTTPS URLs, paths, queries, fragments and credentials. Amounts are integer paise. Quantities are positive integers. Expiry is `YYYY-MM-DD`. Barcode strings retain leading zeros.
+Base URL: `https://<desktop-lan-ip>:<port>`. Pairing requires HTTPS without paths, queries, fragments or credentials. Amounts are integer paise. Quantities are positive integers. Expiry is `YYYY-MM-DD`. Barcode strings retain leading zeros.
 
 Pairing QR payload:
 
 ```text
-dzybills://pair?v=1&url=<urlencoded base>&token=<one-time-token>
+dzybills://pair?v=2&url=<urlencoded base>&token=<one-time-token>.<desktop-key-pin>
 ```
+
+Upgrade both apps, then scan a new QR directly from the trusted desktop. For manual pairing copy the full code including the dot and fingerprint. Android checks the desktop's SHA-256 public key fingerprint, certificate validity and address before sending the one-time token. It stores the pin and bearer token together under Android Keystore protection. Background sync uses the same checks. Old HTTP sessions require re-pairing. Keep the same address, port, pharmacy and branch when upgrading to preserve drafts and pending transactions. Sync before changing destinations; avoid unpairing or clearing app data during the upgrade.
 
 ```text
 POST /v1/pair
@@ -154,7 +156,7 @@ available when no master is selected.
 
 The phone generates a random device ID; the device name is editable. The bearer token is encrypted using an AES-GCM key held by Android Keystore, with ciphertext in private app preferences. App backup is disabled. Tokens and bill contents are never logged by the app. Unpairing erases the local credential and local bill pages; an administrator can revoke the paired device from desktop Mobile. A 401 retains bill work for pairing to the same desktop again. Pairing a different base URL, tenant or branch clears bill drafts/upload history and any pending offline sale/return queue to prevent sending previous pharmacy work to a new destination.
 
-The listener is unencrypted, plain LAN HTTP. Phone-side sales and returns can be
+Phone-side sales and returns can be
 queued in private app storage when the desktop is unreachable or returns a
 server-side failure. The queue is capped at 50 writes, keeps the original
 `client_sale_id`/`client_return_id`, and is retried with **Sync pending
@@ -164,7 +166,7 @@ reachable, when Android reports a newly available network, and through a
 WorkManager periodic worker with a connected-network constraint (15-minute
 minimum) even while the app is closed. The worker uses the same queue and client
 identities; transport failures retry and permanent rejections stay for manual
-review. There is no Bluetooth printer path or built-in TLS terminator. Use only a trusted isolated pharmacy LAN and verify the URL against the desktop; firewall/network isolation is an operator responsibility. The app may accept an HTTPS URL for a different deployment, but this listener rejects HTTPS. No built-in TLS, certificate validation, external TLS terminator, or Internet-safe deployment is implemented or tested. The app does not disable certificate validation. It contains no cloud upload, analytics, or OCR service; images and text are sent only to the paired desktop. Google Play services may download the camera scanner/barcode module; that is separate from bill processing.
+review. Use a trusted isolated pharmacy LAN and verify the URL against the desktop. Keep the bridge off the public Internet. Images and text go only to the paired desktop. Google Play services may download the camera scanner/barcode module separately.
 
 ## Stock audit
 

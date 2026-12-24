@@ -14,12 +14,12 @@ INSERT INTO tenants VALUES('tenant','Test pharmacy','Owner',0,0);
 INSERT INTO branches(id,tenant_id,name,code,address,state,invoice_prefix,created_at,updated_at) VALUES('branch','tenant','Main','MAIN','Chennai','Tamil Nadu','B1',0,0);
 INSERT INTO terminals VALUES('terminal','branch','Counter','POS1',0,0);
 INSERT INTO app_settings VALUES('active_branch','branch');
-INSERT INTO users VALUES('owner','tenant','branch','owner','Owner','unused',1,0,0);
+INSERT INTO users(id,tenant_id,branch_id,username,display_name,password_hash,is_active,created_at,updated_at) VALUES('owner','tenant','branch','owner','Owner','unused',1,0,0);
 INSERT INTO roles VALUES('owner-role','tenant','OWNER','Owner',0);
 INSERT INTO roles VALUES('auditor-role','tenant','AUDITOR','Auditor',0);
 INSERT INTO roles VALUES('pharmacist-role','tenant','PHARMACIST','Pharmacist',0);
 INSERT INTO roles VALUES('cashier-role','tenant','CASHIER','Cashier',0);
-INSERT INTO users VALUES('cashier','tenant','branch','cashier','Cashier','unused',1,0,0);
+INSERT INTO users(id,tenant_id,branch_id,username,display_name,password_hash,is_active,created_at,updated_at) VALUES('cashier','tenant','branch','cashier','Cashier','unused',1,0,0);
 INSERT INTO user_roles VALUES('owner','owner-role',0);
 INSERT INTO user_roles VALUES('cashier','cashier-role',0);
 INSERT INTO medicines(id,tenant_id,branch_id,name,generic_name,manufacturer,dosage_form,schedule,hsn_code,gst_rate,units_per_strip,strips_per_box,reorder_level_units,created_at,updated_at) VALUES('medicine','tenant','branch','Dolo 650','Paracetamol (650mg)','Micro Labs','Tablet','general','3004',12,10,1,10,0,0);
@@ -67,12 +67,30 @@ impl Fixture {
         self.raw(&format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len())).await
     }
     async fn raw(&self, request: &str) -> (u16, Value) {
-        let mut stream = TcpStream::connect((
+        let stream = TcpStream::connect((
             std::net::Ipv4Addr::LOCALHOST,
             self.handle.local_addr().port(),
         ))
         .await
         .unwrap();
+        use tokio_rustls::{
+            TlsConnector,
+            rustls::{ClientConfig, RootCertStore, crypto::ring},
+        };
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(self.handle.certificate_der().to_vec().into())
+            .unwrap();
+        let client =
+            ClientConfig::builder_with_provider(std::sync::Arc::new(ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+        let mut stream = TlsConnector::from(std::sync::Arc::new(client))
+            .connect("127.0.0.1".try_into().unwrap(), stream)
+            .await
+            .unwrap();
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut response = Vec::new();
         timeout(Duration::from_secs(10), stream.read_to_end(&mut response))
@@ -210,17 +228,42 @@ async fn health_is_public_and_all_operational_routes_require_bearer() {
 }
 
 #[tokio::test]
+async fn plaintext_cannot_reach_the_health_route() {
+    let f = Fixture::new().await;
+    let mut stream =
+        TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, f.handle.local_addr().port()))
+            .await
+            .unwrap();
+    stream
+        .write_all(b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    let mut response = [0; 256];
+    let result = timeout(Duration::from_secs(6), stream.read(&mut response))
+        .await
+        .unwrap();
+    assert!(!response.starts_with(b"HTTP/"));
+    assert!(result.is_err() || result.unwrap() == 0 || response[0] == 21);
+}
+
+#[tokio::test]
 async fn pairing_is_single_use_hashed_at_rest_and_qr_is_android_compatible() {
     let f = Fixture::new().await;
     let pairing = f.handle.create_pairing_token().await.unwrap();
-    let qr = pairing.qr_payload("http://192.168.1.5:7345").unwrap();
-    assert!(qr.starts_with("dzybills://pair?v=1&url=http%3A%2F%2F192.168.1.5%3A7345&token="));
+    assert!(pairing.qr_payload("http://192.168.1.5:7345").is_err());
+    let qr = pairing.qr_payload("https://192.168.1.5:7345").unwrap();
+    assert!(qr.starts_with("dzybills://pair?v=2&url=https%3A%2F%2F192.168.1.5%3A7345&token="));
+    assert_eq!(qr.rsplit_once('.').unwrap().1.len(), 43);
     assert!(
         pairing
-            .qr_payload("http://user:secret@192.168.1.5:7345")
+            .qr_payload("https://user:secret@192.168.1.5:7345")
             .is_err()
     );
-    assert!(pairing.qr_payload("http://192.168.1.5:7345/extra").is_err());
+    assert!(
+        pairing
+            .qr_payload("https://192.168.1.5:7345/extra")
+            .is_err()
+    );
     assert!(!format!("{pairing:?}").contains(&pairing.token));
     let payload =
         json!({"token":pairing.token,"device_id":"android-1","device_name":"Counter phone"});

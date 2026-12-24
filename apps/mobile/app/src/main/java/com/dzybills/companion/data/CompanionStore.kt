@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
 import com.dzybills.companion.core.OcrBlock
+import com.dzybills.companion.core.Pairing
 import com.dzybills.companion.core.UploadReceipt
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class Session(
     val baseUrl: String,
+    val pin: String,
     val deviceToken: String,
     val tenantName: String,
     val branchName: String,
@@ -90,14 +92,15 @@ class CompanionStore(context: Context) {
 
     fun readSession(): Session? {
         val encrypted = prefs.getString("token", null) ?: return null
+        val saved = Pairing.manual(lastBaseUrl, decrypt(encrypted))
         return Session(
-            lastBaseUrl, decrypt(encrypted), prefs.getString("tenant", "") ?: "",
+            saved.baseUrl, saved.pin, saved.token, prefs.getString("tenant", "") ?: "",
             prefs.getString("branch", "") ?: "", prefs.getString("expires_at", null),
         )
     }
 
     fun saveSession(session: Session) {
-        val encrypted = encrypt(session.deviceToken)
+        val encrypted = encrypt("${session.deviceToken}.${session.pin}")
         check(prefs.edit().putString("base_url", session.baseUrl).putString("token", encrypted)
             .putString("tenant", session.tenantName).putString("branch", session.branchName)
             .putString("expires_at", session.expiresAt).commit()) { "Could not save pairing on this phone." }

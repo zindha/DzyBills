@@ -1,3 +1,8 @@
+import { AccountSecurity, RecoveryUi } from "account_security.slint";
+import { ForgotPassword, ForgotPasswordUi } from "forgot-password.slint";
+import { SupportRecovery, SupportUi } from "support-recovery.slint";
+export { ForgotPasswordUi, SupportUi }
+export { RecoveryUi }
 import { ScrollView, VerticalBox, HorizontalBox, Palette, CheckBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 import { ClinicalPalette, Type, Space, I18n, ActionButton, DataRow, Rule, StatusBadge, Entry, Choice, GridCell, GridRow, GridHeader, SummaryRow, Card, KeyChip, NavButton, PaymentSegment } from "theme.slint";
 
@@ -489,7 +494,7 @@ component PrintPreview inherits Card {
 
 component PrintSettingsPage inherits VerticalBox {
     padding: 0px; spacing: 12px; alignment: start;
-    HorizontalBox { padding: 0px;
+    HorizontalBox { padding: 0px; spacing: Space.md;
         VerticalBox { padding: 0px; spacing: 4px; horizontal-stretch: 1;
             Text { text: "Print settings"; color: ClinicalPalette.ink; font-size: Type.page; font-weight: 600; }
             Text { text: PrintUi.editable ? "Customize local customer receipts." : "Read only · an administrator can save changes."; color: ClinicalPalette.muted; font-size: Type.body; }
@@ -1335,7 +1340,7 @@ component Gstr2Panel inherits Card {
         ReportCardHeader { title: "GSTR-2B / 2A purchase reconciliation"; meta: "Portal statement vs purchase bills"; }
         VerticalBox { padding: 12px; spacing: 8px; alignment: start;
             Text { text: "Choose the portal GSTR-2B or GSTR-2A JSON. Blank path uses LOCALAPPDATA\\DzyBills\\import\\gstr2b.json. Matching uses supplier GSTIN and invoice number across all posted bills; the selected month limits missing-in-portal checks. Imports are archived per month; Load archived re-runs reconciliation from the newest snapshot."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-            HorizontalBox { spacing: 8px;
+            HorizontalBox { spacing: Space.md; padding: 0px;
                 Entry { horizontal-stretch: 1; text <=> file; placeholder-text: "Portal JSON path (blank = default)"; }
                 ActionButton { text: "Import + reconcile"; clicked => { root.import-file(from, to, file); } }
                 ActionButton { text: "Load archived"; clicked => { root.load-archived(from, to); } }
@@ -1374,7 +1379,6 @@ component Gstr2Panel inherits Card {
                 Text { width: 150px; text: row.note; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; overflow: elide; }
                 if row.reverse: ActionButton {
                     width: 104px;
-                    height: 26px;
                     text: "Add reversal";
                     clicked => { root.request-reversal(from, to, row.gstin, row.invoice, row.cgst, row.sgst, row.igst); }
                 }
@@ -1397,10 +1401,10 @@ component ItcReversalPanel inherits Card {
         ReportCardHeader { title: "ITC reversal register (GSTR-3B 4B)"; meta: "Manual reversals + 2B rule-based blocked credit"; }
         VerticalBox { padding: 12px; spacing: 8px; alignment: start;
             Text { text: "Reversals under rules 37/42/43, ineligible credit or other for the selected month. The 2B table's Add reversal button saves a linked entry using the portal tax split; use the form to enter or adjust any entry manually."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-            HorizontalBox { spacing: 6px;
+            HorizontalBox { spacing: Space.md; padding: 0px;
                 itc-doc := Entry { width: 150px; placeholder-text: "Document / invoice"; }
                 itc-reason := Choice { width: 132px; model: ["Rule 37", "Rule 42", "Rule 43", "Ineligible credit", "Other"]; }
-                itc-note := Entry { width: 150px; placeholder-text: "Note"; }
+                itc-note := Entry { horizontal-stretch: 1; placeholder-text: "Note"; }
                 itc-cgst := Entry { width: 72px; placeholder-text: "CGST"; }
                 itc-sgst := Entry { width: 72px; placeholder-text: "SGST"; }
                 itc-igst := Entry { width: 72px; placeholder-text: "IGST"; }
@@ -1434,7 +1438,7 @@ component ItcReversalPanel inherits Card {
                 Text { width: 84px; text: row.cgst; color: ClinicalPalette.ink; font-size: Type.caption; font-family: Type.numeric; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                 Text { width: 84px; text: row.sgst; color: ClinicalPalette.ink; font-size: Type.caption; font-family: Type.numeric; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                 Text { width: 84px; text: row.igst; color: ClinicalPalette.ink; font-size: Type.caption; font-family: Type.numeric; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
-                ActionButton { width: 90px; height: 26px; text: "Delete"; clicked => { root.remove(from, to, row.id); } }
+                ActionButton { width: 90px; text: "Delete"; clicked => { root.remove(from, to, row.id); } }
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
         }
@@ -1475,7 +1479,7 @@ component IrpPortalPanel inherits Rectangle {
             Entry { width: 220px; text <=> token; placeholder-text: "Bearer token"; }
             ActionButton { text: "Save IRP config"; clicked => { root.save(endpoint, token); } }
         }
-        HorizontalBox { spacing: 8px;
+        HorizontalBox { spacing: Space.md; padding: 0px;
             ActionButton { text: "Submit e-invoice to IRP"; clicked => { root.submit(invoice-number); } }
             ActionButton { text: "Save signed QR"; clicked => { root.export-qr(invoice-number); } }
             Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; vertical-alignment: center; }
@@ -1510,7 +1514,7 @@ component EwayPortalPanel inherits Rectangle {
             ActionButton { text: "Submit e-way to portal"; clicked => { root.submit(invoice-number); } }
             Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; vertical-alignment: center; }
         }
-        HorizontalBox { spacing: 8px;
+        HorizontalBox { spacing: Space.md; padding: 0px;
             Entry { width: 88px; text <=> cancel-reason; placeholder-text: "Reason 1-4"; }
             Entry { width: 260px; text <=> cancel-remark; placeholder-text: "Cancel remark"; }
             ActionButton { text: "Cancel e-way"; clicked => { root.cancel(invoice-number, cancel-reason, cancel-remark); } }
@@ -1542,7 +1546,7 @@ component EwayPanel inherits Rectangle {
     VerticalBox { padding: 0px; spacing: 8px; alignment: start;
         Text { text: "E-way bill · Part B"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
         Text { text: "Enter the invoice number, then optionally transporter, vehicle and distance. Saved Part B values reload with the invoice number. Blank transport emits a marked draft."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-        HorizontalBox { spacing: 8px;
+        HorizontalBox { spacing: Space.md; padding: 0px;
             Entry { width: 240px; text <=> invoice-number; placeholder-text: "Invoice number"; accepted => { root.load(invoice-number); } }
             ActionButton { text: "Load saved Part B"; clicked => { root.load(invoice-number); } }
             ActionButton { text: "Generate e-way JSON"; clicked => { root.generate(invoice-number); } }
@@ -1579,7 +1583,7 @@ component PortalRetryPanel inherits Card {
         ReportCardHeader { title: "Portal retry queue"; meta: "E-way and IRP failed submissions"; }
         VerticalBox { padding: 12px; spacing: 8px; alignment: start;
             Text { text: "Failed e-way and e-invoice submissions or actions wait here and retry automatically every 5 minutes with backoff (1 min, 5 min, 15 min, 1 h, then 6 h). After 8 failed attempts an entry is abandoned until Retry all now is used."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-            HorizontalBox { spacing: 8px;
+            HorizontalBox { spacing: Space.md; padding: 0px;
                 ActionButton { text: "Refresh queue"; clicked => { root.refresh(); } }
                 ActionButton { text: "Retry all now"; clicked => { root.retry-all(); } }
                 Text { text: status; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; vertical-alignment: center; }
@@ -1778,8 +1782,8 @@ component BillItemsCard inherits Card {
         if root.held-bills.length > 0: VerticalBox {
             spacing: 6px;
             Text { text: I18n.tr("Held bills", "நிறுத்திய ரசீதுகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
-            for held in root.held-bills: HorizontalBox {
-                spacing: 6px;
+            for held in root.held-bills: HorizontalBox { padding: 0px;
+                spacing: Space.md;
                 VerticalBox {
                     horizontal-stretch: 1;
                     Text { text: held.name; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; overflow: elide; }
@@ -1792,8 +1796,8 @@ component BillItemsCard inherits Card {
         VerticalBox {
             spacing: 6px;
             Text { text: I18n.tr("Promise orders", "வாக்குறுதி ஆணைகள்"); color: ClinicalPalette.ink; font-size: Type.heading; font-weight: 600; }
-            for promise in root.promises: HorizontalBox {
-                spacing: 6px;
+            for promise in root.promises: HorizontalBox { padding: 0px;
+                spacing: Space.md;
                 VerticalBox {
                     horizontal-stretch: 1;
                     Text { text: promise.name; color: ClinicalPalette.ink; font-size: Type.caption; font-weight: 600; overflow: elide; }
@@ -1802,8 +1806,8 @@ component BillItemsCard inherits Card {
                 ActionButton { text: I18n.tr("Fulfil", "நிறைவேற்று"); clicked => { root.fulfil-promise(promise.id); } }
                 ActionButton { text: I18n.tr("Cancel", "ரத்து"); clicked => { root.cancel-promise(promise.id); } }
             }
-            HorizontalBox {
-                spacing: 6px;
+            HorizontalBox { padding: 0px;
+                spacing: Space.md;
                 Entry { text <=> root.promise-name; placeholder-text: "Medicine name or scan barcode"; horizontal-stretch: 1; }
                 Entry { text <=> root.promise-qty; placeholder-text: "Qty"; width: 52px; }
                 ActionButton { text: I18n.tr("Record promise", "வாக்குறுதி பதி"); clicked => { root.record-promise(); } }
@@ -1905,7 +1909,7 @@ component BillPaymentCard inherits Card {
                 current-index <=> root.billing-customer-index;
                 selected(value) => { root.billing-customer-selected(value); }
             }
-            if root.loyalty-balance != "—": HorizontalBox { spacing: 6px;
+            if root.loyalty-balance != "—": HorizontalBox { spacing: Space.md; padding: 0px;
                 Text { text: "Points " + root.loyalty-balance; color: ClinicalPalette.accent; font-size: Type.caption; vertical-alignment: center; horizontal-stretch: 1; }
                 redeem := Entry { width: 52px; text <=> root.loyalty-redeem; placeholder-text: "0"; accepted => { root.apply-loyalty-points(self.text); } }
                 ActionButton { text: "Use"; clicked => { root.apply-loyalty-points(redeem.text); } }
@@ -1915,21 +1919,52 @@ component BillPaymentCard inherits Card {
             Entry { text <=> root.cash-tendered; enabled: root.bill-payment == 0; placeholder-text: "Cash received (₹)"; edited => { root.calculate-change(self.text); } }
             Text { text: root.bill-payment == 0 ? root.cash-change : "Non-cash payment · exact bill total"; color: root.cash-warning && root.bill-payment == 0 ? ClinicalPalette.warning : ClinicalPalette.accent; font-family: Type.numeric; font-size: Type.caption; wrap: word-wrap; }
         }
-        VerticalBox { padding: 0px; spacing: 6px;
+        VerticalBox { padding: 0px; spacing: Space.md;
             finish-bill := ActionButton {
-                text: I18n.tr("Save · F8", "சேமி · F8"); primary: true; enabled: root.bill-has-lines; horizontal-stretch: 1; min-height: 38px; max-height: 38px;
+                text: I18n.tr("Save · F8", "சேமி · F8"); primary: true; enabled: root.bill-has-lines; horizontal-stretch: 1;
                 clicked => { root.complete-bill(root.bill-customer, root.bill-mobile, root.bill-address, root.bill-doctor, root.bill-registration, root.bill-prescription, root.bill-payment, root.loyalty-redeem); }
             }
             ActionButton { text: I18n.tr("Print last bill", "கடைசி ரசீதை அச்சிடு"); enabled: root.has-last-bill; horizontal-stretch: 1; clicked => { root.print-last-bill(); } }
             ActionButton { text: I18n.tr("WhatsApp bill", "ரசீதை வாட்ஸ்அப் செய்"); enabled: root.has-last-bill; horizontal-stretch: 1; clicked => { root.share-last-bill(); } }
             ActionButton { text: I18n.tr("Repeat last bill", "கடைசி ரசீதை மீண்டும்"); enabled: root.has-last-bill && !root.bill-has-lines; horizontal-stretch: 1; clicked => { root.repeat-last-bill(); } }
-            HorizontalBox { padding: 0px; spacing: 6px;
+            HorizontalBox { padding: 0px; spacing: Space.md;
                 ActionButton { text: I18n.tr("Hold bill", "ரசீதை நிறுத்து"); enabled: root.bill-has-lines; horizontal-stretch: 1; clicked => { root.hold-bill(); } }
                 ActionButton { text: I18n.tr("Clear", "அழி"); enabled: root.bill-has-lines; horizontal-stretch: 1; clicked => { root.clear-bill(); } }
             }
         }
         Rectangle { vertical-stretch: 1; background: transparent; }
         Text { text: "Save checks stock and Rx.\nPrint uses the last saved bill."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+    }
+}
+
+// Avoid the default HorizontalBox insets squeezing a 32px control row.
+component ActionRow inherits HorizontalLayout {
+    spacing: Space.md;
+    height: Space.control;
+    @children
+}
+
+component LanguageSwitch inherits Rectangle {
+    in property <bool> compact: false;
+    in property <bool> tamil;
+    callback choose(bool);
+    width: root.compact ? 132px : 176px;
+    height: 36px;
+    background: ClinicalPalette.surface;
+    border-color: ClinicalPalette.control-border;
+    border-width: 1px;
+    border-radius: 9px;
+
+    HorizontalLayout {
+        padding: 2px;
+        for language[index] in [root.compact ? "EN" : "English", "தமிழ்"]: ActionButton {
+            width: (root.width - 4px) / 2;
+            text: language;
+            selected: root.tamil == (index == 1);
+            primary: self.selected;
+            border-color: self.border-width > 1px ? (self.selected ? ClinicalPalette.header-ink : ClinicalPalette.accent) : transparent;
+            clicked => { root.choose(index == 1); }
+        }
     }
 }
 
@@ -1957,6 +1992,9 @@ export component MainWindow inherits Window {
     private property <int> return-selection: 0;
     private property <string> purchase-line-detail: "";
     in-out property <int> screen: 13;
+    in-out property <bool> approval-completed;
+    out property <bool> security-open: authenticated && screen == 23 && !SupportUi.open;
+    changed security-open => { if !security-open { RecoveryUi.leave(); } }
     in-out property <bool> tamil <=> I18n.tamil;
     in-out property <string> home-date: "";
     in-out property <string> home-sales: "—";
@@ -2550,6 +2588,7 @@ export component MainWindow inherits Window {
     callback mobile-discard-bill();
 
     title: "DzyBills · Tamil Nadu pharmacy";
+    icon: @image-url("icons/dzybills.png");
     preferred-width: 1280px;
     preferred-height: 900px;
     min-width: 1180px;
@@ -2565,8 +2604,7 @@ export component MainWindow inherits Window {
 
         HorizontalBox {
             Text { text: "DzyBills"; color: ClinicalPalette.accent; font-size: 30px; font-weight: 700; horizontal-stretch: 1; }
-            ActionButton { text: "English"; selected: !tamil; clicked => { set-language(false); } }
-            ActionButton { text: "தமிழ்"; selected: tamil; clicked => { set-language(true); } }
+            LanguageSwitch { tamil: root.tamil; choose(value) => { root.set-language(value); } }
         }
 
         Text {
@@ -2664,15 +2702,22 @@ export component MainWindow inherits Window {
         }
     }
 
-    if installation-exists && !authenticated: Rectangle {
+    if installation-exists && SupportUi.open: SupportRecovery {}
+    if installation-exists && !authenticated && !SupportUi.open: Rectangle {
         background: ClinicalPalette.canvas;
 
-        HorizontalBox { x: parent.width - 168px; y: 24px; width: 148px; height: 32px; spacing: 6px;
-            ActionButton { text: "English"; selected: !tamil; clicked => { set-language(false); } }
-            ActionButton { text: "தமிழ்"; selected: tamil; clicked => { set-language(true); } }
+        LanguageSwitch {
+            x: parent.width - self.width - 24px;
+            y: 24px;
+            tamil: root.tamil;
+            choose(value) => { root.set-language(value); }
         }
 
-        Card {
+        if ForgotPasswordUi.open: ForgotPassword {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        if !ForgotPasswordUi.open: Card {
             width: 380px;
             height: login-column.preferred-height;
             x: (parent.width - self.width) / 2;
@@ -2694,7 +2739,11 @@ export component MainWindow inherits Window {
                 }
 
                 Text { text: pharmacy-display-name; color: ClinicalPalette.ink; font-size: 18px; font-weight: 600; overflow: elide; }
-                Text { text: "Sign in to this computer's local pharmacy workspace."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                Text { text: I18n.tr("Sign in to this computer's local pharmacy workspace.", "இந்தக் கணினியில் மருந்தகக் கணக்கில் உள்நுழையவும்."); color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
+                if ForgotPasswordUi.completed || approval-completed: Text {
+                    text: approval-completed ? I18n.tr("Approval applied. Sign in with your new password.", "ஒப்புதல் பயன்படுத்தப்பட்டது. புதிய கடவுச்சொல்லுடன் உள்நுழையவும்.") : ForgotPasswordUi.success-message;
+                    color: ClinicalPalette.accent; font-size: Type.caption; wrap: word-wrap;
+                }
 
                 VerticalBox { padding: 0px; spacing: 4px;
                     Text { text: I18n.tr("Username", "பயனர் பெயர்"); color: ClinicalPalette.muted; font-size: Type.caption; }
@@ -2720,11 +2769,34 @@ export component MainWindow inherits Window {
                         login(login-username.text, login-password.text);
                     }
                 }
+                VerticalLayout { spacing: Space.md;
+                    ActionButton {
+                        text: I18n.tr("Forgot password?", "கடவுச்சொல்லை மறந்துவிட்டீர்களா?"); horizontal-stretch: 1;
+                        clicked => {
+                            login-password.text = "";
+                            root.error-message = "";
+                            root.approval-completed = false;
+                            ForgotPasswordUi.cancel();
+                            ForgotPasswordUi.username = login-username.text;
+                            ForgotPasswordUi.open = true;
+                        }
+                    }
+                    ActionButton {
+                        text: I18n.tr("Import support approval", "உதவி ஒப்புதலை இறக்குமதி செய்"); horizontal-stretch: 1;
+                        clicked => {
+                            login-password.text = "";
+                            root.error-message = "";
+                            root.approval-completed = false;
+                            ForgotPasswordUi.cancel();
+                            SupportUi.import-approval();
+                        }
+                    }
+                }
             }
         }
     }
 
-    if authenticated: HorizontalBox {
+    if authenticated && !SupportUi.open: HorizontalBox {
         padding: 0px;
         spacing: 0px;
         Rectangle {
@@ -2790,18 +2862,13 @@ export component MainWindow inherits Window {
             Rectangle { y: parent.height - 1px; height: 1px; background: ClinicalPalette.divider; }
             HorizontalBox { padding: 20px; padding-top: 6px; padding-bottom: 6px; spacing: 12px;
                 VerticalBox { padding: 0px; spacing: 1px; min-width: 100px; horizontal-stretch: 1;
-                    Text { text: screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : screen == 18 ? "Offers" : screen == 19 ? "Backup" : screen == 20 ? "Doctors" : screen == 21 ? "Transfers" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
+                    Text { text: security-open ? I18n.tr("Account security", "கணக்குப் பாதுகாப்பு") : screen == 13 ? I18n.tr("Home", "முகப்பு") : screen == 0 ? I18n.tr("Billing", "விற்பனை") : screen == 1 ? I18n.tr("Inventory", "இருப்பு") : screen == 6 ? I18n.tr("Purchasing", "கொள்முதல்") : screen == 2 ? I18n.tr("Prescriptions", "மருந்துச் சீட்டு") : screen == 3 ? I18n.tr("Ledger", "கணக்கு") : screen == 4 ? "GST" : screen == 5 ? I18n.tr("Returns", "திரும்புதல்") : screen == 7 ? "Stock audit" : screen == 8 ? "Branches" : screen == 9 ? "Users" : screen == 10 ? "Reports" : screen == 11 ? "Audit" : screen == 12 ? "Sync" : screen == 15 ? "Mobile" : screen == 16 ? "Print settings" : screen == 17 ? "Customers" : screen == 18 ? "Offers" : screen == 19 ? "Backup" : screen == 20 ? "Doctors" : screen == 21 ? "Transfers" : "About DzyBills"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; overflow: elide; }
                     Text { text: screen == 0 ? I18n.tr("Counter sale", "விற்பனைப் பதிவு") : pharmacy-display-name; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
                 }
                 Text { text: active-branch-name + " · " + terminal-label; color: ClinicalPalette.muted; font-size: Type.caption; max-width: 180px; vertical-alignment: center; overflow: elide; }
                 Text { text: home-date; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
-                HorizontalBox { padding: 0px; spacing: 2px;
-                    ActionButton { text: "EN"; selected: !tamil; min-width: 34px; clicked => { set-language(false); } }
-                    ActionButton { text: "தமிழ்"; selected: tamil; clicked => { set-language(true); } }
-                }
-                Rectangle { width: 30px; height: 30px; border-radius: 15px; background: ClinicalPalette.info-surface;
-                    Image { source: @image-url("icons/users.svg"); width: 16px; height: 16px; colorize: ClinicalPalette.info; }
-                }
+                LanguageSwitch { compact: true; tamil: root.tamil; choose(value) => { root.set-language(value); } }
+                ActionButton { text: I18n.tr("Account security", "கணக்குப் பாதுகாப்பு"); selected: root.security-open; clicked => { root.screen = 23; } }
                 Text { text: account-name == "" ? signed-in-user : account-name; color: ClinicalPalette.ink; font-size: Type.caption; max-width: 150px; overflow: elide; vertical-alignment: center; }
             }
         }
@@ -2823,6 +2890,7 @@ export component MainWindow inherits Window {
         padding-bottom: screen == 0 || screen == 13 || screen == 16 ? 0px : 16px;
         spacing: 12px; vertical-stretch: 1;
 
+        if root.security-open: AccountSecurity {}
         if screen == 16 && can-reports: PrintSettingsPage { }
 
         if screen == 15 && (can-administer || can-bill || can-purchase): VerticalBox {
@@ -2884,9 +2952,7 @@ export component MainWindow inherits Window {
                                         Text { text: "Phone OCR is evidence only. Compare with the invoice; nothing posts until you approve."; color: ClinicalPalette.warning; wrap: word-wrap; font-size: Type.caption; }
                                     }
                                 }
-                                HorizontalBox {
-                                    height: 32px;
-                                    spacing: 8px;
+                                ActionRow {
                                     ActionButton { text: "Previous page"; enabled: mobile-page > 0; clicked => { mobile-evidence-page(mobile-page - 1); } }
                                     ActionButton { text: "Next page"; enabled: mobile-page + 1 < mobile-page-count; clicked => { mobile-evidence-page(mobile-page + 1); } }
                                     Text { text: mobile-page-count > 0 ? "Page " + (mobile-page + 1) + " / " + mobile-page-count : "No evidence pages"; color: ClinicalPalette.ink; font-size: Type.caption; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
@@ -2944,9 +3010,7 @@ export component MainWindow inherits Window {
                                         padding-bottom: 12px;
                                         spacing: 4px;
                                         Text { text: line.name; color: ClinicalPalette.ink; font-size: Type.body; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
-                                        HorizontalBox {
-                                            height: 32px;
-                                            spacing: 8px;
+                                        ActionRow {
                                             Rectangle { horizontal-stretch: 1; background: transparent; }
                                             StatusBadge { text: line.reviewed ? "Reviewed" : "needs_review"; warning: !line.reviewed; }
                                             ActionButton { text: "Edit line"; enabled: !mobile-review-busy && !mobile-review-posted && !purchase-busy; clicked => { mobile-select-line(index); } }
@@ -2968,9 +3032,7 @@ export component MainWindow inherits Window {
                                     Text { text: mobile-line-classification == "" ? "Medicine is unmapped." : mobile-line-classification; color: ClinicalPalette.warning; wrap: word-wrap; font-size: Type.caption; }
                                     Text { text: "Search existing branch medicines · name, composition or manufacturer"; color: ClinicalPalette.muted; font-size: Type.caption; }
                                     PurchaseEntry { text <=> mobile-master-query; enabled: !mobile-review-busy && !purchase-busy; edited => { mobile-search-master(); } }
-                                    HorizontalBox {
-                                        height: 32px;
-                                        spacing: 8px;
+                                    ActionRow {
                                         ActionButton { text: "Refresh master matches"; enabled: !mobile-review-busy && !purchase-busy; clicked => { mobile-search-master(); } }
                                         ActionButton { text: mobile-catalog-open ? "Hide catalogue" : "Find / create from catalogue"; enabled: !mobile-review-busy && !purchase-busy; clicked => { mobile-catalog-open = !mobile-catalog-open; open-purchasing(); } }
                                         Text { text: "Up to 50 branch matches. Creating a master never happens silently."; color: ClinicalPalette.muted; font-size: Type.caption; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
@@ -3099,7 +3161,7 @@ export component MainWindow inherits Window {
                             Rectangle {
                                 background: ClinicalPalette.warning-surface; border-radius: ClinicalPalette.control-radius;
                                 VerticalLayout { padding: 12px;
-                                    Text { text: "Attention · HTTP is unencrypted. Use a trusted private LAN. Allow this port only on the Private firewall profile with remote addresses restricted to LocalSubnet. Do not expose it to the Internet."; color: ClinicalPalette.warning; wrap: word-wrap; font-size: Type.body; }
+                                    Text { text: "HTTPS · Update the phone app and pair again after upgrading. Use a trusted private LAN. Allow this port only on the Private firewall profile, restricted to LocalSubnet."; color: ClinicalPalette.warning; wrap: word-wrap; font-size: Type.body; }
                                 }
                             }
                             if !(can-administer || can-bill): Text { text: "An administrator or billing user starts the bridge and pairs or revokes phones."; color: ClinicalPalette.muted; wrap: word-wrap; font-size: Type.caption; }
@@ -3112,9 +3174,9 @@ export component MainWindow inherits Window {
                             spacing: 12px;
                             alignment: start;
                             Text { text: "LAN bridge · counter"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
-                            HorizontalBox { spacing: 12px;
+                            HorizontalBox { spacing: Space.md; padding: 0px;
                                 VerticalBox { padding: 0px; spacing: 4px; horizontal-stretch: 1; preferred-width: 0px;
-                                    Text { text: "Desktop private IPv4 / HTTP base URL"; color: ClinicalPalette.muted; font-size: Type.caption; }
+                                    Text { text: "Desktop private IPv4 / HTTPS base URL"; color: ClinicalPalette.muted; font-size: Type.caption; }
                                     PurchaseEntry { text <=> mobile-address; placeholder-text: "192.168.1.12"; enabled: !mobile-running && !mobile-busy; }
                                 }
                                 VerticalBox { padding: 0px; spacing: 4px; width: 100px;
@@ -3129,7 +3191,7 @@ export component MainWindow inherits Window {
                             Text { text: "Verify the detected IPv4 address on this pharmacy LAN. Stop the bridge to correct it. Actor or branch changes stop and restart a running bridge in its new pinned scope."; color: ClinicalPalette.muted; wrap: word-wrap; font-size: Type.caption; }
                             Rule {}
                             Text { text: "Pair a phone"; color: ClinicalPalette.ink; font-size: Type.body; font-weight: 600; overflow: elide; }
-                            HorizontalBox { height: 32px;
+                            ActionRow {
                                 Rectangle { horizontal-stretch: 1; }
                                 ActionButton { text: "Create pairing code"; enabled: mobile-running && !mobile-busy; clicked => { mobile-pair(); } }
                             }
@@ -3150,7 +3212,7 @@ export component MainWindow inherits Window {
                                 }
                                 VerticalBox {
                                     padding: 0px; spacing: 6px; horizontal-stretch: 1;
-                                    Text { text: "Manual pairing · copy the base URL above and this one-time token. A code can be used once; create a new one if already paired or expired."; color: ClinicalPalette.muted; wrap: word-wrap; font-size: Type.caption; }
+                                    Text { text: "Manual pairing · copy the HTTPS URL and the entire one-time code, including the desktop fingerprint after the dot. Keep this code private."; color: ClinicalPalette.muted; wrap: word-wrap; font-size: Type.caption; }
                                     LineEdit { text: mobile-token; read-only: true; }
                                     Text { text: "Exact QR payload · selectable for manual recovery"; color: ClinicalPalette.muted; font-size: Type.caption; }
                                     TextInput { text: mobile-payload; read-only: true; wrap: char-wrap; font-size: Type.caption; font-family: Type.numeric; color: ClinicalPalette.ink; min-height: 84px; }
@@ -3203,7 +3265,7 @@ export component MainWindow inherits Window {
                             spacing: 8px;
                             alignment: start;
                             Text { text: "Phone bill review"; color: ClinicalPalette.ink; font-size: Type.body; font-weight: 600; overflow: elide; }
-                            HorizontalBox { height: 32px;
+                            ActionRow {
                                 Rectangle { horizontal-stretch: 1; }
                                 ActionButton { text: "Review phone bills"; enabled: !mobile-busy; clicked => { mobile-review-bills(); } }
                             }
@@ -3226,7 +3288,7 @@ export component MainWindow inherits Window {
                         VerticalLayout { padding: 12px;
                             spacing: 8px;
                             Text { text: "Revoke " + mobile-revoke-name + "? Its current credential will stop working immediately."; color: ClinicalPalette.warning; wrap: word-wrap; font-size: Type.caption; }
-                            HorizontalBox { height: 32px;
+                            ActionRow {
                                 ActionButton { text: "Confirm revocation"; enabled: !mobile-busy; clicked => { mobile-revoke(mobile-revoke-id); mobile-revoke-id = ""; } }
                                 ActionButton { text: "Cancel"; clicked => { mobile-revoke-id = ""; } }
                             }
@@ -3264,7 +3326,7 @@ export component MainWindow inherits Window {
                 VerticalBox { padding: 0px; spacing: 12px; min-width: 0px; horizontal-stretch: 1; alignment: start;
                     if home-loaded: HomeTopMedicines { rows: home-top-medicines; allowed: can-reports; }
                     if home-loaded: HomeRecentBills { rows: home-recent-bills; allowed: can-reports; }
-                    HorizontalBox { padding: 0px; spacing: 8px;
+                    HorizontalBox { padding: 0px; spacing: Space.md;
                         if can-bill: ActionButton { text: bill-lines.length > 0 ? I18n.tr("Resume current bill", "ரசீதைத் தொடர்க") : I18n.tr("Start a new bill", "புதிய ரசீது"); primary: true; horizontal-stretch: 1; clicked => { bill-held = false; screen = 0; load-doctors(); load-held-bills(); load-promises(); } }
                         if can-purchase: ActionButton { text: I18n.tr("Purchase entry", "கொள்முதல் பதிவு"); horizontal-stretch: 1; clicked => { screen = 6; open-purchasing(); } }
                         if can-reports: ActionButton { text: "Daily ledger"; clicked => { screen = 3; load-ledger(""); } }
@@ -3313,7 +3375,7 @@ export component MainWindow inherits Window {
                             CheckBox { text: "Encrypt"; checked <=> backup-encrypt; }
                         }
                         Entry { text <=> backup-offsite; placeholder-text: "Off-site folder (OneDrive / NAS)"; }
-                        HorizontalBox { spacing: 8px;
+                        HorizontalBox { spacing: Space.md; padding: 0px;
                             Entry { horizontal-stretch: 1; text <=> backup-recovery-path; placeholder-text: "Recovery key file"; }
                             ActionButton { text: "Export key"; clicked => { backup-export-key(backup-recovery-path); } }
                             ActionButton { text: "Import key"; clicked => { backup-import-key(backup-recovery-path); } }
@@ -3342,7 +3404,7 @@ export component MainWindow inherits Window {
                             VerticalLayout { padding: 12px; spacing: 8px;
                                 Text { text: "A restore is staged. Restart DzyBills to apply it."; color: ClinicalPalette.warning; font-size: Type.body; font-weight: 600; wrap: word-wrap; }
                                 if backup-pending-detail != "": Text { text: backup-pending-detail; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-                                HorizontalBox { spacing: 8px;
+                                HorizontalBox { spacing: Space.md; padding: 0px;
                                     ActionButton { text: I18n.tr("Restart now", "மறுதொடக்கம்"); primary: true; horizontal-stretch: 1; clicked => { backup-restart(); } }
                                     ActionButton { text: I18n.tr("Cancel restore", "ரத்து"); horizontal-stretch: 1; clicked => { backup-cancel-restore(); } }
                                 }
@@ -3502,7 +3564,7 @@ export component MainWindow inherits Window {
                             }
 
                             if transfer-cart.length == 0: Text { text: "Add at least one medicine to the transfer."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-                            for row[index] in transfer-cart: HorizontalBox { height: 26px; spacing: 6px;
+                            for row[index] in transfer-cart: ActionRow {
                                 Text { text: row.name; color: ClinicalPalette.ink; font-size: Type.caption; height: 18px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
                                 Text { text: row.units; color: ClinicalPalette.ink; font-size: Type.caption; height: 18px; width: 48px; horizontal-alignment: right; vertical-alignment: center; }
                                 ActionButton { text: "Remove"; clicked => { remove-transfer-line(index); } }
@@ -3544,7 +3606,7 @@ export component MainWindow inherits Window {
                                     clicked => { receive-transfer-partial(transfer-receive-quantities); }
                                 }
                             }
-                            HorizontalBox { spacing: 8px;
+                            HorizontalBox { spacing: Space.md; padding: 0px;
                                 ActionButton {
                                     text: I18n.tr("Receive here", "இங்கே பெறு");
                                     horizontal-stretch: 1;
@@ -3830,7 +3892,7 @@ export component MainWindow inherits Window {
 
             Card {
                 VerticalLayout { padding: 16px; spacing: 12px;
-                    HorizontalBox { spacing: 8px;
+                    HorizontalBox { spacing: Space.md; padding: 0px;
                         inventory-search := Entry { placeholder-text: "Search medicines by name or barcode"; }
                         barcode-field := Entry {
                             width: 190px;
@@ -3845,12 +3907,12 @@ export component MainWindow inherits Window {
                         }
                         ActionButton { text: I18n.tr("Refresh", "புதுப்பி"); clicked => { refresh-inventory(); } }
                     }
-                    HorizontalBox { height: 40px; spacing: 8px;
+                    HorizontalBox { height: 40px; spacing: 8px; padding: 0px;
                         Rectangle {
-                            width: 296px; height: 32px;
+                            width: 320px; height: 40px;
                             background: ClinicalPalette.subtle;
                             border-radius: ClinicalPalette.control-radius;
-                            HorizontalLayout { padding: 2px; spacing: 2px;
+                            HorizontalLayout { padding: Space.xs; spacing: Space.xs;
                                 ActionButton { tab: true; text: I18n.tr("New medicine", "புதிய மருந்து"); selected: show-add-form; horizontal-stretch: 1; clicked => { show-add-form = true; } }
                                 ActionButton { tab: true; text: I18n.tr("Receive stock", "இருப்பைப் பெறு"); selected: !show-add-form; horizontal-stretch: 1; clicked => { show-add-form = false; } }
                             }
@@ -4082,8 +4144,8 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    HorizontalBox {
-                        spacing: 8px;
+                    HorizontalBox { padding: 0px;
+                        spacing: Space.md;
                         save-new-medicine := ActionButton {
                             text: I18n.tr("Save medicine", "மருந்தைச் சேமி");
                             primary: true;
@@ -4253,7 +4315,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        HorizontalBox { height: 32px; spacing: 8px;
+                        ActionRow {
                             ActionButton {
                                 enabled: medicine-choices.length > 0;
                                 text: I18n.tr("Return to supplier", "வழங்குநரிடம் திருப்பு");
@@ -4305,7 +4367,7 @@ export component MainWindow inherits Window {
             Card {
                 height: 96px;
                 VerticalBox { padding: 12px; spacing: 8px;
-                    HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
+                    ActionRow {
                         StatusBadge { text: active-branch-name; }
                         register-from := Entry { width: 154px; placeholder-text: "From (YYYY-MM-DD)"; }
                         register-to := Entry { width: 154px; placeholder-text: "To (YYYY-MM-DD)"; }
@@ -4370,7 +4432,7 @@ export component MainWindow inherits Window {
                     Card {
                         height: 88px;
                         VerticalBox { padding: 12px; spacing: 8px;
-                            HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
+                            ActionRow {
                                 StatusBadge { text: active-branch-name; }
                                 ledger-date := Entry { text <=> ledger-date-text; placeholder-text: "Business date (YYYY-MM-DD)"; }
                                 ActionButton { text: I18n.tr("Load day", "நாளை ஏற்று"); clicked => { load-ledger(ledger-date-text); } }
@@ -4428,7 +4490,9 @@ export component MainWindow inherits Window {
                                 Choice { width: 150px; model: ["Rent", "Salary", "Utilities", "Transport", "Supplies", "Maintenance", "Other"]; current-index <=> expense-category; enabled: !ledger-signed && can-bill; }
                                 Choice { width: 100px; model: ["Cash", "Bank", "UPI"]; current-index <=> expense-mode; enabled: !ledger-signed && can-bill; }
                                 Entry { horizontal-stretch: 1; text <=> expense-amount; placeholder-text: "Amount ₹"; enabled: !ledger-signed && can-bill; }
-                                Entry { horizontal-stretch: 2; text <=> expense-note; placeholder-text: "Note / bill reference"; enabled: !ledger-signed && can-bill; }
+                            }
+                            ActionRow {
+                                Entry { horizontal-stretch: 1; text <=> expense-note; placeholder-text: "Note / bill reference"; enabled: !ledger-signed && can-bill; }
                                 ActionButton { text: I18n.tr("Add expense", "சேர்"); primary: true; enabled: !ledger-signed && can-bill; clicked => { add-expense(ledger-date-text, expense-category, expense-amount, expense-mode, expense-note); } }
                             }
                         }
@@ -4440,25 +4504,26 @@ export component MainWindow inherits Window {
                             ReportCardHeader { title: "Day book"; meta: ledger-day-book.length == 1 ? "1 entry" : ledger-day-book.length + " entries"; }
                             GridHeader { HorizontalLayout { spacing: 0px;
                                 GridCell { text: "Time"; strong: true; width: 50px; }
-                                GridCell { text: "Kind"; strong: true; width: 116px; }
-                                GridCell { text: "Reference"; strong: true; width: 120px; }
-                                GridCell { text: "Party"; strong: true; width: 110px; }
+                                GridCell { text: "Kind"; strong: true; width: 80px; }
+                                GridCell { text: "Reference"; strong: true; horizontal-stretch: 1; }
+                                GridCell { text: "Party"; strong: true; horizontal-stretch: 1; }
                                 GridCell { text: "Mode"; strong: true; width: 64px; }
                                 GridCell { text: "Amount ₹"; strong: true; align-right: true; width: 92px; }
                                 GridCell { text: "Note"; strong: true; horizontal-stretch: 1; }
-                                GridCell { text: ""; strong: true; width: 56px; }
+                                GridCell { text: ""; strong: true; width: 76px; }
                             } }
                             if ledger-day-book.length == 0: ReportEmpty { text: "No financial entries on this business day."; }
                             for row in ledger-day-book: GridRow {
+                                has-action: row.kind == "Expense" && !ledger-signed && can-bill;
                                 HorizontalLayout { spacing: 0px;
                                     GridCell { text: row.time; numeric: true; width: 50px; }
-                                    GridCell { text: row.kind; width: 116px; }
-                                    GridCell { text: row.reference; numeric: true; width: 120px; }
-                                    GridCell { text: row.party; width: 110px; }
+                                    GridCell { text: row.kind; width: 80px; }
+                                    GridCell { text: row.reference; numeric: true; horizontal-stretch: 1; }
+                                    GridCell { text: row.party; horizontal-stretch: 1; }
                                     GridCell { text: row.mode; width: 64px; }
                                     GridCell { text: row.amount; numeric: true; align-right: true; width: 92px; ink: row.negative ? ClinicalPalette.error : ClinicalPalette.accent; }
                                     GridCell { text: row.note; horizontal-stretch: 1; ink: ClinicalPalette.muted; }
-                                    Rectangle { width: 56px;
+                                    Rectangle { width: 76px;
                                         if row.kind == "Expense" && !ledger-signed && can-bill: ActionButton { text: "Delete"; clicked => { delete-expense(row.id); } }
                                     }
                                 }
@@ -4516,19 +4581,15 @@ export component MainWindow inherits Window {
             Card {
                 height: 144px;
                 VerticalBox { padding: 12px; spacing: 8px;
-                    HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
+                    ActionRow {
                         StatusBadge { text: active-branch-name; }
                         gst-from := Entry { width: 156px; placeholder-text: "From (YYYY-MM-DD)"; }
                         gst-to := Entry { width: 156px; placeholder-text: "To (YYYY-MM-DD)"; }
                         ActionButton { text: I18n.tr("Load report", "அறிக்கையை ஏற்று"); clicked => { load-gst(gst-from.text, gst-to.text); } }
                         ActionButton { text: I18n.tr("Export CSV", "CSV ஏற்றுமதி"); clicked => { export-gst(gst-from.text, gst-to.text); } }
-                        ActionButton { text: "GSTR-1"; clicked => { export-gstr1(gst-from.text, gst-to.text); } }
-                        ActionButton { text: "GSTR-3B"; clicked => { export-gstr3b(gst-from.text, gst-to.text); } }
-                        ActionButton { text: "GSTR-9"; clicked => { export-gstr9(gst-from.text, gst-to.text); } }
-                        ActionButton { text: "Export GSTR-9C"; clicked => { export-gstr9c(gst-from.text, gst-to.text); } }
                         Rectangle { horizontal-stretch: 1; background: transparent; }
                     }
-                    HorizontalBox { height: 32px; padding: 0px; spacing: 6px;
+                    ActionRow {
                         Text { text: "Audited books"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         gstr9c-turnover := Entry { width: 100px; placeholder-text: "Turnover"; }
                         gstr9c-cgst := Entry { width: 80px; placeholder-text: "CGST"; }
@@ -4539,10 +4600,14 @@ export component MainWindow inherits Window {
                         gstr9c-itc-igst := Entry { width: 88px; placeholder-text: "ITC IGST"; }
                         ActionButton { text: "Save 9C inputs"; clicked => { save-gstr9c(gst-from.text, gst-to.text, gstr9c-turnover.text, gstr9c-cgst.text, gstr9c-sgst.text, gstr9c-igst.text, gstr9c-itc-cgst.text, gstr9c-itc-sgst.text, gstr9c-itc-igst.text); } }
                     }
-                    HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
+                    ActionRow {
                         Text { text: "Slab filter"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         gst-search := Entry { width: 220px; placeholder-text: "Filter GST slab"; }
                         ActionButton { text: "Invoice portals"; clicked => { screen = 22; } }
+                        ActionButton { text: "GSTR-1"; clicked => { export-gstr1(gst-from.text, gst-to.text); } }
+                        ActionButton { text: "GSTR-3B"; clicked => { export-gstr3b(gst-from.text, gst-to.text); } }
+                        ActionButton { text: "GSTR-9"; clicked => { export-gstr9(gst-from.text, gst-to.text); } }
+                        ActionButton { text: "Export GSTR-9C"; clicked => { export-gstr9c(gst-from.text, gst-to.text); } }
                         Rectangle { horizontal-stretch: 1; background: transparent; }
                     }
                 }
@@ -4713,7 +4778,7 @@ export component MainWindow inherits Window {
             Card {
                 height: 124px;
                 VerticalBox { padding: 12px; spacing: 8px;
-                    HorizontalBox { height: 32px; padding: 0px; spacing: 8px;
+                    ActionRow {
                         return-invoice := Entry { width: 260px; placeholder-text: "Invoice number"; }
                         ActionButton { text: I18n.tr("Load bill", "ரசீதை ஏற்று"); clicked => { load-return-bill(return-invoice.text); } }
                         Rectangle { horizontal-stretch: 1; background: transparent; }
@@ -4804,7 +4869,7 @@ export component MainWindow inherits Window {
                     width: 460px; height: 40px;
                     background: ClinicalPalette.subtle;
                     border-radius: ClinicalPalette.control-radius;
-                    HorizontalLayout { padding: 3px; spacing: 2px;
+                    HorizontalLayout { padding: Space.xs; spacing: Space.xs;
                         ActionButton { tab: true; text: "Purchase bill"; selected: purchase-mode == 0; horizontal-stretch: 1; clicked => { purchase-mode = 0; } }
                         ActionButton { tab: true; text: "Purchase orders & suppliers"; selected: purchase-mode == 1; horizontal-stretch: 1; clicked => { purchase-mode = 1; load-shortbook(); } }
                     }
@@ -4816,7 +4881,7 @@ export component MainWindow inherits Window {
                 background: catalog-ready ? ClinicalPalette.accent-soft : ClinicalPalette.warning-surface;
                 HorizontalBox {
                     padding: 12px;
-                    spacing: 12px;
+                    spacing: Space.md;
                     VerticalBox {
                         spacing: 2px;
                         horizontal-stretch: 1;
@@ -4891,8 +4956,8 @@ export component MainWindow inherits Window {
                             padding: 0px;
                             spacing: 4px;
                             Text { text: "Distributor bill file · CSV/TSV/XLSX (blank path uses the saved template file)"; color: ClinicalPalette.muted; font-size: Type.caption; }
-                            HorizontalBox {
-                                spacing: Space.sm;
+                            HorizontalBox { padding: 0px;
+                                spacing: Space.md;
                                 PurchaseEntry { text <=> purchase-import-path; placeholder-text: "C:\\path\\supplier-bill.csv"; enabled: !purchase-busy; horizontal-stretch: 1; }
                                 ActionButton { text: "Import bill file"; enabled: !purchase-busy; clicked => { import-purchase-file(); } }
                             }
@@ -4923,7 +4988,7 @@ export component MainWindow inherits Window {
                                     GridCell { text: "Action"; strong: true; width: 72px; }
                                 } }
                                     VerticalBox { padding: 0px; spacing: 0px; alignment: start;
-                                        for row[index] in catalog-results: GridRow {
+                                        for row[index] in catalog-results: GridRow { has-action: true;
                                             alternate: mod(index, 2) == 1;
                                             HorizontalLayout { spacing: 0px;
                                                 GridCell { text: row.name; strong: true; horizontal-stretch: 1; }
@@ -4990,7 +5055,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
                                 purchase-create-confirm := CheckBox { text: "I confirm GST, HSN, drug schedule and dispensing-unit conversion."; checked <=> purchase-create-confirmed; enabled: !purchase-busy; }
-                                HorizontalBox {
+                                HorizontalBox { spacing: Space.md; padding: 0px;
                                     ActionButton { text: "Confirm & create medicine"; primary: true; enabled: purchase-create-confirmed && !purchase-busy; clicked => { confirm-purchase-medicine(); } }
                                     ActionButton { text: "Cancel line"; enabled: !purchase-busy; clicked => { cancel-purchase-selection(); } }
                                 }
@@ -5041,7 +5106,7 @@ export component MainWindow inherits Window {
                                     Text { text: preview-purchase-line(purchase-units, purchase-cost, purchase-tax-rate); color: ClinicalPalette.ink; font-family: Type.numeric; }
                                 }
                             }
-                            HorizontalBox { spacing: Space.sm;
+                            HorizontalBox { spacing: Space.md; padding: 0px;
                                 VerticalBox { preferred-width: 0px;
                                     Text { text: "Purchase GST % * · 0/5/12/18"; color: ClinicalPalette.muted; font-size: Type.caption; }
                                     purchase-tax-rate-entry := PurchaseEntry { text <=> purchase-tax-rate; enabled: !purchase-busy; accepted => { purchase-tax-mode-choice.focus(); } }
@@ -5062,7 +5127,7 @@ export component MainWindow inherits Window {
                             GridCell { text: "Action"; strong: true; width: 80px; }
                         } }
                         if purchase-lines.length == 0: ReportEmpty { text: "No lines yet. Select a catalogue medicine to begin."; }
-                        for line[index] in purchase-lines: GridRow {
+                        for line[index] in purchase-lines: GridRow { has-action: true;
                             alternate: mod(index, 2) == 1;
                             activated => { purchase-line-detail = line.name + " · " + line.detail + " · " + line.total; }
                             HorizontalLayout { spacing: 0px;
@@ -5075,7 +5140,7 @@ export component MainWindow inherits Window {
                         if purchase-line-detail != "": Text { text: purchase-line-detail; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
                     }
                         Rule {}
-                        HorizontalBox { padding: 8px; padding-left: 16px; padding-right: 16px; spacing: 8px;
+                        HorizontalBox { padding: 8px; padding-left: 16px; padding-right: 16px; spacing: Space.md;
                             Text { text: "Bill total · " + purchase-total; color: ClinicalPalette.header; font-family: Type.numeric; font-size: Type.strong; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
                             ActionButton { text: "Clear form"; enabled: !purchase-busy; clicked => { clear-purchase-bill(); } }
                             ActionButton { text: "Post purchase bill"; primary: true; enabled: !purchase-busy && purchase-lines.length > 0 && purchase-supplier >= 0 && !purchase-create && !purchase-selected; clicked => { post-purchase-bill(); } }
@@ -5109,7 +5174,7 @@ export component MainWindow inherits Window {
                             padding: 0px; spacing: 0px; alignment: start;
                             for bill[index] in purchase-bills: VerticalBox {
                                 padding: 0px; spacing: 0px;
-                                GridRow {
+                                GridRow { has-action: true;
                                     selected: purchase-history-expanded == index;
                                     alternate: mod(index, 2) == 1;
                                     activated => { purchase-history-expanded = purchase-history-expanded == index ? -1 : index; }
@@ -5278,8 +5343,8 @@ export component MainWindow inherits Window {
                             placeholder-text: "Notes (optional)";
                         }
                     }
-                    HorizontalBox {
-                        spacing: Space.sm;
+                    HorizontalBox { padding: 0px;
+                        spacing: Space.md;
                         ActionButton {
                             enabled: po-lines.length > 0 && supplier-choices.length > 0;
                             text: I18n.tr("Create order", "ஆர்டரை உருவாக்கு");
@@ -5381,7 +5446,7 @@ export component MainWindow inherits Window {
                     SectionHead { title: "Shortbook · below reorder level"; meta: "Suggested = max(top-up, sold in 30 days)"; }
 
                     HorizontalBox {
-                        padding: 0px; spacing: Space.sm;
+                        padding: 0px; spacing: Space.md;
                         ActionButton { text: "Refresh shortbook"; clicked => { load-shortbook(); } }
                         ActionButton { text: "Create purchase orders"; primary: true; enabled: shortbook.length > 0; clicked => { create-shortbook-orders(); } }
                     }
@@ -5402,7 +5467,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     HorizontalBox {
-                        padding: 0px; spacing: Space.sm;
+                        padding: 0px; spacing: Space.md;
                         ActionButton {
                             enabled: open-po-choices.length > 0;
                             text: "Mark received";
@@ -5558,7 +5623,7 @@ export component MainWindow inherits Window {
                                 GridCell { text: row.reference; horizontal-stretch: 1; }
                                 GridCell { text: row.date; numeric: true; width: 84px; }
                             }
-                            HorizontalBox { spacing: 8px;
+                            HorizontalBox { spacing: Space.md; padding: 0px;
                                 Rectangle { horizontal-stretch: 1; background: transparent; }
                                 ActionButton { text: "Previous"; enabled: customer-ledger-page > 0; clicked => { prev-customer-statement(); } }
                                 ActionButton { text: "Next"; enabled: customer-ledger-has-more; clicked => { next-customer-statement(); } }
@@ -5753,7 +5818,7 @@ export component MainWindow inherits Window {
                                 current-index <=> offer-medicine-index;
                             }
                             Text { text: "Benefit"; color: ClinicalPalette.muted; font-size: Type.caption; }
-                            HorizontalBox { spacing: 8px;
+                            HorizontalBox { spacing: Space.md; padding: 0px;
                                 ActionButton { text: "Percent off"; selected: offer-kind == 0; horizontal-stretch: 1; clicked => { offer-kind = 0; } }
                                 ActionButton { text: "Buy X get Y"; selected: offer-kind == 1; horizontal-stretch: 1; clicked => { offer-kind = 1; } }
                             }
@@ -5956,6 +6021,10 @@ export component MainWindow inherits Window {
                 meta: users.length == 1 ? "1 account" : users.length + " accounts";
                 warning: !can-administer;
             }
+            if root.can-administer: ActionRow {
+                ActionButton { text: I18n.tr("DzyBills support", "DzyBills உதவி"); clicked => { SupportUi.manage(); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
 
             HorizontalBox {
                 padding: 0px;
@@ -6060,19 +6129,23 @@ export component MainWindow inherits Window {
             }
 
             Card {
-                height: 96px;
+                height: 132px;
                 vertical-stretch: 0;
-                VerticalLayout { padding: 16px; spacing: 12px;
-                    HorizontalBox { spacing: 8px;
+                VerticalLayout { padding: 16px; spacing: Space.md;
+                    ActionRow {
                         Text { text: "From"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         report-from := Entry { width: 146px; placeholder-text: "YYYY-MM-DD"; }
                         Text { text: "To"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         report-to := Entry { width: 146px; placeholder-text: "YYYY-MM-DD"; }
                         Text { text: I18n.tr("Branch", "கிளை"); color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         report-branch := Choice { width: 190px; model: report-branch-choices; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    ActionRow {
                         ActionButton { text: I18n.tr("Load report", "அறிக்கையை ஏற்று"); primary: true; clicked => { load-cross-report(report-from.text, report-to.text, report-branch.current-index); } }
                         ActionButton { text: I18n.tr("Export CSV", "CSV ஏற்றுமதி"); clicked => { export-cross-report(report-from.text, report-to.text, report-branch.current-index); } }
                         ActionButton { text: I18n.tr("Export trading CSV", "வணிக CSV"); clicked => { export-trading(report-from.text, report-to.text, report-branch.current-index); } }
+                        Rectangle { horizontal-stretch: 1; }
                     }
                     Text { text: "All branches includes the consolidated total. CSV export uses the same date range and branch filter."; color: ClinicalPalette.muted; font-size: Type.caption; overflow: elide; }
                 }
@@ -6090,8 +6163,8 @@ export component MainWindow inherits Window {
             }
 
             HorizontalBox { height: 40px; padding: 0px; spacing: 8px;
-                Rectangle { height: 40px; width: 520px; background: ClinicalPalette.subtle; border-radius: ClinicalPalette.control-radius;
-                    HorizontalLayout { padding: 3px; spacing: 2px;
+                Rectangle { height: 40px; width: 560px; background: ClinicalPalette.subtle; border-radius: ClinicalPalette.control-radius;
+                    HorizontalLayout { padding: Space.xs; spacing: Space.xs;
                         ActionButton { tab: true; text: "Sales & payments"; selected: report-tab == 0; horizontal-stretch: 1; clicked => { report-tab = 0; } }
                         ActionButton { tab: true; text: "GST slab & HSN"; selected: report-tab == 1; horizontal-stretch: 1; clicked => { report-tab = 1; } }
                         ActionButton { tab: true; text: "Stock & expiry"; selected: report-tab == 2; horizontal-stretch: 1; clicked => { report-tab = 2; } }
@@ -6141,7 +6214,7 @@ export component MainWindow inherits Window {
                         Text { text: "Action"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         audit-action := Entry { width: 150px; placeholder-text: "Action code"; }
                     }
-                    HorizontalBox { spacing: 8px;
+                    HorizontalBox { spacing: Space.md; padding: 0px;
                         Text { text: "Entity type"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
                         audit-entity-type := Entry { width: 150px; placeholder-text: "e.g. invoice"; }
                         Text { text: "Entity ID"; color: ClinicalPalette.muted; font-size: Type.caption; vertical-alignment: center; }
@@ -6231,7 +6304,7 @@ export component MainWindow inherits Window {
                             ActionButton { text: I18n.tr("Save settings", "அமைப்புகளைச் சேமி"); horizontal-stretch: 1; enabled: !sync-busy; clicked => { remote-sync(0, sync-endpoint, sync-device-id, sync-device-secret.text); sync-device-secret.text = ""; } }
                         }
                     }
-                    HorizontalBox { height: 32px; spacing: 8px;
+                    ActionRow {
                         ActionButton { text: "Test connection"; enabled: !sync-busy; clicked => { remote-sync(1, "", "", ""); } }
                         ActionButton { text: "Push pending"; enabled: !sync-busy; clicked => { remote-sync(2, "", "", ""); } }
                         ActionButton { text: "Pull remote"; enabled: !sync-busy; clicked => { remote-sync(3, "", "", ""); } }
@@ -6259,7 +6332,7 @@ export component MainWindow inherits Window {
                     spacing: 12px;
                     Text { text: "Resolve a conflict"; color: ClinicalPalette.ink; font-size: Type.strong; font-weight: 600; }
                     Text { text: "Choose the stored conflict, the resolution and, for merged, a JSON object or array."; color: ClinicalPalette.muted; font-size: Type.caption; wrap: word-wrap; }
-                    HorizontalBox { height: 32px; spacing: 8px;
+                    ActionRow {
                         sync-conflict-choice := Choice { model: sync-conflict-choices; }
                         sync-resolution := Choice { model: ["Keep local", "Accept remote", "Use merged payload"]; }
                         sync-merged-payload := Entry { placeholder-text: "Merged JSON (for merged resolution)"; horizontal-stretch: 2; }

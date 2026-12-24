@@ -8,6 +8,7 @@ mod mobile_returns;
 mod parser;
 mod routes;
 mod sales;
+mod tls;
 
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -27,7 +28,7 @@ use tokio::{
 
 pub use auth::{MobileDevice, PairingToken};
 
-/// Default trusted-LAN TCP port. The transport is unencrypted HTTP.
+/// Default trusted-LAN HTTPS port.
 pub const DEFAULT_PORT: u16 = 7345;
 /// Largest accepted decoded JPEG page.
 pub const MAX_PAGE_BYTES: usize = 750 * 1024;
@@ -43,6 +44,8 @@ pub struct BridgeConfig {
     pub actor_user_id: String,
     /// Listen on `0.0.0.0:port`; zero asks the OS for a port in tests.
     pub port: u16,
+    /// Address the phone will use, included in the HTTPS certificate.
+    pub advertised_ip: Ipv4Addr,
     /// Mobile data root, normally `%LOCALAPPDATA%\DzyBills\mobile`.
     pub data_root: Option<PathBuf>,
 }
@@ -55,6 +58,7 @@ impl BridgeConfig {
             database_path: database_path.as_ref().to_owned(),
             actor_user_id: actor_user_id.into(),
             port: DEFAULT_PORT,
+            advertised_ip: Ipv4Addr::LOCALHOST,
             data_root: None,
         }
     }
@@ -127,6 +131,7 @@ impl BridgeError {
 }
 
 pub(crate) struct State {
+    tls_pin: String,
     database: Database,
     scope: BridgeScope,
     actor: String,
@@ -137,6 +142,7 @@ pub(crate) struct State {
 /// Owns the listener and desktop-side pairing/revocation controls.
 /// Call `shutdown().await` to stop accepting and drain all owned connections.
 pub struct BridgeHandle {
+    certificate: Vec<u8>,
     address: SocketAddr,
     state: Arc<State>,
     stop: Option<oneshot::Sender<()>>,
@@ -144,6 +150,12 @@ pub struct BridgeHandle {
 }
 
 impl BridgeHandle {
+    /// Public DER certificate for clients with a trusted local handle.
+    #[must_use]
+    pub fn certificate_der(&self) -> &[u8] {
+        &self.certificate
+    }
+
     /// Actual listener address; its IP is unspecified, so advertise the desktop LAN IP.
     #[must_use]
     pub const fn local_addr(&self) -> SocketAddr {
@@ -203,7 +215,7 @@ impl Drop for BridgeHandle {
     }
 }
 
-/// Opens the same existing desktop database and starts an unencrypted LAN listener.
+/// Opens the same existing desktop database and starts an HTTPS listener.
 ///
 /// Uses the current active branch and its first registered terminal. Restart on
 /// desktop branch/actor changes. Foreign device scopes are always rejected.
@@ -232,10 +244,15 @@ pub async fn start_bridge(config: BridgeConfig) -> Result<BridgeHandle, BridgeEr
         .join("DzyBills")
         .join("mobile"),
     };
-    let root = root.join("bills");
+    let mobile_root = root;
+    let root = mobile_root.join("bills");
     tokio::fs::create_dir_all(&root).await?;
     let root = tokio::fs::canonicalize(root).await?;
+    let identity =
+        tokio::task::spawn_blocking(move || tls::load(&mobile_root, config.advertised_ip))
+            .await??;
     let state = Arc::new(State {
+        tls_pin: identity.pin,
         database: database
             .scoped_to_branch(&scope.branch_id, &scope.terminal_id)
             .await?,
@@ -249,8 +266,14 @@ pub async fn start_bridge(config: BridgeConfig) -> Result<BridgeHandle, BridgeEr
     let address = listener.local_addr()?;
     let (stop, stopped) = oneshot::channel();
     let serve_state = Arc::clone(&state);
-    let task = tokio::spawn(http::serve(listener, serve_state, stopped));
+    let task = tokio::spawn(http::serve(
+        listener,
+        identity.acceptor,
+        serve_state,
+        stopped,
+    ));
     Ok(BridgeHandle {
+        certificate: identity.certificate,
         address,
         state,
         stop: Some(stop),
